@@ -1,0 +1,39 @@
+[package]
+name = "folio-rune"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Folio Omni Suite — OmniWrite, OmniSheet, OmniShow, OmniMail & OmniDraw in Pure Rust + Rune."
+license = "MIT"
+
+[dependencies]
+folio-ember = { path = "../folio-ember" }
+folio-omnidraw-bridge = { path = "../folio-omnidraw-bridge" }
+folio-sync = { path = "../folio-sync" }
+sqlparser = { version = "0.53", default-features = false, features = ["std"] }
+folio_core = { path = "../folio-native/rust" }
+rune-exchange = { path = "/Volumes/Main External/Development/RUNE_components/rune-exchange" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "54fa7eb499ee78ca8ae83c875d85c59726a59376", default-features = false, features = ["accessibility", "embedded-fonts", "metal-backend", "tooling"] }
+rune-accordion = { path = "/Volumes/Main External/Development/RUNE_components/rune-accordion" }
+rune-diagram = { path = "/Volumes/Main External/Development/RUNE_components/rune-diagram" }
+rune-ember-drawer = { path = "/Volumes/Main External/Development/RUNE_components/rune-ember-drawer" }
+rune-ribbon = { path = "/Volumes/Main External/Development/RUNE_components/rune-ribbon" }
+rune-sheet-layers = { path = "/Volumes/Main External/Development/RUNE_components/rune-sheet-layers" }
+rune-stage = { path = "/Volumes/Main External/Development/RUNE_components/rune-stage" }
+rune-theme = { path = "/Volumes/Main External/Development/RUNE_components/rune-theme" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "54fa7eb499ee78ca8ae83c875d85c59726a59376" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "54fa7eb499ee78ca8ae83c875d85c59726a59376" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "54fa7eb499ee78ca8ae83c875d85c59726a59376" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "54fa7eb499ee78ca8ae83c875d85c59726a59376" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "54fa7eb499ee78ca8ae83c875d85c59726a59376" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "54fa7eb499ee78ca8ae83c875d85c59726a59376" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "54fa7eb499ee78ca8ae83c875d85c59726a59376" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "54fa7eb499ee78ca8ae83c875d85c59726a59376" }
