@@ -1,0 +1,27 @@
+{
+  "mcpEndpoint": "http://127.0.0.1:8790/mcp",
+  "zonePolicy": {
+    "allowedSubdirs": ["Ember/documents", "Ember/artifacts", "Ember/inbox", "Ember/outbox"],
+    "forbiddenSubdirs": ["Ember/vault"]
+  },
+  "confirmationPolicy": {
+    "externalMailSend": { "requiresConfirmation": true }
+  },
+  "tools": [
+    { "name": "folio_workspace_open", "requiresConfirmation": false },
+    { "name": "folio_workspace_status", "requiresConfirmation": false },
+    { "name": "folio_write_patch", "requiresConfirmation": false },
+    { "name": "folio_write_lens", "requiresConfirmation": false },
+    { "name": "folio_write_fork", "requiresConfirmation": false },
+    { "name": "folio_sheet_cells", "requiresConfirmation": false },
+    { "name": "folio_sheet_fork_layer", "requiresConfirmation": false },
+    { "name": "folio_sheet_run_notebook", "requiresConfirmation": false },
+    { "name": "folio_stage_sync", "requiresConfirmation": false },
+    { "name": "folio_stage_branch_add", "requiresConfirmation": false },
+    { "name": "folio_dispatch_audit_draft", "requiresConfirmation": false },
+    { "name": "folio_dispatch_crystallize", "requiresConfirmation": false },
+    { "name": "folio_draw_from_code", "requiresConfirmation": false },
+    { "name": "folio_draw_embed", "requiresConfirmation": false },
+    { "name": "folio_swarm_dispatch", "requiresConfirmation": true }
+  ]
+}
