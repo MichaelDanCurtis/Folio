@@ -1,0 +1,24 @@
+[Unit]
+Description=Folio MCP server for Ember
+
+[Service]
+Type=exec
+User=folio-mcp
+Group=folio-zone-a
+UMask=0007
+ExecStart=/usr/local/bin/folio-mcp --http 127.0.0.1:8790 --root /srv/ember
+ReadWritePaths=/srv/ember/Ember/documents /srv/ember/Ember/artifacts /srv/ember/Ember/inbox /srv/ember/Ember/outbox
+InaccessiblePaths=/srv/ember/Ember/vault
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1/32
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=multi-user.target

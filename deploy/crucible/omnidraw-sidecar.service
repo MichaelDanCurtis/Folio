@@ -1,0 +1,23 @@
+[Unit]
+Description=OmniDraw GPL-3.0 diagram sidecar
+
+[Service]
+Type=exec
+DynamicUser=yes
+User=omnidraw-sidecar
+ExecStart=/usr/local/bin/omnidraw-sidecar --listen 127.0.0.1:8792
+ReadOnlyPaths=/usr/local/bin/omnidraw-sidecar
+InaccessiblePaths=/srv/ember/Ember/vault
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1/32
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=multi-user.target
