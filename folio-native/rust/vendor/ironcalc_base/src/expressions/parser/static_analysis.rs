@@ -180,7 +180,7 @@ pub fn add_implicit_intersection(node: &mut Node, add: bool) {
         }
         Node::FunctionKind { kind, args } => {
             let arg_count = args.len();
-            let signature = get_function_args_signature(kind, arg_count);
+            let signature = legacy_signature(kind, args);
             for index in 0..arg_count {
                 if matches!(signature[index], Signature::Scalar)
                     && matches!(
@@ -285,7 +285,7 @@ pub fn remove_redundant_implicit_intersection(node: &mut Node, add: bool) {
         }
         Node::FunctionKind { kind, args } => {
             let arg_count = args.len();
-            let signature = get_function_args_signature(kind, arg_count);
+            let signature = legacy_signature(kind, args);
             for index in 0..arg_count {
                 // Scalar arguments are an intersecting context; vector arguments
                 // (ranges/arrays) are not.
@@ -644,20 +644,6 @@ fn args_signature_sumif(arg_count: usize) -> Vec<Signature> {
         vec![Signature::Vector, Signature::Scalar]
     } else if arg_count == 3 {
         vec![Signature::Vector, Signature::Scalar, Signature::Vector]
-    } else {
-        vec![Signature::Error; arg_count]
-    }
-}
-
-/// SUMIF signature with the criteria argument as a `Vector` instead of a
-/// `Scalar`. This stops a range/array criteria from being collapsed by implicit
-/// intersection, so SUMIF can spill one sum per criterion. (COUNTIF/AVERAGEIF
-/// keep the classic [`args_signature_sumif`], intersecting range criteria.)
-fn args_signature_sumif_spill(arg_count: usize) -> Vec<Signature> {
-    if arg_count == 2 {
-        vec![Signature::Vector, Signature::Vector]
-    } else if arg_count == 3 {
-        vec![Signature::Vector, Signature::Vector, Signature::Vector]
     } else {
         vec![Signature::Error; arg_count]
     }
@@ -1060,6 +1046,28 @@ fn args_signature_wrapcols(arg_count: usize) -> Vec<Signature> {
 // Given a function and a number of arguments this returns the arguments at each position
 // are expected to be scalars or vectors (array/ranges).
 // Sets signature::Error to all arguments if the number of arguments is incorrect.
+fn legacy_signature(kind: &Function, args: &[Node]) -> Vec<Signature> {
+    // A SUMIF range used directly as a criterion intersects in a legacy
+    // formula. A computed array such as UNIQUE(FILTER(...)) must stay an
+    // array. Inspect through an existing @ as well when exporting.
+    if matches!(kind, Function::Sumif) && matches!(args.len(), 2 | 3) {
+        let criterion = match &args[1] {
+            Node::ImplicitIntersection { child, .. } => child.as_ref(),
+            other => other,
+        };
+        if !matches!(
+            criterion,
+            Node::RangeKind { .. }
+                | Node::OpRangeKind { .. }
+                | Node::DefinedNameKind(_)
+                | Node::Intersection(_)
+        ) {
+            return vec![Signature::Vector; args.len()];
+        }
+    }
+    get_function_args_signature(kind, args.len())
+}
+
 fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signature> {
     match kind {
         Function::And => vec![Signature::Vector; arg_count],
@@ -1110,7 +1118,10 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
         Function::Sqrt => args_signature_scalars(arg_count, 1, 0),
         Function::Sqrtpi => args_signature_scalars(arg_count, 1, 0),
         Function::Sum => vec![Signature::Vector; arg_count],
-        Function::Sumif => args_signature_sumif_spill(arg_count),
+        // Legacy import/export intersects a range used as the criterion.
+        // Dynamic and CSE calculation still take their shape from
+        // sumif_static_result and bypass the legacy import conversion.
+        Function::Sumif => args_signature_sumif(arg_count),
         Function::Sumifs => vec![Signature::Vector; arg_count],
         Function::Tan => args_signature_scalars(arg_count, 1, 0),
         Function::Tanh => args_signature_scalars(arg_count, 1, 0),

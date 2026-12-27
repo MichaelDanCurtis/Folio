@@ -131,6 +131,22 @@ impl AuditIndex {
 }
 
 impl FormulaLinks {
+    /// Literal references can safely reuse the same address resolver as
+    /// ordinary traces. Never recurse here into an arbitrary expression.
+    fn literal(&mut self, input: &Node, sheet_count: usize) -> Option<Area> {
+        if !matches!(input, Node::ReferenceKind { .. } | Node::RangeKind { .. }) {
+            return None;
+        }
+        let mut term = FormulaLinks {
+            cell: self.cell,
+            references: BTreeSet::new(),
+            warnings: BTreeSet::new(),
+        };
+        term.collect(input, sheet_count);
+        self.warnings.extend(term.warnings);
+        term.references.pop_first()
+    }
+
     fn collect(&mut self, root: &Node, sheet_count: usize) {
         let mut pending = vec![root];
         // Iterative traversal also covers formulas with many nested operators.
@@ -190,14 +206,7 @@ impl FormulaLinks {
                     }) {
                         let mut overlap: Option<Area> = None;
                         for part in parts {
-                            let mut term = FormulaLinks {
-                                cell: self.cell,
-                                references: BTreeSet::new(),
-                                warnings: BTreeSet::new(),
-                            };
-                            term.collect(part, sheet_count);
-                            self.warnings.extend(term.warnings);
-                            let Some(mut area) = term.references.pop_first() else {
+                            let Some(mut area) = self.literal(part, sheet_count) else {
                                 overlap = None;
                                 break;
                             };
@@ -243,6 +252,28 @@ impl FormulaLinks {
                 }
                 Node::FunctionKind { kind, args } => {
                     let name = kind.to_xlsx_string();
+                    if name == "SUMIF" && args.len() == 3 {
+                        // Excel uses the criterion rectangle's dimensions
+                        // even if the sum argument names just its first cell.
+                        if let (Some(check), Some(mut total)) = (
+                            self.literal(&args[0], sheet_count),
+                            self.literal(&args[2], sheet_count),
+                        ) {
+                            total.r2 = total.r1 + (check.r2 - check.r1);
+                            total.c2 = total.c1 + (check.c2 - check.c1);
+                            self.references.insert(check);
+                            if total.r2 < ROWS && total.c2 < COLS {
+                                self.references.insert(total);
+                            } else {
+                                self.warnings
+                                    .insert("The SUMIF total range exceeds the worksheet.".into());
+                            }
+                            pending.push(&args[1]);
+                            continue;
+                        }
+                        self.warnings
+                            .insert("A calculated SUMIF range cannot yet be fully traced.".into());
+                    }
                     if matches!(name.as_str(), "INDIRECT" | "OFFSET") {
                         self.warnings.insert(format!(
                             "{name} calculates a reference; its target cells are not yet traced."

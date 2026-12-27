@@ -232,3 +232,33 @@ fn reference_operators_trace_actual_intersection_and_union_members() {
     );
     assert_eq!(c.audit("b", "F13", 0, 100).unwrap()["dependentCount"], 0);
 }
+
+#[test]
+fn sumif_traces_the_cells_it_actually_totals() {
+    let sheets = json!([
+        {"id":"q","name":"Quarter","cells":{
+            "A1":"1","B2":"1","G1":"=SUMIF(A1:B2,1,Sales!$B$2)",
+            "G2":"=SUMIF(A1:B2,1,Sales!B2:Z10)",
+            "G3":"=SUMIF(A1:B2,1,Sales!XFD1)"
+        }},
+        {"id":"s","name":"Sales","cells":{"B2":"10","C3":"25","D3":"100"}}
+    ]);
+    let mut c = WorkbookCalculator::default();
+    c.sync(&sheets);
+    for a in ["G1", "G2"] {
+        let result = c.audit("q", a, 0, 100).unwrap();
+        assert_eq!(result["value"], 35.0);
+        assert_eq!(
+            ranges(&result, "precedents"),
+            vec!["Quarter!A1:B2", "Sales!B2:C3"]
+        );
+    }
+    let result = c.audit("q", "G3", 0, 100).unwrap();
+    assert_eq!(result["value"], "#REF!");
+    assert!(!result["warnings"].as_array().unwrap().is_empty());
+    assert_eq!(
+        ranges(&c.audit("s", "C3", 0, 100).unwrap(), "dependents"),
+        vec!["Quarter!G1", "Quarter!G2"]
+    );
+    assert_eq!(c.audit("s", "D3", 0, 100).unwrap()["dependentCount"], 0);
+}

@@ -338,7 +338,13 @@ impl<'a> Model<'a> {
         node: &Node,
         cell: CellReferenceIndex,
     ) -> Result<Range, CalcResult> {
-        let value = self.evaluate_node_in_context(node, cell);
+        // Keep a single reference as an address even when its value is an
+        // error. An unmatched SUMIF row never reads its corresponding sum.
+        let value = if matches!(node, Node::ReferenceKind { .. }) {
+            self.evaluate_node_with_reference(node, cell)
+        } else {
+            self.evaluate_node_in_context(node, cell)
+        };
         if value.is_error() {
             return Err(value);
         }
@@ -370,79 +376,114 @@ impl<'a> Model<'a> {
         sum_range: &Node,
         cell: CellReferenceIndex,
     ) -> CalcResult {
-        // Collect the criteria into a 2-D grid of scalar values. A scalar
-        // criterion takes the ordinary (non-spilling) SUMIFS path.
-        let criteria_grid: Vec<Vec<CalcResult>> = match self
-            .evaluate_node_in_context(criteria, cell)
-        {
-            CalcResult::Range { left, right } => {
-                if left.sheet != right.sheet {
-                    return CalcResult::new_error(
-                        Error::VALUE,
-                        cell,
-                        "Ranges are in different sheets".to_string(),
-                    );
-                }
-                let mut grid = Vec::new();
-                for r in left.row..=right.row {
-                    let mut row = Vec::new();
-                    for c in left.column..=right.column {
-                        row.push(self.evaluate_cell(CellReferenceIndex {
-                            sheet: left.sheet,
-                            row: r,
-                            column: c,
-                        }));
-                    }
-                    grid.push(row);
-                }
-                grid
-            }
-            CalcResult::Array(array) => array
-                .iter()
-                .map(|row| {
-                    row.iter()
-                        .map(|node| array_node_to_calc_result(node, cell))
-                        .collect()
-                })
-                .collect(),
-            _ => {
-                // Single criterion: delegate to SUMIFS, which returns a scalar.
-                let arguments = vec![sum_range.clone(), criteria_range.clone(), criteria.clone()];
-                return self.fn_sumifs(&arguments, cell);
-            }
-        };
-
-        // Range/array criteria: resolve the ranges once, then compute one sum
-        // per criterion and spill the results.
-        let sum_range = match self.node_to_range(sum_range, cell) {
-            Ok(r) => r,
-            Err(e) => return e,
-        };
+        // SUMIF measures its sum rectangle from the top left of the
+        // optional third argument. SUMIFS has different range rules.
         let criteria_range = match self.node_to_range(criteria_range, cell) {
             Ok(r) => r,
             Err(e) => return e,
         };
+        let mut sum_range = match self.node_to_range(sum_range, cell) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        sum_range.right.row =
+            sum_range.left.row + (criteria_range.right.row - criteria_range.left.row);
+        sum_range.right.column =
+            sum_range.left.column + (criteria_range.right.column - criteria_range.left.column);
+        for range in [&criteria_range, &sum_range] {
+            if range.left.row < 1
+                || range.left.column < 1
+                || range.right.row > LAST_ROW
+                || range.right.column > LAST_COLUMN
+            {
+                return CalcResult::new_error(
+                    Error::REF,
+                    cell,
+                    "SUMIF range exceeds the grid".into(),
+                );
+            }
+            self.support
+                .entry(cell)
+                .or_default()
+                .push(crate::model::CellOrRange::Range((
+                    range.left.sheet,
+                    range.left.row,
+                    range.left.column,
+                    range.right.row,
+                    range.right.column,
+                )));
+        }
+        let sum = |model: &mut Self, criterion: &CalcResult| {
+            let mut total = 0.0;
+            let predicates = [build_criteria_with_calendar(
+                criterion,
+                model.locale,
+                model.date1904,
+            )];
+            match model.run_ifs(
+                &sum_range,
+                std::slice::from_ref(&criteria_range),
+                &predicates,
+                cell,
+                |v| total += v,
+            ) {
+                Ok(()) => CalcResult::Number(total),
+                Err(error) => error,
+            }
+        };
+        // Resolve the criterion exactly once. For example, an intersected
+        // reference outside its row can supply #VALUE! as an error criterion.
+        let criteria_grid: Vec<Vec<CalcResult>> =
+            match self.evaluate_node_in_context(criteria, cell) {
+                CalcResult::Range { left, right } => {
+                    if left.sheet != right.sheet {
+                        return CalcResult::new_error(
+                            Error::VALUE,
+                            cell,
+                            "Ranges are in different sheets".into(),
+                        );
+                    }
+                    if let Some((error, message)) =
+                        crate::functions::math_and_trigonometry::array_size::check_array_size(
+                            (right.row - left.row + 1) as usize,
+                            (right.column - left.column + 1) as usize,
+                        )
+                    {
+                        return CalcResult::new_error(error, cell, message);
+                    }
+                    (left.row..=right.row)
+                        .map(|row| {
+                            (left.column..=right.column)
+                                .map(|column| {
+                                    self.evaluate_cell(CellReferenceIndex {
+                                        sheet: left.sheet,
+                                        row,
+                                        column,
+                                    })
+                                })
+                                .collect()
+                        })
+                        .collect()
+                }
+                CalcResult::Array(array) => array
+                    .iter()
+                    .map(|row| {
+                        row.iter()
+                            .map(|node| array_node_to_calc_result(node, cell))
+                            .collect()
+                    })
+                    .collect(),
+                scalar => return sum(self, &scalar),
+            };
 
         let mut output: Vec<Vec<ArrayNode>> = Vec::with_capacity(criteria_grid.len());
         for criteria_row in &criteria_grid {
             let mut out_row: Vec<ArrayNode> = Vec::with_capacity(criteria_row.len());
             for criterion in criteria_row {
-                let fn_criteria = [build_criteria_with_calendar(
-                    criterion,
-                    self.locale,
-                    self.date1904,
-                )];
-                let mut total = 0.0;
-                let node = match self.run_ifs(
-                    &sum_range,
-                    std::slice::from_ref(&criteria_range),
-                    &fn_criteria,
-                    cell,
-                    |v| total += v,
-                ) {
-                    Ok(()) => ArrayNode::Number(total),
-                    Err(CalcResult::Error { error, .. }) => ArrayNode::Error(error),
-                    Err(_) => ArrayNode::Error(Error::ERROR),
+                let node = match sum(self, criterion) {
+                    CalcResult::Number(n) => ArrayNode::Number(n),
+                    CalcResult::Error { error, .. } => ArrayNode::Error(error),
+                    _ => ArrayNode::Error(Error::ERROR),
                 };
                 out_row.push(node);
             }

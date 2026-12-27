@@ -461,3 +461,88 @@ fn reference_operators_preserve_deleted_references_and_legacy_grouping() {
         "=@(E:F SelectedRows)"
     );
 }
+
+#[test]
+fn legacy_sumif_intersects_criteria_and_extends_the_sum_range() {
+    // The legacy criterion falls outside the formula's column. The resulting
+    // #VALUE! is a valid criterion, matching the third row in the source.
+    let names = sheets();
+    let original = "=SUMIF(A2:A5,C7:D7,B2)";
+    let parsed = legacy_formula(original, &names, 0, "F10", &[]);
+    assert_eq!(parsed, "=SUMIF(A2:A5,@C7:D7,B2)");
+    assert_eq!(
+        excel_formula(&parsed, &names, 0, "F10", &[]),
+        &original[1..]
+    );
+    let mut c = Core::new();
+    c.dispatch(json!({"op":"new","blank":true})).unwrap();
+    let id = c.workspace["sheets"][0]["id"].as_str().unwrap().to_string();
+    let items = [
+        ("A2", "1"),
+        ("A3", "2"),
+        ("A4", "#VALUE!"),
+        ("A5", "2"),
+        ("B2", "9"),
+        ("B3", "7"),
+        ("B4", "1.1"),
+        ("B5", "5"),
+        ("C7", "1"),
+        ("D7", "2"),
+        ("F10", &parsed),
+        ("D10", "=SUMIF(A2:A5,@C7:D7,B2:B3)"),
+        ("F11", "=SUMIF(A2:A5,C7:D7,B2)"),
+        ("F12", "=SUMIF(A3,2,B3)"),
+    ];
+    let cells: Vec<_> = items
+        .iter()
+        .map(|(a, v)| json!({"sheetId":id,"address":a,"value":v}))
+        .collect();
+    c.dispatch(json!({"op":"cells","cells":cells})).unwrap();
+    let snap = c.snapshot();
+    let values = &snap["calculated"][&id];
+    for (a, v) in [
+        ("F10", 1.1),
+        ("D10", 12.0),
+        ("F11", 9.0),
+        ("G11", 12.0),
+        ("F12", 7.0),
+    ] {
+        assert_eq!(values[a], json!(v), "{a}: {values}");
+    }
+    assert!(values.get("G10").is_none());
+}
+
+#[test]
+fn lookup_prefers_a_real_exact_match_before_an_approximation() {
+    let mut c = Core::new();
+    c.dispatch(json!({"op":"new","blank":true})).unwrap();
+    let id = c.workspace["sheets"][0]["id"].as_str().unwrap().to_string();
+    let items = [
+        (
+            "A1",
+            r#"=LOOKUP("double",{"DOUBLE","BLANK","STRING","REF","AREA"},{1,2,3,4,5})"#,
+        ),
+        ("A2", "=LOOKUP(2,{1,2,2,2,3},{2,4,6,8,10})"),
+        ("A3", "=LOOKUP(2.5,{1,2,2,2,3},{2,4,6,8,10})"),
+        ("A4", "=LOOKUP(0,{1,2,3})"),
+        ("A5", r#"=LOOKUP("a",{"A","X","Y";12,13,14})"#),
+        ("A6", r#"=LOOKUP("b",{"B",42;"A",9;"D",15})"#),
+    ];
+    let cells: Vec<_> = items
+        .iter()
+        .map(|(a, v)| json!({"sheetId":id,"address":a,"value":v}))
+        .collect();
+    c.dispatch(json!({"op":"cells","cells":cells})).unwrap();
+    let snap = c.snapshot();
+    let values = &snap["calculated"][&id];
+    for (a, v) in [
+        ("A1", 1.0),
+        ("A2", 8.0),
+        ("A3", 8.0),
+        ("A5", 12.0),
+        ("A6", 42.0),
+    ] {
+        assert_eq!(values[a], json!(v), "{a}: {values}");
+    }
+    assert_eq!(values["A4"], "#N/A");
+}

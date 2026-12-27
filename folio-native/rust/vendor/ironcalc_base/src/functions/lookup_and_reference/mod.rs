@@ -176,6 +176,21 @@ fn lookup_index(
     }
 }
 
+/// LOOKUP only. Prefer the last real, exact match, including when an
+/// unsorted vector would send the approximate search down the wrong half.
+/// A gap is not an explicit zero. Do not interpret wildcards here.
+fn lookup_position(target: &CalcResult, values: &[CalcResult]) -> Option<usize> {
+    values
+        .iter()
+        .rposition(|v| {
+            !matches!(
+                v,
+                CalcResult::EmptyCell | CalcResult::EmptyArg | CalcResult::Error { .. }
+            ) && compare_values(v, target) == 0
+        })
+        .or_else(|| lookup_index(target, values, true))
+}
+
 /// Resolves the effective (row, column) indices for INDEX, where `0` means "the
 /// whole row/column" (used to spill an entire row, column or array).
 ///
@@ -766,11 +781,11 @@ impl<'a> Model<'a> {
             // Vector form: search the lookup vector, return from the result
             // vector at the same position.
             let value = self.evaluate_node_in_context(&args[1], cell);
-            let (lookup_vector, full) = match self.as_search_vector(value, cell) {
+            let (lookup_vector, _) = match self.as_search_vector(value, cell) {
                 Ok(values) => values,
                 Err(error) => return error,
             };
-            let l = match lookup_index_populated(&target, &lookup_vector, full, true) {
+            let l = match lookup_position(&target, &lookup_vector) {
                 Some(l) => l,
                 None => return not_found,
             };
@@ -804,15 +819,15 @@ impl<'a> Model<'a> {
         };
         if table.columns() > table.rows() {
             // Search the first row, return from the last row.
-            let (search_vector, full) = table.search_vector(self, false, cell);
-            match lookup_index_populated(&target, &search_vector, full, true) {
+            let (search_vector, _) = table.search_vector(self, false, cell);
+            match lookup_position(&target, &search_vector) {
                 Some(column) => table.get(self, table.rows() - 1, column as i32, cell),
                 None => not_found,
             }
         } else {
             // Search the first column, return from the last column.
-            let (search_vector, full) = table.search_vector(self, true, cell);
-            match lookup_index_populated(&target, &search_vector, full, true) {
+            let (search_vector, _) = table.search_vector(self, true, cell);
+            match lookup_position(&target, &search_vector) {
                 Some(row) => table.get(self, row as i32, table.columns() - 1, cell),
                 None => not_found,
             }

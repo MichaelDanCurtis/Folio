@@ -367,3 +367,17 @@ parenthesized union. The evaluator rejects unsupported multi-area results.
 This is partial support. Dynamic endpoints, a union passed to an arbitrary
 function and nested set expressions still need separate tests. See Folio's
 legacy formula and formula audit tests.
+
+### SUMIF and LOOKUP on imported worksheets
+
+Legacy scalar SUMIF criteria can intersect a direct range. Computed arrays,
+dynamic formulas and CSE formulas retain their array behavior. A sum argument
+can be a single starting cell or a differently sized rectangle. The evaluator
+uses the dimensions of the tested range, checks grid bounds and evaluates
+the criterion once. Formula Inspector follows the effective sum rectangle.
+
+LOOKUP checks for the last exact nonblank, nonerror match in its materialized
+vector before using the sorted approximation. This also resolves an exact
+label in an unsorted row from the Office corpus. Sorted input is still needed
+for reliable approximate results. MATCH, VLOOKUP and HLOOKUP are unchanged.
+See `legacy_formula_tests.rs` and `formula_audit_tests.rs`.
