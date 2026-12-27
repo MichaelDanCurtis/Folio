@@ -28,7 +28,7 @@ import 'dart:async';
 import 'src/document_tabs.dart';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' show AppExitResponse;
+import 'dart:ui' show AppExitResponse, AppExitType;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -75,29 +75,117 @@ const ink = Color(0xff242424),
     accent = Color(0xff185abd);
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  var engineReady = false;
   try {
     await CoreBridge.initialize();
+    engineReady = true;
     final dir =
         Platform.environment['FOLIO_TEST_DATA'] ??
         '${(await getApplicationSupportDirectory()).path}/FolioNative';
     final model = await openWorkspaceTab(dir, 'main');
     runApp(FolioApp(model: model, agentDirectory: '$dir/agent'));
-  } catch (e) {
-    runApp(
-      MaterialApp(
-        home: Scaffold(
-          body: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(40),
-              child: SelectableText(
-                'Folio could not open its native engine.\n\n$e',
+  } catch (error) {
+    runApp(StartupFailure(engineReady: engineReady, error: error));
+  }
+}
+
+/// The normal tab host owns native Quit. If startup fails before it exists,
+/// the error screen must answer the same request or macOS cannot close it.
+class StartupFailure extends StatefulWidget {
+  final bool engineReady;
+  final Object error;
+  const StartupFailure({
+    super.key,
+    required this.engineReady,
+    required this.error,
+  });
+
+  @override
+  State<StartupFailure> createState() => _StartupFailureState();
+}
+
+class _StartupFailureState extends State<StartupFailure> {
+  @override
+  void initState() {
+    super.initState();
+    lifecycleChannel.setMethodCallHandler((call) async {
+      if (call.method == 'prepareClose') return true;
+      throw MissingPluginException();
+    });
+  }
+
+  @override
+  void dispose() {
+    lifecycleChannel.setMethodCallHandler(null);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(colorSchemeSeed: accent),
+    home: Scaffold(
+      backgroundColor: const Color(0xfff5f7fa),
+      body: SafeArea(
+        minimum: const EdgeInsets.all(24),
+        child: Center(
+          child: SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Card(
+                color: Colors.white,
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.description_outlined,
+                        size: 32,
+                        color: accent,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        widget.engineReady
+                            ? 'Folio couldn’t open the workspace'
+                            : 'Folio couldn’t start its editing engine',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 21,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        widget.engineReady
+                            ? 'Check that the workspace folder is available, has free space and allows Folio to save files. Then reopen Folio.'
+                            : 'Check that you have the complete Folio app, then reopen it.',
+                      ),
+                      ExpansionTile(
+                        tilePadding: EdgeInsets.zero,
+                        title: const Text('Details'),
+                        expandedAlignment: Alignment.centerLeft,
+                        children: [SelectableText(widget.error.toString())],
+                      ),
+                      const SizedBox(height: 16),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: FilledButton(
+                          onPressed: () => ServicesBinding.instance
+                              .exitApplication(AppExitType.cancelable),
+                          child: const Text('Quit Folio'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class FolioApp extends StatefulWidget {
