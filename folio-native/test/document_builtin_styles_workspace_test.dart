@@ -11,6 +11,19 @@ import 'package:folio_native/src/document_named_styles.dart';
 import 'package:folio_native/src/document_table_view.dart';
 import 'package:folio_native/src/document_view.dart';
 
+/// Hold only the cell style response. The real Rust engine still handles it.
+class _DelayedStyleBridge extends CoreBridge {
+  Completer<void>? pending;
+
+  @override
+  Future<Map<String, dynamic>> call(Map<String, dynamic> request) async {
+    if (request['op'] == 'documentStylePreview' && pending != null) {
+      await pending!.future;
+    }
+    return super.call(request);
+  }
+}
+
 void main() {
   testWidgets(
     'missing headings work in the gallery, rapid typing, cells and all nine levels',
@@ -20,6 +33,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       late WorkspaceModel model;
+      late _DelayedStyleBridge core;
       late Directory dir;
       final output = Directory(
         '${Directory.systemTemp.path}/folio-builtin-style-ui',
@@ -28,7 +42,7 @@ void main() {
         await CoreBridge.initialize();
         dir = await Directory.systemTemp.createTemp('folio-builtin-ui-');
         await output.create(recursive: true);
-        final core = CoreBridge();
+        core = _DelayedStyleBridge();
         await core.call({'op': 'new'});
         await core.call({
           'op': 'importOffice',
@@ -180,6 +194,7 @@ void main() {
           'Heading 7',
         );
         await tester.pumpAndSettle();
+        core.pending = Completer<void>();
         await tester.tap(find.byKey(const ValueKey('named-style-Heading7')));
         await tester.tap(find.byKey(const Key('named-style-apply')));
         await until(() => find.byType(DocumentStylesDialog).evaluate().isEmpty);
@@ -198,9 +213,16 @@ void main() {
             .last,
       );
       await until(() => find.byType(DocumentTableDialog).evaluate().isEmpty);
+      core.pending!.complete();
+      await drive(screen.flush);
       expect(jsonEncode(doc()), original);
       await cellStyle();
       await tester.tap(find.byKey(const Key('table-apply')));
+      await tester.pumpAndSettle();
+      expect(find.text('Applying style…'), findsOneWidget);
+      expect(find.byType(DocumentTableDialog), findsOneWidget);
+      expect(has(7), isFalse);
+      core.pending!.complete();
       await until(() => find.byType(DocumentTableDialog).evaluate().isEmpty);
       await drive(screen.flush);
       expect(has(7), isTrue);

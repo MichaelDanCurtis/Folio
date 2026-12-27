@@ -500,6 +500,7 @@ class _DocumentTableDialogState extends State<DocumentTableDialog> {
   late final DocumentEditDraft draft;
   late int row, col, anchorRow, anchorCol;
   bool selectCells = false;
+  bool _stylePending = false, _applyRequested = false;
   int epoch = 0;
   Map<int, String> listLabels = {};
   String? error;
@@ -589,13 +590,42 @@ class _DocumentTableDialogState extends State<DocumentTableDialog> {
     if (mounted) setState(() {});
   }
 
+  void _applyTable() {
+    // The picker closes before the engine finishes formatting the cell.
+    // Keep a quick Apply click and finish it only after a successful preview.
+    if (_stylePending) {
+      setState(() => _applyRequested = true);
+      return;
+    }
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    saveCell();
+    widget.onTextEdits?.call(
+      draft.finish({
+        'type': 'doc',
+        'content': [node],
+      }),
+    );
+    Navigator.pop(context, node);
+  }
+
   Future<void> editStyles() async {
-    if (widget.model == null) return;
+    if (widget.model == null || _stylePending) return;
+    final original = editor;
     final selection = editor.selection;
+    setState(() {
+      _stylePending = true;
+      error = null;
+    });
+    var applied = false;
     final before = editor.document.toDelta();
     try {
       final data = await widget.model!.core.call({'op': 'documentStyles'});
-      if (!mounted) return;
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (!identical(original, editor) || before != editor.document.toDelta()) {
+        throw const FormatException(
+          'The cell changed. Reopen Styles and try again.',
+        );
+      }
       final document = deltaToDocument(before);
       final paths = selectedStylePaths(document, selection);
       final result = await showDialog<Map<String, dynamic>>(
@@ -608,7 +638,7 @@ class _DocumentTableDialogState extends State<DocumentTableDialog> {
         ),
       );
       if (result == null || !mounted) return;
-      if (before != editor.document.toDelta()) {
+      if (!identical(original, editor) || before != editor.document.toDelta()) {
         throw const FormatException(
           'The cell changed. Reopen Styles and try again.',
         );
@@ -621,8 +651,8 @@ class _DocumentTableDialogState extends State<DocumentTableDialog> {
         'workspaceId': data['workspaceId'],
         'baseRevision': data['revision'],
       });
-      if (!mounted) return;
-      if (before != editor.document.toDelta()) {
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (!identical(original, editor) || before != editor.document.toDelta()) {
         throw const FormatException(
           'The cell changed. Reopen Styles and try again.',
         );
@@ -630,12 +660,24 @@ class _DocumentTableDialogState extends State<DocumentTableDialog> {
       final after = documentToDelta(preview['document'] as Map);
       editor.compose(before.diff(after), selection, q.ChangeSource.local);
       editor.updateSelection(selection, q.ChangeSource.local);
+      applied = true;
     } catch (e) {
       if (mounted) {
         setState(() => error = e is FormatException ? e.message : '$e');
       }
     } finally {
-      if (mounted) focus.requestFocus();
+      if (mounted) {
+        final finish = applied && _applyRequested;
+        setState(() {
+          _stylePending = false;
+          _applyRequested = false;
+        });
+        if (finish) {
+          _applyTable();
+        } else if (ModalRoute.of(context)?.isCurrent == true) {
+          focus.requestFocus();
+        }
+      }
     }
   }
 
@@ -954,7 +996,9 @@ class _DocumentTableDialogState extends State<DocumentTableDialog> {
                 ),
                 TextButton(
                   key: const Key('table-styles'),
-                  onPressed: widget.model == null ? null : editStyles,
+                  onPressed: widget.model == null || _stylePending
+                      ? null
+                      : editStyles,
                   child: const Text('Styles…'),
                 ),
                 TextButton.icon(
@@ -1018,17 +1062,10 @@ class _DocumentTableDialogState extends State<DocumentTableDialog> {
                 const SizedBox(width: 8),
                 FilledButton(
                   key: const Key('table-apply'),
-                  onPressed: () {
-                    saveCell();
-                    widget.onTextEdits?.call(
-                      draft.finish({
-                        'type': 'doc',
-                        'content': [node],
-                      }),
-                    );
-                    Navigator.pop(context, node);
-                  },
-                  child: const Text('Apply changes'),
+                  onPressed: _applyRequested ? null : _applyTable,
+                  child: Text(
+                    _applyRequested ? 'Applying style…' : 'Apply changes',
+                  ),
                 ),
               ],
             ),
