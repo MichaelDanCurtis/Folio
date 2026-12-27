@@ -110,7 +110,8 @@ void main() {
     expect(grid.cells.length, 6);
     expect(grid.at(1, 1).rows, 2);
     expect(grid.at(1, 1).cols, 2);
-    expect(nodeText(grid.at(0, 0).cell), '0,00,11,01,1');
+    // Four paragraphs stay distinct for reading, search and assistant context.
+    expect(nodeText(grid.at(0, 0).cell), '0,0\n0,1\n1,0\n1,1');
     for (final p in grid.at(0, 0).cell['content']) {
       expect(p['content'][0]['marks'], [
         {'type': 'bold'},

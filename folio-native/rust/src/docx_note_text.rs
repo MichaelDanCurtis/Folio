@@ -4,6 +4,7 @@ use crate::office::{parse, Package};
 use serde_json::{json, Value};
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+#[cfg(test)]
 const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
 /// Each paragraph's text, from its runs.
@@ -16,8 +17,7 @@ fn paragraphs(node: roxmltree::Node) -> String {
                     t if t.namespace() == Some(W) && t.name() == "t" => {
                         Some(n.text().unwrap_or("").to_string())
                     }
-                    t if t.namespace() == Some(W) && t.name() == "tab" => Some("\t".into()),
-                    _ => None,
+                    _ => crate::docx::run_separator(n).map(str::to_string),
                 })
                 .collect::<String>()
         })
@@ -44,11 +44,8 @@ fn text_boxes(pkg: &Package) -> Result<Vec<String>, String> {
         return Ok(vec![]);
     };
     let doc = parse(xml)?;
-    Ok(doc
-        .descendants()
+    Ok(crate::docx::preview_elements(doc.root_element())
         .filter(|n| n.has_tag_name((W, "txbxContent")))
-        // A DrawingML box repeats its text in the VML fallback.
-        .filter(|n| !n.ancestors().any(|a| a.has_tag_name((MC, "Fallback"))))
         .map(paragraphs)
         .collect())
 }

@@ -136,22 +136,66 @@ fn relations(pkg: &Package) -> HashMap<String, String> {
     }
     r
 }
+/// Word commonly writes the same text box in DrawingML and its VML fallback.
+/// Preview only one representation. Prefer the first choice that supplies
+/// text, otherwise use a textual fallback (e.g. for an image-only choice).
+/// This selection does not remove or rewrite XML in the source package.
+pub(crate) fn preview_elements<'a, 'input: 'a>(
+    root: roxmltree::Node<'a, 'input>,
+) -> impl Iterator<Item = roxmltree::Node<'a, 'input>> + 'a {
+    const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+    // Keep one pending sibling per nesting level, even on a large document.
+    let mut stack = vec![(root, false)];
+    std::iter::from_fn(move || {
+        let (node, siblings) = stack.pop()?;
+        if siblings {
+            if let Some(next) = node.next_sibling_element() {
+                stack.push((next, true));
+            }
+        }
+        if node.has_tag_name((MC, "AlternateContent")) {
+            let mut branches = node.children().filter(|child| {
+                child.has_tag_name((MC, "Choice")) || child.has_tag_name((MC, "Fallback"))
+            });
+            let first = branches.clone().next();
+            if let Some(chosen) = branches
+                .find(|branch| {
+                    branch.descendants().any(|n| {
+                        n.tag_name().name() == "t" && n.text().is_some_and(|t| !t.trim().is_empty())
+                    })
+                })
+                .or(first)
+            {
+                stack.push((chosen, false));
+            }
+        } else if let Some(first) = node.first_element_child() {
+            stack.push((first, true));
+        }
+        Some(node)
+    })
+}
+
 /// A preserved object remains one read-only embed. Keep real paragraph
 /// boundaries in its preview without splitting words at formatting changes.
 fn preserved_text(block: roxmltree::Node) -> String {
     let mut text = String::new();
-    let mut paragraph = false;
-    for node in block.descendants().filter(|n| n.is_element()) {
-        if node.has_tag_name((W, "p")) {
-            if paragraph {
-                text.push('\n');
-            }
-            paragraph = true;
-        } else if node.tag_name().name() == "t" {
-            text.push_str(node.text().unwrap_or(""));
+    let mut paragraph = None;
+    for node in preview_elements(block) {
+        let chunk = if node.tag_name().name() == "t" {
+            node.text().unwrap_or("")
         } else if let Some(separator) = run_separator(node) {
-            text.push_str(separator);
+            separator
+        } else {
+            continue;
+        };
+        // Inline shapes can contain their own paragraphs. Separate the
+        // surrounding run when we return to the outer paragraph as well.
+        let owner = node.ancestors().find(|p| p.has_tag_name((W, "p")));
+        if !text.is_empty() && owner != paragraph {
+            text.push('\n');
         }
+        paragraph = owner;
+        text.push_str(chunk);
     }
     text
 }
@@ -210,6 +254,7 @@ pub(crate) fn read_block(
                 && matches!(
                     n.tag_name().name(),
                     "pict"
+                        | "AlternateContent"
                         | "object"
                         | "fldChar"
                         | "fldSimple"

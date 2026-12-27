@@ -263,3 +263,43 @@ fn read_only_control_previews_keep_word_boundaries_and_original_xml() {
         "Actual\t200\nBudget\n150\nUSD\nChanged"
     );
 }
+
+#[test]
+fn read_only_shapes_choose_one_text_representation_and_retain_all_original_branches() {
+    let mut p = docx::new_package();
+    let shape = |label: &str| {
+        format!(
+            r#"<w:txbxContent><w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="100"/></w:tabs></w:pPr>
+        <w:r><w:t>{label}</w:t><w:tab/><w:t>USD</w:t><w:br/><w:t>Budget</w:t></w:r></w:p></w:txbxContent>"#
+        )
+    };
+    let (amount, old, other) = (shape("500"), shape("Old"), shape("240"));
+    let outer = format!(
+        r#"<w:p><w:r><w:t>Start</w:t><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+      <mc:Choice Requires="w">{amount}</mc:Choice><mc:Choice Requires="w">{old}</mc:Choice>
+      <mc:Fallback>{amount}</mc:Fallback>
+    </mc:AlternateContent><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+      <mc:Choice Requires="w"><w:drawing/></mc:Choice><mc:Fallback>{other}</mc:Fallback>
+    </mc:AlternateContent><w:t>End</w:t></w:r></w:p>"#
+    );
+    p.set("word/document.xml",format!(r#"<w:document xmlns:w="{W}"><w:body>{outer}<w:p><w:r><w:t>Plan</w:t></w:r></w:p><w:sectPr/></w:body></w:document>"#));
+    p.original = p.bytes().unwrap();
+    let before = docx::import(&p).unwrap().0;
+    assert_eq!(before["content"][0]["type"], "officeBlock");
+    assert_eq!(
+        crate::workspace::document_text(&before),
+        "Start\n500\tUSD\nBudget\n240\tUSD\nBudget\nEnd\nPlan"
+    );
+    assert_eq!(
+        crate::docx_note_text::read(Some(&p)).unwrap()["textBoxes"],
+        json!(["500\tUSD\nBudget", "240\tUSD\nBudget"])
+    );
+    let mut after = before.clone();
+    after["content"][1]["content"][0]["text"] = json!("Forecast");
+    let out = Package::from_bytes(docx::export(&after, Some(&p), Some(&before)).unwrap()).unwrap();
+    assert!(out.text("word/document.xml").unwrap().contains(&outer));
+    assert_eq!(
+        crate::workspace::document_text(&docx::import(&out).unwrap().0),
+        "Start\n500\tUSD\nBudget\n240\tUSD\nBudget\nEnd\nForecast"
+    );
+}
