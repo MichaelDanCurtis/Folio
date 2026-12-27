@@ -253,3 +253,26 @@ fn clipboard_preserves_literal_results_inherited_formats_and_rejects_unsafe_dest
         .is_err());
     assert_eq!(c.workspace, before);
 }
+
+#[test]
+fn clipboard_html_exposes_only_escaped_display_values() {
+    let mut c = source();
+    c.dispatch(json!({"op":"cells","cells":[{"sheetId":"sheet-1","address":"C2","value":"🐦<b> ' \" &\nnext"}]})).unwrap();
+    let copied = copy(&mut c, "B1:C2");
+    let html = copied["html"].as_str().unwrap();
+    assert_eq!(html.matches("<tr>").count(), 2);
+    assert_eq!(html.matches("<td>").count(), 4);
+    assert!(html.contains("🐦&lt;b&gt; &apos; &quot; &amp;<br>next"));
+    assert!(html.contains("One<br>Two\t&quot;three&quot;"));
+    assert!(html.contains("<td>14</td>"));
+    assert!(!html.contains(copied["token"].as_str().unwrap()));
+    for hidden in ["Other sheet", "LEN(", "A1", "destination", "erase"] {
+        assert!(!html.contains(hidden));
+    }
+    let large = copy(&mut c, "A1:A10001");
+    assert!(large.get("html").is_none());
+    assert_eq!(
+        decode(large["text"].as_str().unwrap()).unwrap().len(),
+        10001
+    );
+}

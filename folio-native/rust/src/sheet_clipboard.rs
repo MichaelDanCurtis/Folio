@@ -1,5 +1,5 @@
 //! Clipboard snapshots stay inside the process. The OS receives only selected
-//! text and an opaque token, never an attached workbook or unselected cells.
+//! display text (TSV and HTML) and an opaque token, never an attached workbook.
 use crate::{
     formula::{address, parse_address, COLS, ROWS},
     office::*,
@@ -63,6 +63,37 @@ pub fn encode(rows: &[Vec<String>]) -> String {
         .collect::<Vec<_>>()
         .join("\r\n")
 }
+/// HTML is optional. Large selections still offer TSV without allocating a
+/// second, unbounded representation. Never include formulas or source metadata.
+fn clipboard_html(rows: &[Vec<String>]) -> Option<String> {
+    const MAX_HTML: usize = 2_000_000;
+    if rows.len() * rows.first()?.len() > 10_000 {
+        return None;
+    }
+    let mut html =
+        String::from("<meta charset=\"utf-8\"><table style=\"white-space:pre-wrap\"><tbody>");
+    for row in rows {
+        html.push_str("<tr>");
+        for cell in row {
+            if cell.len() > MAX_HTML {
+                return None;
+            }
+            html.push_str("<td>");
+            let value = esc(cell)
+                .replace("\r\n", "\n")
+                .replace(['\n', '\r'], "<br>");
+            html.push_str(&value);
+            html.push_str("</td>");
+            if html.len() > MAX_HTML {
+                return None;
+            }
+        }
+        html.push_str("</tr>");
+    }
+    html.push_str("</tbody></table>");
+    (html.len() <= MAX_HTML).then_some(html)
+}
+
 /// RFC-style quoting with tab separators. Quotes are structural only at the
 /// start of a field; embedded CR/LF and doubled quotes remain cell content.
 pub fn decode(text: &str) -> Result<Vec<Vec<String>>, String> {
@@ -229,7 +260,11 @@ impl Snapshot {
                     .collect::<Vec<_>>()
             })
             .collect::<Vec<_>>();
-        json!({"token":self.token,"text":encode(&rows),"rows":rows.len(),"columns":rows[0].len()})
+        let mut response = json!({"token":self.token,"text":encode(&rows),"rows":rows.len(),"columns":rows[0].len()});
+        if let Some(html) = clipboard_html(&rows) {
+            response["html"] = Value::String(html);
+        }
+        response
     }
 }
 

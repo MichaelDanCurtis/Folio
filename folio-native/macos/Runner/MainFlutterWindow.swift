@@ -1,6 +1,66 @@
 import Cocoa
 import FlutterMacOS
 
+// Use one item so a private snapshot never gets paired with another item's text.
+enum FolioCellPasteboard {
+  static let cellType = NSPasteboard.PasteboardType("com.folio.native.cells-token")
+  static let htmlLimit = 2_000_000
+
+  struct Failure: LocalizedError {
+    let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
+  }
+
+  static func write(_ args: [String: Any]?, to board: NSPasteboard) throws {
+    guard let text = args?["text"] as? String, let token = args?["token"] as? String,
+          text.utf8.count <= 32_000_000, token.utf8.count <= 128, !token.isEmpty else {
+      throw Failure("The copied range is too large or incomplete.")
+    }
+    let item = NSPasteboardItem()
+    guard item.setString(text, forType: .string),
+          item.setString(text, forType: .tabularText),
+          item.setString(token, forType: cellType) else {
+      throw Failure("The cells could not be prepared. Try again.")
+    }
+    if let html = args?["html"] as? String, html.utf8.count <= htmlLimit {
+      item.setData(Data(html.utf8), forType: .html)
+    }
+    board.clearContents()
+    guard board.writeObjects([item]) else {
+      throw Failure("The cells could not be copied. Try again.")
+    }
+  }
+
+  static func read(from board: NSPasteboard) throws -> [String: String]? {
+    let change = board.changeCount
+    guard let item = board.pasteboardItems?.first else { return nil }
+    var data: [String: String] = [:]
+    let tsv = item.string(forType: .tabularText)
+    if let text = tsv ?? item.string(forType: .string) {
+      guard text.utf8.count <= 32_000_000 else {
+        throw Failure("Clipboard text exceeds 32 MB.")
+      }
+      data["text"] = text
+      if let token = item.string(forType: cellType), !token.isEmpty, token.utf8.count <= 128 {
+        data["token"] = token
+      }
+    }
+    // A spreadsheet's explicit TSV preserves embedded cell delimiters. Only
+    // use HTML for external tables without a more precise representation.
+    if tsv == nil, data["token"] == nil, let bytes = item.data(forType: .html) {
+      if bytes.count <= htmlLimit, let html = String(data: bytes, encoding: .utf8) {
+        data["html"] = html
+      } else if data["text"] == nil {
+        throw Failure("Paste a UTF-8 table up to 2 MB or copy as tab-separated text.")
+      }
+    }
+    guard change == board.changeCount else {
+      throw Failure("The clipboard changed. Paste again.")
+    }
+    return data.isEmpty ? nil : data
+  }
+}
+
 enum FolioKeyboardEvent {
   enum ResponderRole { case window, controller, other, missing }
 
@@ -348,35 +408,16 @@ class MainFlutterWindow: NSWindow {
     }
     clipboard = FlutterMethodChannel(name: "folio/clipboard", binaryMessenger: controller.engine.binaryMessenger)
     clipboard?.setMethodCallHandler { call, result in
-      let board = NSPasteboard.general
-      let cellType = NSPasteboard.PasteboardType("com.folio.native.cells-token")
-      switch call.method {
-      case "write":
-        guard let args = call.arguments as? [String: Any], let text = args["text"] as? String,
-              let token = args["token"] as? String, text.utf8.count <= 32_000_000, token.utf8.count <= 128 else {
-          result(FlutterError(code: "clipboard", message: "The copied range is too large.", details: nil)); return
+      do {
+        switch call.method {
+        case "write":
+          try FolioCellPasteboard.write(call.arguments as? [String: Any], to: .general)
+          result(nil)
+        case "read": result(try FolioCellPasteboard.read(from: .general))
+        default: result(FlutterMethodNotImplemented)
         }
-        let item = NSPasteboardItem()
-        item.setString(text, forType: .string)
-        item.setString(token, forType: cellType)
-        board.clearContents()
-        guard board.writeObjects([item]) else {
-          result(FlutterError(code: "clipboard", message: "The cells could not be copied. Try again.", details: nil)); return
-        }
-        result(nil)
-      case "read":
-        let change = board.changeCount
-        guard let text = board.string(forType: .string) else { result(nil); return }
-        guard text.utf8.count <= 32_000_000 else {
-          result(FlutterError(code: "clipboard", message: "Clipboard text exceeds 32 MB.", details: nil)); return
-        }
-        var data: [String: Any] = ["text": text]
-        if let token = board.string(forType: cellType) { data["token"] = token }
-        guard change == board.changeCount else {
-          result(FlutterError(code: "clipboard", message: "The clipboard changed. Paste again.", details: nil)); return
-        }
-        result(data)
-      default: result(FlutterMethodNotImplemented)
+      } catch {
+        result(FlutterError(code: "clipboard", message: error.localizedDescription, details: nil))
       }
     }
     fonts?.setMethodCallHandler { call, result in

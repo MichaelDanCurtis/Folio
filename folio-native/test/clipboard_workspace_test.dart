@@ -24,7 +24,7 @@ void main() {
         (call) async {
           if (call.method == 'write') {
             clipboard = Map<String, dynamic>.from(call.arguments as Map);
-            expect(clipboard!.keys.toSet(), {'text', 'token'});
+            expect(clipboard!.keys.toSet(), {'text', 'token', 'html'});
             return null;
           }
           if (call.method == 'read') {
@@ -160,6 +160,11 @@ void main() {
       expect(clipboard, isNotNull);
       expect(model.revision, beforeCopy);
       expect(clipboard!['text'], contains('"One\nTwo\ttab"'));
+      expect(clipboard!['html'], contains('One<br>Two\ttab'));
+      expect(
+        clipboard!['html'],
+        isNot(contains(clipboard!['token'] as String)),
+      );
       // Changing the original content and format cannot change a copied snapshot.
       await drive(
         () => model.mutate({
@@ -228,6 +233,23 @@ void main() {
       expect(sheet()['cells']['A16'], 'quoted\nline');
       expect(sheet()['cells']['B16'], 'tab\there');
       expect(sheet()['cells']['A17'], 'a"b');
+      clipboard = {
+        'text': 'flattened',
+        'html':
+            '<table><tr><td>One &amp; Two<br>三</td><td>=2+3</td></tr>'
+            '<tr><td>🐦</td><td>7</td></tr></table>',
+      };
+      await select('D23');
+      before = model.revision;
+      await drive(() => grid.paste());
+      expect(model.revision, before + 1);
+      expect(sheet()['cells']['D23'], 'One & Two\n三');
+      expect(sheet()['cells']['E23'], "'=2+3");
+      expect(sheet()['cells']['D24'], '🐦');
+      expect(sheet()['cells']['E24'], '7');
+      await select('D26');
+      await drive(() => grid.paste(textOnly: true));
+      expect(sheet()['cells']['D26'], 'flattened');
       // Async clipboard access must keep the invocation's destination.
       clipboard = {'text': 'captured destination'};
       readGate = Completer<void>();

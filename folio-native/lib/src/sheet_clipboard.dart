@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+
+import 'clipboard_table.dart';
 
 /// Native cell data is an opaque, process-local token. Only the selected text
 /// goes on the public clipboard; an attached source workbook never does.
@@ -9,16 +12,28 @@ class SheetClipboard {
       await channel.invokeMethod<void>('write', {
         'text': copied['text'],
         'token': copied['token'],
+        'html': ?copied['html'],
       });
     } on MissingPluginException {
       await Clipboard.setData(ClipboardData(text: copied['text'] as String));
     }
   }
 
-  static Future<Map<String, dynamic>?> read() async {
+  static Future<Map<String, dynamic>?> read({bool textOnly = false}) async {
     try {
       final value = await channel.invokeMapMethod<String, dynamic>('read');
-      return value == null ? null : Map<String, dynamic>.from(value);
+      if (value == null) return null;
+      final markup = value['html'];
+      if (!textOnly && value['token'] == null && markup is String) {
+        final table = markup.length > 32000
+            ? await compute(clipboardTableToTsv, markup)
+            : clipboardTableToTsv(markup);
+        if (table != null) return {'text': table};
+      }
+      if (value['text'] == null) {
+        throw const FormatException('No plain text is available to paste.');
+      }
+      return {'text': value['text'], if (!textOnly) 'token': ?value['token']};
     } on MissingPluginException {
       final data = await Clipboard.getData('text/plain');
       return data?.text == null ? null : {'text': data!.text};

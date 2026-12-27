@@ -50,7 +50,7 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 | D03.02 | Field-level draft history in dialogs, formula bar, search and assistant fields that doesn't leak into the document | M1 | Native verified | 0.17.2–0.17.3, 0.64 ([HISTORY_MENUS](../HISTORY_MENUS.md)) | Document-conversion post-Save case |
 | D03.03 | Typing stays ordered during asynchronous saves and history (no lost or reordered keystrokes) | M1 | Native verified | 0.42–0.43, 0.53 build 6 ([DOCUMENT_HISTORY_INPUT](../DOCUMENT_HISTORY_INPUT.md)) | Clipboard/command shortcuts during queued entry |
 | D03.04 | Cut, copy and paste inside Folio keeping rich document content | M1 | Automated verified | 0.47 rich/internal paste ([BOOKMARKS](../BOOKMARKS.md)) | Native check; cut semantics |
-| D03.05 | Paste from and copy to Office and other apps: HTML/RTF for documents, HTML/TSV for cells | M1 | Specified | — | Only plain text and TSV interchange today |
+| D03.05 | Paste from and copy to Office and other apps: HTML/RTF for documents, HTML/TSV for cells | M1 | Specified | — | [HTML and TSV cell exchange on macOS](../CLIPBOARD_EXCHANGE.md) tested. Rich document exchange and reference application checks remain. |
 | D03.06 | Drag and drop of text, cells and files | M2 | Specified | — | Not built |
 | D03.07 | Office keyboard shortcuts for formatting, navigation and editing in both editors | M1 | Native verified | 0.11.1, 0.31, 0.42 subsets ([VALIDATION](../../VALIDATION.md)) | Full shortcut inventory against Office; Windows Ctrl mapping |
 | D03.08 | Input methods: IME composition, dead keys and international keyboards in both editors | M1 | Automated verified | Composition guards 0.17.3, 0.31 | Native IME and dead-key checks |

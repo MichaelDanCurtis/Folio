@@ -1298,7 +1298,7 @@ class SheetViewState extends State<SheetView> {
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted || widget.workspaceId != workspaceId) return;
       final revision = widget.revision;
-      final data = await SheetClipboard.read();
+      final data = await SheetClipboard.read(textOnly: textOnly);
       if (data == null ||
           !mounted ||
           widget.sheet['id'] != id ||
