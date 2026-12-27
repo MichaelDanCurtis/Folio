@@ -58,7 +58,10 @@ void main() {
         model = WorkspaceModel(core, '${folder.path}/workspace.folio');
         await model.initialize();
       });
-      Future<void> drive(Future<void> Function() action) async {
+      Future<void> drive(
+        Future<void> Function() action, {
+        int attempts = 500,
+      }) async {
         var done = false;
         Object? error;
         unawaited(
@@ -70,7 +73,7 @@ void main() {
             },
           ),
         );
-        for (var i = 0; i < 500 && !done; i++) {
+        for (var i = 0; i < attempts && !done; i++) {
           await tester.pump(const Duration(milliseconds: 20));
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 10)),
@@ -357,13 +360,9 @@ void main() {
           'content': [paragraph('We recieved it. We recieved it.')],
         }),
       );
-      await drive(screen.proofreading.checkNow);
-      for (var i = 0; i < 50 && !screen.proofreading.isCurrent(); i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-      }
+      // A cold debug Harper dictionary can take longer than a document edit.
+      // Await the actual check and assert currency immediately on completion.
+      await drive(screen.proofreading.checkNow, attempts: 2000);
       expect(screen.proofreading.error, isNull);
       expect(screen.proofreading.isCurrent(), isTrue);
       expect(

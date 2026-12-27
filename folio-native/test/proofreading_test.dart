@@ -254,6 +254,50 @@ void main() {
       // reference was overwritten by the retry timer before dispose.
     },
   );
+  testWidgets(
+    'correction requests wait for the edited paragraph and share one check',
+    (tester) async {
+      final editor = editorFor('We received it.');
+      final old = Completer<Map<String, dynamic>>();
+      final current = Completer<Map<String, dynamic>>();
+      final calls = <String>[];
+      final controller = ProofreadingController(
+        editor,
+        check: (request) {
+          calls.add(request['text'] as String);
+          return calls.length == 1 ? old.future : current.future;
+        },
+      );
+      addTearDown(editor.dispose);
+      addTearDown(controller.dispose);
+      final previous = controller.checkNow();
+      editor.replaceText(3, 8, 'recieved', null);
+      var completed = 0;
+      final requests = [
+        for (var i = 0; i < 3; i++)
+          controller.checkNow().then((_) => completed++),
+      ];
+      await tester.pump();
+      expect(completed, 0);
+      expect(calls, ['We received it.']);
+      old.complete(resultFor(calls.first));
+      await previous;
+      await tester.pump();
+      expect(completed, 0);
+      expect(calls, ['We received it.', 'We recieved it.']);
+      final extra = controller.checkNow();
+      current.complete(resultFor(calls.last));
+      await Future.wait(requests);
+      await extra;
+      expect(completed, 3);
+      expect(controller.busy, isFalse);
+      expect(controller.isCurrent(), isTrue);
+      expect(controller.issues.single.suggestions, ['received']);
+      await tester.pump(const Duration(seconds: 1));
+      expect(calls, hasLength(2));
+    },
+  );
+
   test('results arriving after typing are discarded', () async {
     final editor = editorFor('We recieved it.');
     final pending = Completer<Map<String, dynamic>>();

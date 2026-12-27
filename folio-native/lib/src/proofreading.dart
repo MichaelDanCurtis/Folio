@@ -44,7 +44,8 @@ class ProofreadingController extends ChangeNotifier {
   String _signature = '', checkedText = '';
   String? error;
   bool busy = false, partial = false;
-  bool _disposed = false, _running = false;
+  bool _disposed = false;
+  ({int generation, Completer<void> finished})? _running;
   static const _scanLimit = 100000;
   int _generation = 0;
   int? _extraParagraph;
@@ -209,10 +210,31 @@ class ProofreadingController extends ChangeNotifier {
 
   Future<void> checkNow() async {
     if (!settings.loaded) await settings.flush();
-    _timer?.cancel();
-    if (_disposed || !enabled || _running) return;
-    _running = true;
     final generation = _generation;
+    // Explicit correction requests must wait for the right document version.
+    // Share work for the same text. If an older check is still finishing,
+    // only the first waiter starts a new check for the current edit.
+    while (!_disposed && enabled && generation == _generation) {
+      _timer?.cancel();
+      final pending = _running;
+      if (pending != null) {
+        await pending.finished.future;
+        if (pending.generation == generation) return;
+        continue;
+      }
+      final finished = Completer<void>();
+      _running = (generation: generation, finished: finished);
+      try {
+        await _checkVersion(generation);
+      } finally {
+        _running = null;
+        finished.complete();
+      }
+      return;
+    }
+  }
+
+  Future<void> _checkVersion(int generation) async {
     final plain = editor.document.toPlainText();
     final masked = checkableText(editor.document);
     busy = true;
@@ -292,7 +314,6 @@ class ProofreadingController extends ChangeNotifier {
         error = 'Writing checks are unavailable: $e';
       }
     } finally {
-      _running = false;
       if (!_disposed) {
         if (generation == _generation) {
           busy = false;
