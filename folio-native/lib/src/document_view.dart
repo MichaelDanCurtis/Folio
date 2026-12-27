@@ -75,6 +75,10 @@ const documentZoomShortcuts = <ShortcutActivator, Intent>{
       ZoomDocumentIntent(false),
 };
 
+class _ShowCorrections extends Intent {
+  const _ShowCorrections();
+}
+
 class UndoWorkspace extends Intent {
   final bool redo;
   const UndoWorkspace([this.redo = false]);
@@ -90,6 +94,7 @@ class DocumentView extends StatefulWidget {
   final String ribbon;
   final ProofreadingController? proofreading;
   final void Function(WritingIssue, String)? onWritingFix;
+  final void Function(WritingIssue)? onLearnWord;
 
   /// The zoom percentage, shared with the status bar.
   final ValueNotifier<int>? zoom;
@@ -105,6 +110,7 @@ class DocumentView extends StatefulWidget {
     this.ribbon = 'Home',
     this.proofreading,
     this.onWritingFix,
+    this.onLearnWord,
     this.zoom,
   });
   @override
@@ -783,21 +789,104 @@ class DocumentViewState extends State<DocumentView> {
     super.dispose();
   }
 
+  Future<void> _showCorrections() async {
+    final proof = proofreading;
+    if (proof == null) return;
+    final selection = controller.selection;
+    if (!proof.isCurrent()) await proof.checkNow();
+    if (!mounted || !_focus.hasFocus || selection != controller.selection) {
+      return;
+    }
+    final issue = proof.atSelection(selection, includeEnd: true);
+    final render = _editorKey.currentState?.renderEditor;
+    if (issue == null || render == null) {
+      onContextAction?.call('proofread');
+      return;
+    }
+    final rect = render.getLocalRectForCaret(TextPosition(offset: issue.start));
+    final overlay =
+        Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final anchor = render.localToGlobal(rect.bottomLeft, ancestor: overlay);
+    final index = await showMenu<int>(
+      context: context,
+      requestFocus: true,
+      semanticLabel: 'Corrections for ${issue.text}',
+      position: RelativeRect.fromRect(
+        anchor & Size.zero,
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        PopupMenuItem<int>(
+          enabled: false,
+          child: Text(
+            issue.text,
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+        ),
+        for (final (i, suggestion) in issue.suggestions.indexed)
+          PopupMenuItem<int>(
+            key: Key('keyboard-correction-$i'),
+            value: i,
+            child: Text(
+              suggestion.isEmpty ? 'Remove ${issue.text}' : suggestion,
+              semanticsLabel: suggestion.isEmpty
+                  ? 'Remove ${issue.text}'
+                  : 'Replace ${issue.text} with $suggestion',
+            ),
+          ),
+        const PopupMenuDivider(),
+        const PopupMenuItem<int>(value: -1, child: Text('Ignore once')),
+        if (issue.category == 'spelling' && widget.onLearnWord != null)
+          const PopupMenuItem<int>(value: -2, child: Text('Add to dictionary')),
+        const PopupMenuItem<int>(value: -3, child: Text('Spelling & grammar')),
+      ],
+    );
+    if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    if (_focus.canRequestFocus) _focus.requestFocus();
+    if (index == null || !proof.includes(issue)) return;
+    switch (index) {
+      case -1:
+        proof.ignore(issue);
+      case -2:
+        widget.onLearnWord?.call(issue);
+      case -3:
+        onContextAction?.call('proofread');
+      default:
+        onWritingFix?.call(issue, issue.suggestions[index]);
+    }
+  }
+
   Widget _contextMenu(BuildContext context, q.QuillRawEditorState raw) {
     final selection = controller.selection;
+    final issue = proofreading?.atSelection(selection);
     final suggestions = <ContextMenuButtonItem>[
-      for (final issue in proofreading?.issues ?? <WritingIssue>[])
-        if (selection.isCollapsed
-            ? selection.start >= issue.start && selection.start < issue.end
-            : selection.start < issue.end && selection.end > issue.start)
-          for (final replacement in issue.suggestions.take(4))
-            ContextMenuButtonItem(
-              label: replacement.isEmpty ? 'Remove ${issue.text}' : replacement,
-              onPressed: () {
-                raw.hideToolbar();
-                onWritingFix?.call(issue, replacement);
-              },
-            ),
+      if (issue != null) ...[
+        for (final replacement in issue.suggestions.take(4))
+          ContextMenuButtonItem(
+            label: replacement.isEmpty ? 'Remove ${issue.text}' : replacement,
+            onPressed: () {
+              raw.hideToolbar();
+              onWritingFix?.call(issue, replacement);
+            },
+          ),
+        ContextMenuButtonItem(
+          label: 'Ignore once',
+          onPressed: () {
+            raw.hideToolbar();
+            if (proofreading?.includes(issue) == true) {
+              proofreading?.ignore(issue);
+            }
+          },
+        ),
+        if (issue.category == 'spelling' && widget.onLearnWord != null)
+          ContextMenuButtonItem(
+            label: 'Add to dictionary',
+            onPressed: () {
+              raw.hideToolbar();
+              widget.onLearnWord!(issue);
+            },
+          ),
+      ],
     ];
     ContextMenuButtonItem action(String label, String name) =>
         ContextMenuButtonItem(
@@ -1199,6 +1288,15 @@ class DocumentViewState extends State<DocumentView> {
                   FolioEmbedBuilder(model: model, onOpen: onOpenSource),
                 ],
                 customShortcuts: {
+                  const SingleActivator(
+                    LogicalKeyboardKey.f7,
+                    includeRepeats: false,
+                  ): const _ShowCorrections(),
+                  const SingleActivator(
+                    LogicalKeyboardKey.f10,
+                    shift: true,
+                    includeRepeats: false,
+                  ): const _ShowCorrections(),
                   ...searchShortcuts,
                   ...bookmarkShortcuts,
                   ...documentMarkShortcuts,
@@ -1222,6 +1320,12 @@ class DocumentViewState extends State<DocumentView> {
                   ),
                 },
                 customActions: {
+                  _ShowCorrections: CallbackAction<_ShowCorrections>(
+                    onInvoke: (_) {
+                      unawaited(_showCorrections());
+                      return null;
+                    },
+                  ),
                   ...documentMarkActions(controller, _focus),
                   CancelFormatPainter: _CancelPainterAction(this),
                   ToggleFormattingMarks: CallbackAction<ToggleFormattingMarks>(

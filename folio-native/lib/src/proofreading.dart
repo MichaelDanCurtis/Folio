@@ -1,18 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' as q;
 import 'document_codec.dart';
-
-const proofreadingLanguages = {
-  'en-US': 'English (US)',
-  'en-GB': 'English (UK)',
-  'en-CA': 'English (Canada)',
-  'en-AU': 'English (Australia)',
-  'en-IN': 'English (India)',
-};
+import 'proofreading_settings.dart';
+export 'proofreading_settings.dart';
 
 class WritingIssue {
   final int start, end;
@@ -37,50 +30,49 @@ class WritingIssue {
 class ProofreadingController extends ChangeNotifier {
   final q.QuillController editor;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>) check;
-  final String? settingsPath;
-  final _cache = <String, Map<String, dynamic>>{};
+  final ProofreadingSettings settings;
+  final bool _ownsSettings;
+  final _cache = <(String, String), Map<String, dynamic>>{};
   final _ignored = <String>{};
-  final words = <String>{};
+  Set<String> get words => settings.words;
+  String get language => settings.language;
+  bool get enabled => settings.enabled;
+  bool get grammar => settings.grammar;
+  bool get style => settings.style;
+  String? get settingsError => settings.error;
   List<WritingIssue> issues = [];
-  String language = 'en-US', _signature = '', checkedText = '';
-  String? error, settingsError;
-  bool enabled = true,
-      grammar = true,
-      style = false,
-      busy = false,
-      partial = false;
+  String _signature = '', checkedText = '';
+  String? error;
+  bool busy = false, partial = false;
   bool _disposed = false, _running = false;
+  static const _scanLimit = 100000;
   int _generation = 0;
+  int? _extraParagraph;
+
+  int? _paragraphBeyondLimit() {
+    if (editor.document.length <= _scanLimit) return null;
+    final text = editor.document.toPlainText();
+    final caret = editor.selection.extentOffset.clamp(0, text.length);
+    final end = text.indexOf('\n', caret);
+    if ((end < 0 ? text.length : end) <= _scanLimit) return null;
+    return caret == 0 ? 0 : text.lastIndexOf('\n', caret - 1) + 1;
+  }
+
   Timer? _timer;
-  Future<void> _saving = Future.value();
   ProofreadingController(
     this.editor, {
     required this.check,
-    this.settingsPath,
-  }) {
+    String? settingsPath,
+    ProofreadingSettings? sharedSettings,
+  }) : assert(settingsPath == null || sharedSettings == null),
+       settings = sharedSettings ?? ProofreadingSettings(settingsPath),
+       _ownsSettings = sharedSettings == null {
     editor.addListener(_changed);
-    unawaited(_load());
+    settings.addListener(_settingsChanged);
+    if (settings.loaded) _settingsChanged();
   }
-  Future<void> _load() async {
-    try {
-      if (settingsPath != null && await File(settingsPath!).exists()) {
-        final data =
-            jsonDecode(await File(settingsPath!).readAsString()) as Map;
-        if (_disposed) return;
-        language = proofreadingLanguages.containsKey(data['language'])
-            ? data['language']
-            : 'en-US';
-        enabled = data['enabled'] != false;
-        grammar = data['grammar'] != false;
-        style = data['style'] == true;
-        words.addAll(List<String>.from(data['words'] ?? []).take(10000));
-      }
-    } catch (_) {
-      settingsError =
-          'Your saved dictionary could not be read. It has been left intact.';
-    }
-    if (!_disposed) _changed(force: true);
-  }
+
+  void _settingsChanged() => _changed(force: true);
 
   void _notify() {
     if (!_disposed) notifyListeners();
@@ -89,19 +81,23 @@ class ProofreadingController extends ChangeNotifier {
   void _changed({bool force = false}) {
     if (_disposed) return;
     final signature = jsonEncode(editor.document.toDelta().toJson());
-    if (!force && signature == _signature) return;
+    final sameText = !force && signature == _signature;
+    final extra = _paragraphBeyondLimit();
+    // Moving into an unchecked paragraph should not require typing an edit.
+    if (sameText && (extra == null || extra == _extraParagraph)) return;
+    _extraParagraph = extra;
     _signature = signature;
     _generation++;
     _timer?.cancel();
     issues = [];
-    _ignored.clear();
+    if (!sameText) _ignored.clear();
     checkedText = '';
     error = null;
-    busy = enabled;
+    busy = enabled && settings.loaded;
     _notify();
-    if (enabled) {
+    if (busy) {
       _timer = Timer(
-        const Duration(milliseconds: 650),
+        const Duration(milliseconds: 175),
         () => unawaited(checkNow()),
       );
     }
@@ -112,56 +108,46 @@ class ProofreadingController extends ChangeNotifier {
     bool? enabled,
     bool? grammar,
     bool? style,
-  }) async {
-    if (language != null && proofreadingLanguages.containsKey(language)) {
-      this.language = language;
+  }) => settings.update(
+    language: language,
+    enabled: enabled,
+    grammar: grammar,
+    style: style,
+  );
+
+  Future<void> flushSettings() => settings.flush();
+
+  Future<void> learn(String word) => settings.update(learn: word);
+
+  Future<void> forget(String word) => settings.update(forget: word);
+
+  bool includes(WritingIssue issue) =>
+      isCurrent() && issues.any((candidate) => candidate.key == issue.key);
+
+  WritingIssue? atSelection(
+    TextSelection selection, {
+    bool includeEnd = false,
+  }) {
+    if (!selection.isValid) return null;
+    if (selection.isCollapsed) {
+      return issues
+          .where(
+            (issue) =>
+                issue.start <= selection.start &&
+                (selection.start < issue.end ||
+                    includeEnd && selection.start == issue.end),
+          )
+          .firstOrNull;
     }
-    this.enabled = enabled ?? this.enabled;
-    this.grammar = grammar ?? this.grammar;
-    this.style = style ?? this.style;
-    _cache.clear();
-    _changed(force: true);
-    await saveSettings();
-  }
-
-  Future<void> saveSettings() {
-    if (settingsPath == null) return Future.value();
-    if (settingsError != null) return Future.error(StateError(settingsError!));
-    final data = jsonEncode({
-      'language': language,
-      'enabled': enabled,
-      'grammar': grammar,
-      'style': style,
-      'words': words.toList()..sort(),
-    });
-    final next = _saving.then((_) async {
-      final file = File('$settingsPath.tmp');
-      await file.parent.create(recursive: true);
-      await file.writeAsString(data, flush: true);
-      await file.rename(settingsPath!);
-    });
-    _saving = next.catchError((Object e) {
-      error = 'Dictionary settings could not be saved: $e';
-      _notify();
-    });
-    return next;
-  }
-
-  Future<void> flushSettings() => _saving;
-
-  Future<void> learn(String word) async {
-    if (word.length > 100 || words.length >= 10000) {
-      throw StateError('Personal dictionary limit reached.');
-    }
-    words.add(word.toLowerCase());
-    _changed(force: true);
-    await saveSettings();
-  }
-
-  Future<void> forget(String word) async {
-    words.remove(word);
-    _changed(force: true);
-    await saveSettings();
+    final matches = issues
+        .where(
+          (issue) => selection.start < issue.end && selection.end > issue.start,
+        )
+        .take(2)
+        .toList();
+    // A broad selection can span many misspellings. Show the review panel
+    // command rather than offering an ambiguous stack of replacement words.
+    return matches.length == 1 ? matches.single : null;
   }
 
   void ignore(WritingIssue issue) {
@@ -199,17 +185,30 @@ class ProofreadingController extends ChangeNotifier {
       );
     }
     var masked = out.toString();
+    final filtered = StringBuffer();
+    var copied = 0;
     for (final end in codeLines) {
       final start = end == 0 ? 0 : masked.lastIndexOf('\n', end - 1) + 1;
-      masked = masked.replaceRange(start, end, ' ' * (end - start));
+      filtered.write(masked.substring(copied, start));
+      filtered.write(' ' * (end - start));
+      copied = end;
     }
+    if (codeLines.isNotEmpty) {
+      filtered.write(masked.substring(copied));
+      masked = filtered.toString();
+    }
+    // Try an email only at the beginning of a possible local part. Retrying
+    // at every character made a long unbroken word block the UI for seconds.
     return masked.replaceAllMapped(
-      RegExp(r'https?://\S+|www\.\S+|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}'),
+      RegExp(
+        r'https?://\S+|www\.\S+|(?<![\w.+-])[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}',
+      ),
       (m) => ' ' * m.group(0)!.length,
     );
   }
 
   Future<void> checkNow() async {
+    if (!settings.loaded) await settings.flush();
     _timer?.cancel();
     if (_disposed || !enabled || _running) return;
     _running = true;
@@ -221,47 +220,73 @@ class ProofreadingController extends ChangeNotifier {
     error = null;
     _notify();
     final found = <WritingIssue>[];
-    try {
-      var offset = 0;
-      for (final paragraph in masked.split('\n')) {
-        if (_disposed || generation != _generation) return;
-        if (offset > 100000 || paragraph.length > 12000) {
+    final caret = editor.selection.extentOffset.clamp(0, masked.length);
+    final lines = <(int, String)>[];
+    var offset = 0;
+    (int, String)? current;
+    for (final paragraph in masked.split('\n')) {
+      final end = offset + paragraph.length;
+      final active = caret >= offset && caret <= end;
+      if (paragraph.trim().isNotEmpty) {
+        if (paragraph.length > 12000 || (!active && end > _scanLimit)) {
           partial = true;
-        } else if (paragraph.trim().isNotEmpty) {
-          var result = _cache[paragraph];
-          if (result == null) {
-            result = await check({
-              'op': 'proofread',
-              'text': paragraph,
-              'language': language,
-            });
-            if (_disposed || generation != _generation) return;
-            if (_cache.length >= 300) _cache.remove(_cache.keys.first);
-            _cache[paragraph] = result;
-          }
-          partial = partial || result['truncated'] == true;
-          for (final data in result['issues'] as List) {
-            final issue = WritingIssue(data as Map, offset);
-            if (issue.end > plain.length ||
-                issue.start < 0 ||
-                plain.substring(issue.start, issue.end) != issue.text) {
-              continue;
-            }
-            if (issue.category == 'spelling' &&
-                words.contains(issue.text.toLowerCase())) {
-              continue;
-            }
-            if (issue.category == 'grammar' && !grammar) continue;
-            if (issue.category == 'style' && !style) continue;
-            if (!_ignored.contains(issue.key)) found.add(issue);
-          }
+        } else if (active) {
+          current = (offset, paragraph);
+        } else {
+          lines.add((offset, paragraph));
         }
-        offset += paragraph.length + 1;
       }
-      if (!_disposed && generation == _generation) {
-        issues = found;
-        checkedText = plain;
+      offset = end + 1;
+    }
+    // Prioritize the caret even past the automatic scan limit. Never make an
+    // edit at the end of a report wait for unrelated paragraphs to return.
+    if (current != null) lines.insert(0, current);
+    bool stale() => _disposed || generation != _generation;
+    void publish() {
+      if (stale()) return;
+      issues = found.where((issue) => !_ignored.contains(issue.key)).toList()
+        ..sort((a, b) => a.start.compareTo(b.start));
+      checkedText = plain;
+    }
+
+    try {
+      for (final (offset, paragraph) in lines) {
+        if (stale()) return;
+        final key = (language, paragraph);
+        var result = _cache.remove(key);
+        if (result == null) {
+          result = await check({
+            'op': 'proofread',
+            'text': paragraph,
+            'language': language,
+          });
+          if (stale()) return;
+          if (_cache.length >= 300) _cache.remove(_cache.keys.first);
+        }
+        _cache[key] = result;
+        partial = partial || result['truncated'] == true;
+        for (final data in result['issues'] as List) {
+          final issue = WritingIssue(data as Map, offset);
+          if (issue.start < offset ||
+              issue.end <= issue.start ||
+              issue.end > offset + paragraph.length ||
+              plain.substring(issue.start, issue.end) != issue.text) {
+            continue;
+          }
+          if (issue.category == 'spelling' &&
+              words.contains(issue.text.toLowerCase())) {
+            continue;
+          }
+          if (issue.category == 'grammar' && !grammar) continue;
+          if (issue.category == 'style' && !style) continue;
+          found.add(issue);
+        }
+        if (current?.$1 == offset && found.isNotEmpty && lines.length > 1) {
+          publish();
+          _notify();
+        }
       }
+      publish();
     } catch (e) {
       if (!_disposed && generation == _generation) {
         error = 'Writing checks are unavailable: $e';
@@ -354,6 +379,8 @@ class ProofreadingController extends ChangeNotifier {
     _generation++;
     _timer?.cancel();
     editor.removeListener(_changed);
+    settings.removeListener(_settingsChanged);
+    if (_ownsSettings) settings.dispose();
     super.dispose();
   }
 }

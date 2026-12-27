@@ -116,6 +116,7 @@ class _FolioAppState extends State<FolioApp> {
   late final activeModel = ValueNotifier<WorkspaceModel>(widget.model);
   late final directory = File(widget.model.recoveryPath).parent.path;
   late final recent = RecentFiles('$directory/recent-files.json');
+  late final proofing = ProofreadingSettings('$directory/proofreading.json');
   late final templates = TemplateLibrary(
     '$directory/Templates',
     WorkingFileAccess(),
@@ -124,6 +125,7 @@ class _FolioAppState extends State<FolioApp> {
   @override
   void dispose() {
     activeModel.dispose();
+    proofing.dispose();
     super.dispose();
   }
 
@@ -194,6 +196,7 @@ class _FolioAppState extends State<FolioApp> {
         model: tab.model,
         tab: tab,
         sharedRecent: recent,
+        sharedProofing: proofing,
         sharedTemplates: templates,
         onViewChanged: (book, sheet) => host.viewChanged(tab, book, sheet),
         agentDirectory: widget.agentDirectory,
@@ -220,6 +223,7 @@ class WorkspaceScreen extends StatefulWidget {
   final WorkspaceModel model;
   final WorkspaceTab? tab;
   final RecentFiles? sharedRecent;
+  final ProofreadingSettings? sharedProofing;
   final TemplateLibrary? sharedTemplates;
   final void Function(bool spreadsheet, String sheetId)? onViewChanged;
   final String agentDirectory;
@@ -244,6 +248,7 @@ class WorkspaceScreen extends StatefulWidget {
     this.dataDirectory,
     this.tab,
     this.sharedRecent,
+    this.sharedProofing,
     this.sharedTemplates,
     this.onViewChanged,
     this.active = true,
@@ -419,7 +424,10 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     proofreading = ProofreadingController(
       editor,
       check: CoreBridge().call,
-      settingsPath: '$shared/proofreading.json',
+      sharedSettings: widget.sharedProofing,
+      settingsPath: widget.sharedProofing == null
+          ? '$shared/proofreading.json'
+          : null,
     );
     proofreading.addListener(_proofreadingChanged);
     _epoch = model.documentEpoch;
@@ -680,6 +688,26 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       spreadsheet = false;
       ribbon = 'Review';
     });
+  }
+
+  Future<void> _learnWord(WritingIssue issue) async {
+    if (issue.category != 'spelling' || !proofreading.includes(issue)) {
+      throw StateError('The passage changed. Check the word again.');
+    }
+    final settings = proofreading.settings;
+    await proofreading.learn(issue.text);
+    if (!mounted || !widget.active) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Added “${issue.text}” to your dictionary.'),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () {
+            unawaited(guard(() => settings.update(forget: issue.text)));
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> fixWriting(WritingIssue issue, String replacement) async {
@@ -3775,6 +3803,8 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                               : writingPanel
                               ? WritingPanel(
                                   controller: proofreading,
+                                  onLearnWord: (issue) =>
+                                      guard(() => _learnWord(issue)),
                                   onClose: () =>
                                       setState(() => writingPanel = false),
                                   onSelect: (issue) => editor.updateSelection(
@@ -4386,6 +4416,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                 onBookmarks: () => guard(showBookmarks),
                 onWritingFix: (issue, replacement) =>
                     guard(() => fixWriting(issue, replacement)),
+                onLearnWord: (issue) => guard(() => _learnWord(issue)),
                 onContextAction: (action) => guard(() => contextAction(action)),
                 onOpenSource: openSource,
                 undo: () => guard(() => history(false)),

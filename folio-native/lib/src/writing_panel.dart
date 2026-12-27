@@ -6,6 +6,7 @@ class WritingPanel extends StatelessWidget {
   final ProofreadingController controller;
   final VoidCallback onClose;
   final void Function(WritingIssue) onSelect;
+  final void Function(WritingIssue) onLearnWord;
   final void Function(WritingIssue, String) onFix;
   final void Function(bool) onAi;
   final void Function(Future<void> Function()) guard;
@@ -15,6 +16,7 @@ class WritingPanel extends StatelessWidget {
     required this.controller,
     required this.onClose,
     required this.onSelect,
+    required this.onLearnWord,
     required this.onFix,
     required this.onAi,
     required this.guard,
@@ -245,7 +247,7 @@ class WritingPanel extends StatelessWidget {
                     const Padding(
                       padding: EdgeInsets.only(top: 8),
                       child: Text(
-                        'Partial check: passages over 12,000 characters and text beyond the first 100,000 characters are skipped. Shorten long passages to check them.',
+                        'Some text was skipped. Automatic checks cover the first 100,000 characters and the current paragraph. Shorten passages over 12,000 characters to check them.',
                         style: TextStyle(
                           fontSize: 11,
                           color: Colors.deepOrange,
@@ -329,8 +331,7 @@ class WritingPanel extends StatelessWidget {
                               ),
                               if (issue.category == 'spelling')
                                 TextButton(
-                                  onPressed: () =>
-                                      guard(() => controller.learn(issue.text)),
+                                  onPressed: () => onLearnWord(issue),
                                   child: const Text(
                                     'Add to dictionary',
                                     style: TextStyle(fontSize: 11),

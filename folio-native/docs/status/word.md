@@ -160,9 +160,9 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 
 | ID | Requirement | M | State | Evidence | Gap / next step |
 |---|---|---|---|---|---|
-| W12.01 | Continuous local English spelling with underlines | M1 | Native verified | 0.4 onward ([VALIDATION](../../VALIDATION.md#spelling-and-grammar-verification)) | Accuracy corpus (ROADMAP §5); timing budget |
-| W12.02 | Right-click suggestion replaces exactly the word, keeps formatting, one Undo, divider before other commands | M1 | Native verified | 0.4.1 ([VALIDATION](../../VALIDATION.md#041-spelling-menu-correction)) | Tables, headers and footers; keyboard and screen-reader paths |
-| W12.03 | Personal dictionary: add, ignore and learn, persisting across restarts | M1 | Automated verified | Personal dictionary (PARITY W12) | Native check; Undo of learn |
+| W12.01 | Continuous local English spelling with underlines | M1 | Native verified | 0.4 onward ([VALIDATION](../../VALIDATION.md#spelling-and-grammar-verification)) | [Controller timings](../PROOFING.md) recorded. Accuracy corpus and visible timing remain |
+| W12.02 | Right-click suggestion replaces exactly the word, keeps formatting, one Undo, divider before other commands | M1 | Native verified | 0.4.1 ([VALIDATION](../../VALIDATION.md#041-spelling-menu-correction)) | [F7 and Shift+F10 tests](../PROOFING.md) pass. Check tables, headers, footers and screen readers |
+| W12.03 | Personal dictionary: add, ignore and learn, persisting across restarts | M1 | Automated verified | [Shared dictionary, Undo, restart and write failure](../PROOFING.md) | Check in the packaged app |
 | W12.04 | Local grammar checking with declared rule categories | M1 | Automated verified | Harper checks | Precision/recall on the held-out corpus |
 | W12.05 | AI grammar review of a selection or document with reviewable proposals | M1 | Automated verified | [Scoped grammar tools, explanations, individual or grouped acceptance, Undo and protected figures](../ASSISTANT_REVIEW.md#check-grammar-with-ai) | Human-reviewed protected-fact corpus and broader model evaluation |
 | W12.06 | Proofing language per paragraph; spelling in other languages | M4 | Specified | — | English only |
