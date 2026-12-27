@@ -163,7 +163,9 @@ void main() {
       Map sheet() => model.sheets[0];
       await select('A1');
       await drive(grid.copy);
-      expect(clipboard!.keys.toSet(), {'text', 'token'});
+      expect(clipboard!.keys.toSet(), {'text', 'token', 'html'});
+      expect(clipboard!['html'], contains('<td>0.5000</td>'));
+      expect(clipboard!['html'], isNot(contains('=A2*2')));
       await select('D1');
       var revision = model.revision;
       await dialogMode('Values and number formats');

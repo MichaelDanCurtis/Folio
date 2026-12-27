@@ -162,7 +162,9 @@ void main() {
       await select('A2:A3');
       await key(LogicalKeyboardKey.keyC);
       await until(() => clipboard != null);
-      expect(clipboard!.keys.toSet(), {'text', 'token'});
+      expect(clipboard!.keys.toSet(), {'text', 'token', 'html'});
+      expect(clipboard!['html'], contains('<td>25</td>'));
+      expect(clipboard!['html'], contains('<td>75</td>'));
       await select('D1');
       var revision = model.revision;
       await key(LogicalKeyboardKey.keyV);
