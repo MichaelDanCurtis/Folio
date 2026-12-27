@@ -261,6 +261,8 @@ void main() {
             .then((_) => done = true),
       );
       await until(() => find.text('Locate file…').evaluate().isNotEmpty);
+      expect(find.textContaining('PlatformException'), findsNothing);
+      expect(find.textContaining('The file may have moved'), findsOneWidget);
       await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
       await until(() => done);
       expect(model.workspace['id'], currentId);

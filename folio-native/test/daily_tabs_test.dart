@@ -11,6 +11,60 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(CoreBridge.initialize);
   testWidgets(
+    'new, selected and restored tabs stay visible when the strip overflows',
+    (tester) async {
+      final app = DesktopWorkflow(tester);
+      await app.start();
+      final strip = find.byKey(const ValueKey('workspace-tab-strip'));
+      final menu = find.byKey(const ValueKey('workspace-tab-list'));
+      final scroll = find.descendant(
+        of: strip,
+        matching: find.byType(ListView),
+      );
+      void checkActive() {
+        final chip = find.byKey(
+          ValueKey('workspace-tab-chip-${app.host.current.id}'),
+        );
+        expect(chip, findsOneWidget);
+        final viewport = tester.getRect(scroll);
+        final bounds = tester.getRect(chip);
+        expect(viewport.left, greaterThanOrEqualTo(macWindowControlsWidth));
+        expect(bounds.left, greaterThanOrEqualTo(viewport.left - 0.1));
+        expect(bounds.right, lessThanOrEqualTo(viewport.right + 0.1));
+        expect(chip.hitTestable(), findsOneWidget);
+      }
+
+      for (var i = 1; i <= 6; i++) {
+        await app.command(WorkspaceFileCommand.newTab);
+        await app.drive(() => app.screen.filesReady);
+        checkActive();
+      }
+      final last = app.host.current.id;
+      expect(menu, findsOneWidget);
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('workspace-tab-option-main')));
+      await tester.pumpAndSettle();
+      expect(app.host.active, 0);
+      checkActive();
+      await app.select(6);
+      checkActive();
+      tester.view.physicalSize = const Size(1100, 1000);
+      await tester.pumpAndSettle();
+      checkActive();
+      expect(await app.drive(app.host.prepareCloseAll), isTrue);
+      await app.stop();
+      await app.launch();
+      expect(app.host.current.id, last);
+      checkActive();
+      await app.command(WorkspaceFileCommand.closeTab);
+      checkActive();
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant({TargetPlatform.macOS}),
+  );
+
+  testWidgets(
     'report and budget keep their names, pins, sheets and front tab on Quit',
     (tester) async {
       final app = DesktopWorkflow(tester);

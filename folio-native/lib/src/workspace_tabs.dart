@@ -220,6 +220,9 @@ class WorkspaceTabs extends StatefulWidget {
 
 class WorkspaceTabsState extends State<WorkspaceTabs> {
   final tabs = <WorkspaceTab>[];
+  static const _tabWidth = 220.0;
+  final _stripScroll = ScrollController(keepScrollOffset: false);
+  bool _revealPending = false;
   int active = 0;
   bool _busy = false, _quitPrepared = false;
   AppLifecycleListener? _lifecycle;
@@ -319,6 +322,31 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
 
   void _publishActive() {
     widget.activeModel?.value = current.model;
+    _revealActive();
+  }
+
+  /// Wait for the list to include a newly opened or restored tab. Preserve
+  /// manual scrolling until the selection or viewport actually changes.
+  void _revealActive() {
+    if (_revealPending) return;
+    _revealPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _revealPending = false;
+      if (!mounted || !_stripScroll.hasClients || tabs.length < 2) return;
+      final position = _stripScroll.position;
+      if (!position.hasContentDimensions) return;
+      final start = active * _tabWidth;
+      final visible = position.viewportDimension;
+      final end = start + _tabWidth;
+      var target = position.pixels;
+      if (start < target || visible <= _tabWidth) {
+        target = start;
+      } else if (end > target + visible) {
+        target = end - visible;
+      }
+      target = target.clamp(position.minScrollExtent, position.maxScrollExtent);
+      if (target != position.pixels) _stripScroll.jumpTo(target);
+    });
   }
 
   /// Records the open tabs so the next launch restores them.
@@ -374,6 +402,11 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
 
   void select(int index) {
     if (_busy || _quitPrepared) return;
+    if (index == active) {
+      _revealActive();
+      WidgetsBinding.instance.scheduleFrame();
+      return;
+    }
     _select(index);
     _remember();
   }
@@ -534,6 +567,7 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
   void dispose() {
     lifecycleChannel.setMethodCallHandler(null);
     _lifecycle?.dispose();
+    _stripScroll.dispose();
     for (final tab in tabs) {
       tab.dispose();
     }
@@ -581,6 +615,30 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
     );
   }
 
+  Widget _tabMenu() => PopupMenuButton<WorkspaceTab>(
+    key: const ValueKey('workspace-tab-list'),
+    tooltip: 'Show all tabs',
+    icon: const Icon(Icons.keyboard_arrow_down, size: 18),
+    padding: EdgeInsets.zero,
+    onSelected: (tab) => select(tabs.indexOf(tab)),
+    itemBuilder: (context) => [
+      for (final (index, tab) in tabs.indexed)
+        CheckedPopupMenuItem<WorkspaceTab>(
+          key: ValueKey('workspace-tab-option-${tab.id}'),
+          value: tab,
+          checked: tab == current,
+          child: Tooltip(
+            message: tab.description,
+            child: Text(
+              '${index + 1}. ${tab.title}${tab.hasChanges ? ' •' : ''}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+    ],
+  );
+
   Widget _strip() => Material(
     key: const ValueKey('workspace-tab-strip'),
     color: const Color(0xffebe9e3),
@@ -593,23 +651,42 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
           if (Theme.of(context).platform == TargetPlatform.macOS)
             const SizedBox(width: macWindowControlsWidth),
           Expanded(
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                for (final (index, tab) in tabs.indexed)
-                  AnimatedBuilder(
-                    animation: Listenable.merge([tab, tab.model]),
-                    builder: (context, _) => _TabChip(
-                      key: ValueKey('workspace-tab-chip-${tab.id}'),
-                      title: tab.title,
-                      description: tab.description,
-                      changed: tab.hasChanges,
-                      selected: index == active,
-                      onSelect: () => select(index),
-                      onClose: () => unawaited(closeTab(tab)),
+            child: LayoutBuilder(
+              builder: (context, constraints) => Row(
+                children: [
+                  Expanded(
+                    child: NotificationListener<ScrollMetricsNotification>(
+                      onNotification: (notification) {
+                        if (notification.depth == 0) _revealActive();
+                        return false;
+                      },
+                      child: ListView(
+                        controller: _stripScroll,
+                        itemExtent: _tabWidth,
+                        scrollDirection: Axis.horizontal,
+                        children: [
+                          for (final (index, tab) in tabs.indexed)
+                            AnimatedBuilder(
+                              key: ValueKey(tab.id),
+                              animation: Listenable.merge([tab, tab.model]),
+                              builder: (context, _) => _TabChip(
+                                key: ValueKey('workspace-tab-chip-${tab.id}'),
+                                title: tab.title,
+                                description: tab.description,
+                                changed: tab.hasChanges,
+                                selected: index == active,
+                                onSelect: () => select(index),
+                                onClose: () => unawaited(closeTab(tab)),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
-              ],
+                  if (tabs.length * _tabWidth > constraints.maxWidth)
+                    _tabMenu(),
+                ],
+              ),
             ),
           ),
           IconButton(
@@ -650,7 +727,6 @@ class _TabChip extends StatelessWidget {
       child: InkWell(
         onTap: onSelect,
         child: Container(
-          constraints: const BoxConstraints(minWidth: 120, maxWidth: 220),
           padding: const EdgeInsets.only(left: 12, right: 2),
           decoration: BoxDecoration(
             color: selected ? const Color(0xfff8f7f3) : null,

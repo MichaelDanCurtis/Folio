@@ -2249,15 +2249,16 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       if (!await File(lease.path).exists()) {
         throw FileSystemException('The file was moved or removed.', lease.path);
       }
-    } catch (e) {
+    } catch (_) {
       await lease?.close();
       if (!mounted) return;
       final locate = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: Text('Locate ${file.name}'),
-          content: Text(
-            'Folio could not access this saved location. Select the file again to reopen it.\n\n$e',
+          content: const Text(
+            'The file may have moved, or Folio may need access again. '
+            'Choose its current location to reopen it and update Recent Files.',
           ),
           actions: [
             TextButton(
