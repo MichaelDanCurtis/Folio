@@ -1,5 +1,15 @@
 # Folio Native validation
 
+## Formatted clipboard exchange, 2026-12-27
+
+[Mac check and ZIP checksum](docs/NATIVE_CHECKS_2026-12.md#formatted-clipboard) for D03.04, D03.05 and X01.11. The [document clipboard](docs/DOCUMENT_CLIPBOARD.md) and [worksheet formats](docs/CLIPBOARD_EXCHANGE.md) share one AppKit item. Private identifiers carry no source document bytes. A same-session paste can restore a live workbook block. An external paste gets its display content.
+
+The packaged workflow at `cb72e33` moved values from the spreadsheet to an editable document table and back through the clipboard. The Open XML SDK found zero errors in the DOCX and XLSX. The independent readback checked both Office files against the saved Folio workspace, including the formula, cached amount, source isolation, heading styles and edited table. Earlier mixed-format output placed Word run properties in the wrong schema order. `234a662` corrected that ordering. The automated mixed-format DOCX also passed the SDK.
+
+The original XLSX triggered an unknown extension warning in openpyxl. A follow-up test opens an ordinary newly formatted XLSX with warnings treated as errors and verifies Normal, Aptos and bold text. The SDK reports no errors. Seven filter tests check manual and filtered rows, outside edits, unknown extensions and re-import. Private visibility data is now emitted only with active criteria and hidden rows. The original verification files and hashes remain unchanged.
+
+The AppKit script, document clipboard tests, Dart analyzer and Rust suite passed. Separate widget tests cover a final heading copied without its newline, partial-line paste and the selection-sensitive right-click menu. These follow-up cases run against the editor in Flutter. Cross-application comparison still requires Word and Excel.
+
 ## Move linked cells across worksheets, 2026-12-27
 
 [Cut and Paste](docs/CUT_AND_PASTE.md) moves a selection in one Undo step.

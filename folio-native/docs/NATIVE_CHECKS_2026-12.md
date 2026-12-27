@@ -78,3 +78,19 @@ python3 scripts/verification/verify_connected_report.py release/verification/Con
 The local package includes app-only screenshots and synthetic files from successive checks. The first launch used a test folder outside the sandbox and failed before any document opened. The empty error window did not respond to Quit and required ending that one process. The failure screen now offers Quit. Later launches used the correct sandbox path and exited normally. The tab-control overlap, stale tooltips, missing list markers, doubled extension and clipped active tab were fixed and rechecked.
 
 The [live Codex checks](ASSISTANT_REVIEW.md) used the bundled runtime in a Flutter test harness. The native screenshots show the assistant disconnected. Fresh sign-in, VoiceOver, physical printing, the prior Linux save failures and the [reference Office exchange](status/OFFICE_BASELINE.md) remain open.
+
+## Formatted clipboard
+
+The ZIP from `cb72e33` had SHA-256 `ff23768967910775251e5f4e15785499144e6373965501eab6bc7d7906526175`. This test used one packaged Mac preview with an isolated workspace and `FOLIO_PRIVATE_CLIPBOARD=1`. The native reader and writer used a disposable AppKit pasteboard. The general clipboard was untouched.
+
+1. Select the styled “April budget   408” line. Cut, paste, undo and redo. The first run kept its blue 18 pt bold Georgia and the amount kept its green 16 pt italic underline. Shift+Command+V used the destination formatting. Undo removed the plain paste.
+2. Copy `Quarterly!A1:B4` to the document. The result was an editable table. Undo and redo, then use **Edit table** to change the second header from Actual to Confirmed. Save both DOCX and a workspace copy. The source still said Actual. The document showed 125 for the calculation and excluded the text in D1.
+3. Reopen the DOCX. Select all, right-click and use Cut, then Paste. The heading and table returned. Select the table alone and copy into the spreadsheet at D3. Undo and redo. Save XLSX and reopen. D3:E6 showed the changed header and the three amounts. The formula in B2 and the total 408 survived. Quit normally and confirm zero instances.
+
+The local folder `release/workbook-verification/Formatted clipboard` contains the three files, 16 screenshots, a readback report and hashes. To check another run, use the same file names and a Python environment with python-docx and openpyxl.
+
+```sh
+python3 scripts/verification/verify_document_clipboard.py "release/workbook-verification/Formatted clipboard"
+```
+
+The independent reader reported a removable worksheet extension on the original XLSX. Follow-up exports omit the tag when no filter could have hidden a row. Separate AppKit tests cover RTF and HTML from outside Folio. Word and Excel were unavailable on this Mac.
