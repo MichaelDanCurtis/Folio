@@ -81,6 +81,8 @@ python3 scripts/verification/verify_connected_report.py build/connected-check
 The sample uses planned spending of 15,000. Updating actuals from 12,000 to 14,500 moves the variance from 3,000 to 500. The independent readers found 500 in the revised paragraph, the Word table and the result of `=A2-B2` in C2. Microsoft's Open XML validator reported zero errors in both files. Actual Office interactions, editability and layout remain open.
 
 
+The live connected-report test used a synthetic 15,000 plan, 12,000 actuals and the selected paragraph. Through the workspace screen, the real provider read the source, generated a native Flutter A2UI form, and staged a 14,500 input and replacement prose citing C2. The test switched between the form and the reply, checked the 3,000 to 500 preview and verified Apply and Undo. This is a Flutter widget run with a live provider, separate from a packaged desktop interaction. The deterministic test covers the linked block, restart and exports.
+
 ## Runtime scope
 
 The pinned App Server child receives per-process options disabling the shell, web search, plugins, hooks, personal memories, browser and computer use, image tools and additional agents. The application requests no execution environments. The Code Mode dispatcher remains available because the provider used it to reach Folio's dynamic tools in the live tests. Disabling that dispatcher prevented model-driven edits even though text-only responses worked. Folio checks the schema for every incoming tool and declines external approval requests. These options do not edit the user's global settings. They have been tested with the bundled runtime and the current account. They do not establish isolation on every provider or a full review of all possible integrations.

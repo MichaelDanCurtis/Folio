@@ -126,6 +126,7 @@ void main() {
         await app.drive(() => screen.history(false));
         expect(model.snapshot['calculated'][id]['C2'], 3000);
         expect(model.workspace['document'], before);
+        await app.drive(screen.flush);
       } finally {
         screen.agent.close();
       }
