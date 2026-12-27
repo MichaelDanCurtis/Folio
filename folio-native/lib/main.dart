@@ -180,7 +180,8 @@ class _FolioAppState extends State<FolioApp> {
       first: widget.model,
       dataDirectory: File(widget.model.recoveryPath).parent.path,
       activeModel: activeModel,
-      prepareClose: (tab) async => await _screen(tab)?.prepareClose() ?? true,
+      prepareClose: (tab, removing) async =>
+          _screen(tab)?.stageClose(removing: removing),
       open: (tab) async =>
           await _screen(tab)?.fileCommand(WorkspaceFileCommand.open),
       buildTab: (context, tab, active, host) => WorkspaceScreen(
@@ -237,6 +238,7 @@ class WorkspaceScreen extends StatefulWidget {
 }
 
 class WorkspaceScreenState extends State<WorkspaceScreen> {
+  static WorkspaceScreenState? _menuOwner;
   WorkspaceModel get model => widget.model;
   late q.QuillController editor;
   late CodexAgent agent;
@@ -390,6 +392,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
 
   /// The native File and Edit menus act on the tab in front.
   void _claimMenus() {
+    _menuOwner = this;
     _fileMenuState = null;
     _historyMenuState = null;
     fileMenuChannel.setMethodCallHandler((call) async {
@@ -1210,7 +1213,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
 
   void _restoreFileFocus(FocusNode? previous) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _leavingWorkspace) return;
+      if (!mounted || !widget.active || _leavingWorkspace) return;
       if (previous?.context != null &&
           previous!.canRequestFocus &&
           (previous == _workspaceFocus ||
@@ -1309,37 +1312,60 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
 
   Future<bool> prepareClose() async {
     if (_closePrepared) return true;
+    return closeWorkspaces([this], (screen) => screen.stageClose());
+  }
+
+  Future<PendingWorkspaceClose?> stageClose({bool removing = false}) async {
     if (_fileCommandBusy || !(ModalRoute.of(context)?.isCurrent ?? true)) {
-      return false;
+      return null;
     }
     final previousFocus = FocusManager.instance.primaryFocus;
     setState(() {
       _fileCommandBusy = true;
       _leavingWorkspace = true;
     });
+    void unlock() {
+      if (!mounted) return;
+      setState(() {
+        _fileCommandBusy = false;
+        _leavingWorkspace = false;
+      });
+      _restoreFileFocus(previousFocus);
+    }
+
+    var staged = false;
     try {
       await WidgetsBinding.instance.endOfFrame;
       await filesReady;
       final decision = await confirmWorkingFiles();
-      if (decision == LeaveFilesDecision.cancel) return false;
-      if (decision == LeaveFilesDecision.discard) {
-        await preserveCurrent(reason: 'Closed without saving');
-        await model.discardRecoveryOnClose();
-      } else {
-        await flush();
-      }
-      _calendarRefresh.dispose();
-      agent.close();
-      _closePrepared = true;
-      return true;
+      if (decision == LeaveFilesDecision.cancel || !mounted) return null;
+      final discard = decision == LeaveFilesDecision.discard;
+      staged = true;
+      return PendingWorkspaceClose(
+        discard: discard,
+        commitRecovery: () async {
+          if (discard) {
+            await preserveCurrent(reason: 'Closed without saving');
+          } else {
+            await flush();
+          }
+          if (discard || removing) await model.discardRecoveryOnClose();
+        },
+        finish: () {
+          _calendarRefresh.dispose();
+          agent.close();
+          _closePrepared = true;
+        },
+        cancel: () async {
+          try {
+            await model.resumeRecoveryAfterCancelledClose();
+          } finally {
+            unlock();
+          }
+        },
+      );
     } finally {
-      if (mounted && !_closePrepared) {
-        setState(() {
-          _fileCommandBusy = false;
-          _leavingWorkspace = false;
-        });
-        _restoreFileFocus(previousFocus);
-      }
+      if (!staged) unlock();
     }
   }
 
@@ -4903,7 +4929,8 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   void dispose() {
     FocusManager.instance.removeListener(_syncHistoryMenu);
     focusedDraftHistory.removeListener(_syncHistoryMenu);
-    if (widget.active) {
+    if (_menuOwner == this) {
+      _menuOwner = null;
       historyMenuChannel.setMethodCallHandler(null);
       fileMenuChannel.setMethodCallHandler(null);
     }

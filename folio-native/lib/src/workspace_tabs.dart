@@ -67,6 +67,55 @@ Future<WorkspaceModel> openWorkspaceTab(String dataDirectory, String id) async {
   }
 }
 
+/// A tab stays locked while the rest of the window answers the Quit request.
+/// Saving to a named file is immediate. Discarding recovery and shutting down
+/// services must wait until *every* tab agrees to close.
+class PendingWorkspaceClose {
+  const PendingWorkspaceClose({
+    required this.discard,
+    required this.commitRecovery,
+    required this.finish,
+    required this.cancel,
+  });
+  final bool discard;
+  final Future<void> Function() commitRecovery;
+  final VoidCallback finish;
+  final Future<void> Function() cancel;
+}
+
+Future<bool> closeWorkspaces<T>(
+  Iterable<T> order,
+  Future<PendingWorkspaceClose?> Function(T) stage, {
+  void Function(Set<T> discarded)? remember,
+}) async {
+  final pending = <T, PendingWorkspaceClose>{};
+  var complete = false;
+  try {
+    for (final tab in order) {
+      final close = await stage(tab);
+      if (close == null) return false;
+      pending[tab] = close;
+    }
+    for (final close in pending.values) {
+      await close.commitRecovery();
+    }
+    remember?.call({
+      for (final entry in pending.entries)
+        if (entry.value.discard) entry.key,
+    });
+    for (final close in pending.values) {
+      close.finish();
+    }
+    complete = true;
+    return true;
+  } finally {
+    if (!complete) {
+      // Always unlock all tabs, even if a recovery write itself fails.
+      await Future.wait([for (final close in pending.values) close.cancel()]);
+    }
+  }
+}
+
 class WorkspaceTabs extends StatefulWidget {
   /// The workspace the app opened with (the `main` tab).
   final WorkspaceModel first;
@@ -80,7 +129,8 @@ class WorkspaceTabs extends StatefulWidget {
   buildTab;
 
   /// Asks a tab's workspace to save or discard its work before it closes.
-  final Future<bool> Function(WorkspaceTab tab) prepareClose;
+  final Future<PendingWorkspaceClose?> Function(WorkspaceTab tab, bool removing)
+  prepareClose;
 
   /// Runs Open in a tab.
   final Future<void> Function(WorkspaceTab tab) open;
@@ -109,7 +159,7 @@ class WorkspaceTabs extends StatefulWidget {
 class WorkspaceTabsState extends State<WorkspaceTabs> {
   final tabs = <WorkspaceTab>[];
   int active = 0;
-  bool _busy = false;
+  bool _busy = false, _quitPrepared = false;
   AppLifecycleListener? _lifecycle;
 
   WorkspaceTab get current => tabs[active];
@@ -127,7 +177,10 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
           ? AppExitResponse.exit
           : AppExitResponse.cancel,
     );
-    if (widget.restore) unawaited(_restore());
+    if (widget.restore) {
+      _busy = true;
+      unawaited(_restore().whenComplete(() => _busy = false));
+    }
   }
 
   Future<void> _restore() async {
@@ -150,7 +203,10 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
     }
     if (!mounted) {
       for (final tab in restored) {
-        if (tab.id != 'main') await _release(tab);
+        if (tab.id != 'main') {
+          tab.model.dispose();
+          await tab.model.core.close();
+        }
       }
       return;
     }
@@ -186,22 +242,34 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
   }
 
   /// Records the open tabs so the next launch restores them.
-  void _remember() {
+  void _remember({
+    Set<WorkspaceTab> discarded = const {},
+    bool quitting = false,
+  }) {
     final file = File('${widget.dataDirectory}/tabs.json');
+    final open = [
+      for (final tab in tabs)
+        if (!discarded.contains(tab)) tab,
+    ];
     try {
-      if (tabs.length == 1 && tabs.single.id == 'main') {
+      if (open.isEmpty || (open.length == 1 && open.single.id == 'main')) {
         if (file.existsSync()) file.deleteSync();
         return;
       }
-      file.writeAsStringSync(
+      final index = open.indexOf(current);
+      final temp = File('${file.path}.tmp');
+      temp.writeAsStringSync(
         jsonEncode({
-          'tabs': [for (final tab in tabs) tab.id],
-          'active': active,
+          'tabs': [for (final tab in open) tab.id],
+          'active': index >= 0 ? index : active.clamp(0, open.length - 1),
         }),
+        flush: true,
       );
-    } catch (_) {
-      // The tab list is a convenience; the workspaces have their own
-      // recovery files.
+      temp.renameSync(file.path);
+    } on FileSystemException {
+      // The tab list is a convenience; each workspace has its own recovery.
+      // On Quit, keep all editors open if the session cannot be saved.
+      if (quitting) rethrow;
     }
   }
 
@@ -217,15 +285,20 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
   }
 
   void select(int index) {
+    if (_busy || _quitPrepared) return;
+    _select(index);
+    _remember();
+  }
+
+  void _select(int index) {
     if (index < 0 || index >= tabs.length || index == active) return;
     setState(() => active = index);
     _publishActive();
-    _remember();
   }
 
   /// Opens a blank workspace in a new tab and brings it to the front.
   Future<WorkspaceTab?> newTab() async {
-    if (_busy) return null;
+    if (_busy || _quitPrepared) return null;
     _busy = true;
     try {
       final id = _newId();
@@ -263,20 +336,53 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
   /// Closes a tab after its workspace saves or discards its work. The last
   /// tab stays open.
   Future<bool> closeTab(WorkspaceTab tab) async {
-    if (tabs.length < 2 || _busy || !tabs.contains(tab)) return false;
+    if (tabs.length < 2 || !tabs.contains(tab)) return false;
+    return _close([tab], removing: true);
+  }
+
+  Future<bool> _close(
+    List<WorkspaceTab> order, {
+    required bool removing,
+  }) async {
+    if (_busy || _quitPrepared) return false;
     _busy = true;
+    final front = current;
     try {
-      final index = tabs.indexOf(tab);
-      if (index != active) {
-        select(index);
-        await WidgetsBinding.instance.endOfFrame;
+      final accepted = await closeWorkspaces<WorkspaceTab>(
+        order,
+        (tab) async {
+          if (!mounted) return null;
+          if (tab != current) {
+            _select(tabs.indexOf(tab));
+            await WidgetsBinding.instance.endOfFrame;
+          }
+          if (!mounted) return null;
+          return widget.prepareClose(tab, removing);
+        },
+        remember: removing
+            ? null
+            : (discarded) {
+                _select(tabs.indexOf(front));
+                _remember(discarded: discarded, quitting: true);
+              },
+      );
+      if (!accepted || !mounted) return false;
+      if (removing) {
+        if (front != order.single) _select(tabs.indexOf(front));
+        await _remove(order.single);
+      } else {
+        _quitPrepared = true;
       }
-      if (!await widget.prepareClose(tab)) return false;
-      if (!mounted) return false;
-      await tab.model.discardRecoveryOnClose();
-      await _remove(tab);
       return true;
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Folio could not finish closing. $error')),
+        );
+      }
+      return false;
     } finally {
+      if (mounted && tabs.contains(front)) _select(tabs.indexOf(front));
       _busy = false;
     }
   }
@@ -312,18 +418,11 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
   /// Prepares every tab for the app to quit, front tab first. Each tab that
   /// has unsaved work comes to the front to ask.
   Future<bool> prepareCloseAll() async {
-    final order = [current, ...tabs.where((t) => t != current)];
-    for (final tab in order) {
-      final index = tabs.indexOf(tab);
-      if (index < 0) continue;
-      if (index != active) {
-        select(index);
-        await WidgetsBinding.instance.endOfFrame;
-      }
-      if (!await widget.prepareClose(tab)) return false;
-    }
-    _remember();
-    return true;
+    if (_quitPrepared) return true;
+    return _close([
+      current,
+      ...tabs.where((t) => t != current),
+    ], removing: false);
   }
 
   @override

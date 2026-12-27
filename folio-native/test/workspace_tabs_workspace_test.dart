@@ -150,6 +150,68 @@ void main() {
     expect(restored.id, second.id);
     expect(cells(restored.model), contains('tab two'));
 
+    // Quit asks the front tab first. Cancelling at a later prompt leaves
+    // all the earlier tabs editable, with their recovery files intact.
+    final mainScreen = tester.state<WorkspaceScreenState>(screens.first);
+    final bookScreen = tester.state<WorkspaceScreenState>(screens.last);
+    await drive(() => mainScreen.filesReady);
+    await drive(() => bookScreen.filesReady);
+    mainScreen.editor.replaceText(
+      0,
+      0,
+      'Quarterly report',
+      const TextSelection.collapsed(offset: 16),
+    );
+    await drive(mainScreen.flush);
+    final quit = Completer<bool>();
+    unawaited(host.prepareCloseAll().then(quit.complete));
+    await until(
+      () => find
+          .text('This workbook (not saved to a file)')
+          .evaluate()
+          .isNotEmpty,
+    );
+    expect(host.current, restored);
+    expect(await host.prepareCloseAll(), isFalse);
+    expect(await host.newTab(), isNull);
+    await tester.tap(find.widgetWithText(TextButton, 'Don’t Save'));
+    await tester.pumpAndSettle();
+    await until(
+      () => find
+          .text('This document (not saved to a file)')
+          .evaluate()
+          .isNotEmpty,
+    );
+    expect(host.current.id, 'main');
+    expect(
+      File(restored.model.recoveryPath).readAsStringSync(),
+      contains('tab two'),
+    );
+    expect(readOpenTabs(dir.path).active, 1);
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await until(() => quit.isCompleted);
+    expect(await quit.future, isFalse);
+    expect(host.current, restored);
+    expect(bookScreen.fileCommandEnabled(WorkspaceFileCommand.save), isTrue);
+    expect(mainScreen.fileCommandEnabled(WorkspaceFileCommand.save), isTrue);
+    await drive(
+      () => restored.model.mutate({
+        'op': 'cells',
+        'cells': [
+          {'sheetId': 'sheet-1', 'address': 'C4', 'value': 'still editable'},
+        ],
+      }),
+    );
+    await drive(bookScreen.flush);
+    expect(
+      File(restored.model.recoveryPath).readAsStringSync(),
+      contains('still editable'),
+    );
+    expect(
+      File(restartedFirst.recoveryPath).readAsStringSync(),
+      contains('Quarterly report'),
+    );
+
     // Closing a tab with unsaved work asks first; Don’t Save closes it and
     // removes its files.
     bool? closed;
@@ -173,8 +235,70 @@ void main() {
     // The last tab stays open.
     expect(await drive(() => host.closeTab(host.tabs.single)), isFalse);
 
+    // The surviving tab still owns File commands after the old tab's
+    // dispose ran. Use the platform channel, not the screen method.
+    final sent = Completer<void>();
+    messenger.handlePlatformMessage(
+      fileMenuChannel.name,
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('command', 'newTab'),
+      ),
+      (_) => sent.complete(),
+    );
+    await until(() => sent.isCompleted);
+    expect(host.tabs, hasLength(2));
+    final clean = host.current;
+    // Simulate a disk error at the very last step of Quit, after writing
+    // blank recovery. Roll back that write and re-enable both editors.
+    final unavailable = Directory('${dir.path}/tabs.json.tmp')..createSync();
+    final failed = Completer<bool>();
+    unawaited(host.prepareCloseAll().then(failed.complete));
+    await until(
+      () => find
+          .text('This document (not saved to a file)')
+          .evaluate()
+          .isNotEmpty,
+    );
+    await tester.tap(find.widgetWithText(TextButton, 'Don’t Save'));
+    await until(() => failed.isCompleted);
+    expect(await failed.future, isFalse);
+    expect(host.current, clean);
+    expect(mainScreen.fileCommandEnabled(WorkspaceFileCommand.save), isTrue);
+    expect(
+      File(restartedFirst.recoveryPath).readAsStringSync(),
+      contains('Quarterly report'),
+    );
+    expect(readOpenTabs(dir.path).ids, ['main', clean.id]);
+    unavailable.deleteSync();
+    final retry = Completer<bool>();
+    unawaited(host.prepareCloseAll().then(retry.complete));
+    await until(
+      () => find
+          .text('This document (not saved to a file)')
+          .evaluate()
+          .isNotEmpty,
+    );
+    await tester.tap(find.widgetWithText(TextButton, 'Don’t Save'));
+    await until(() => retry.isCompleted);
+    expect(await retry.future, isTrue);
+    expect(await host.prepareCloseAll(), isTrue);
+    expect(readOpenTabs(dir.path).ids, [clean.id]);
+    expect(readOpenTabs(dir.path).active, 0);
+    expect(
+      File(restartedFirst.recoveryPath).readAsStringSync(),
+      isNot(contains('Quarterly report')),
+    );
+    expect(
+      (await drive(mainScreen.recoveryCopies.list)).where(
+        (copy) =>
+            File(copy.path).readAsStringSync().contains('Quarterly report'),
+      ),
+      isNotEmpty,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
+    clean.model.dispose();
+    await drive(clean.model.core.close);
     restartedFirst.dispose();
     await tester.runAsync(() => dir.delete(recursive: true));
   });

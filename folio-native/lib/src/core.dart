@@ -411,7 +411,8 @@ class WorkspaceModel extends ChangeNotifier {
           'token': token,
           'sizes': sizes,
         });
-        if (!recoveryBlocked &&
+        if (!_closedRecovery &&
+            !recoveryBlocked &&
             jsonEncode(result['workspace']) != jsonEncode(workspace)) {
           await dispatch({'op': 'save', 'path': recoveryPath});
         }
@@ -493,6 +494,13 @@ class WorkspaceModel extends ChangeNotifier {
       _closedRecovery = true;
     });
     _saveTimer?.cancel();
+  }
+
+  /// A later tab failed to close. The live engine still has the user's work.
+  Future<void> resumeRecoveryAfterCancelledClose() async {
+    if (!_closedRecovery || _disposed) return;
+    _closedRecovery = false;
+    await flush();
   }
 
   Future<void> open(String path, {bool recover = false}) async {

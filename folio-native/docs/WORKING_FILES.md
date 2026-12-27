@@ -114,3 +114,19 @@ The existing DOCX/XLSX supported/preserved-feature limits still apply.
 Version 0.56 adds DOTX/XLTX Save as Template and explicit template editing.
 See `TEMPLATES.md` for Create versus Edit, first-save behavior, gallery/library
 scope and remaining template requirements.
+
+### Closing several tabs
+
+Quit asks the front tab first. Save writes the files as requested. Folio waits
+for all tabs to agree before it discards recovery data or shuts down services.
+Cancel leaves the original tab in front and every editor available. A completed
+Save remains on disk. If a later recovery write fails, the editors unlock and
+Folio restores any recovery file it already cleared from the live workspace.
+A successful Quit reopens the surviving tabs in their original order. Tabs
+closed with Don’t Save stay in the recovery browser and are omitted from the
+next session. If none remain, Folio opens a blank workspace.
+
+The real-engine test in `test/workspace_tabs_workspace_test.dart` exercises
+a later Cancel, a failed session write, retry, snapshot recovery, duplicate
+Quit requests and native channel routing after closing a tab. The test uses
+Flutter's platform messenger and does not qualify a macOS sandbox grant.
