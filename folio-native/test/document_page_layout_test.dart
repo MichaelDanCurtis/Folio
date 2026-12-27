@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_quill/flutter_quill.dart' as q;
+import 'package:folio_native/src/document_lists.dart';
+import 'package:folio_native/src/document_table_view.dart';
 import 'package:folio_native/src/document_fields.dart';
 import 'package:folio_native/src/document_page_layout.dart';
 import 'package:folio_native/src/document_page_preview.dart';
@@ -54,6 +57,117 @@ Map snapshot(List content, List sections) => {
 };
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  Map numbered(String text, {int level = 0}) {
+    final p = paragraph(text);
+    final levels = defaultListLevels(start: 3);
+    levels[1]['text'] = '%1.%2)';
+    p['attrs'] = {
+      ...p['attrs'] as Map,
+      'numbering': {'numId': '6', 'level': level, 'levels': levels},
+    };
+    return p;
+  }
+
+  testWidgets(
+    'list counters span rich prose, cells and the body without changing the document',
+    (tester) async {
+      final intro = paragraph('📆 This introduction has several words.');
+      intro['content'] = [
+        {
+          ...intro['content'][0] as Map,
+          'marks': [
+            {'type': 'bold'},
+          ],
+        },
+      ];
+      final table = {
+        'type': 'table',
+        'content': [
+          {
+            'type': 'tableRow',
+            'content': [
+              {
+                'type': 'tableCell',
+                'content': [paragraph('Costs'), numbered('Sales')],
+              },
+              {
+                'type': 'tableCell',
+                'content': [numbered('Payroll'), numbered('Tax', level: 1)],
+              },
+            ],
+          },
+        ],
+      };
+      final blocks = [
+        intro,
+        numbered('Budget'),
+        paragraph('Other text'),
+        table,
+        numbered('Total'),
+      ];
+      final input = snapshot(blocks, [
+        section(0, 4, page: geometry(width: 10800, height: 14400)),
+      ]);
+      final before = jsonEncode(input);
+      final layout = DocumentPageLayout.build(input);
+      addTearDown(layout.dispose);
+      const expected = [
+        '3. Budget',
+        '4. Sales',
+        '5. Payroll',
+        '5.a) Tax',
+        '6. Total',
+      ];
+      final page = layout.pages.single.visibleText;
+      for (final label in expected) {
+        expect(label.allMatches(page), hasLength(1), reason: page);
+      }
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: DocumentBlockContent(input['document'])),
+        ),
+      );
+      final rendered = tester
+          .widgetList<q.QuillLayoutText>(find.byType(q.QuillLayoutText))
+          .map((t) => t.text.toPlainText());
+      expect(rendered, containsAllInOrder(expected));
+      expect(jsonEncode(input), before);
+    },
+  );
+
+  test(
+    'continuation pages never repeat a split cell marker or reset the next one',
+    () {
+      final lines = List.generate(36, (i) => 'Entry $i');
+      final table = {
+        'type': 'table',
+        'content': [
+          {
+            'type': 'tableRow',
+            'content': [
+              {
+                'type': 'tableCell',
+                'content': [numbered(lines.join('\n')), numbered('End')],
+              },
+            ],
+          },
+        ],
+      };
+      final layout = DocumentPageLayout.build(
+        snapshot([table, numbered('After')], [section(0, 1)]),
+      );
+      addTearDown(layout.dispose);
+      expect(layout.pages.length, greaterThan(2));
+      final text = layout.pages.map((p) => p.visibleText).join('\n');
+      expect(text.split('\n').where((t) => t.isNotEmpty), [
+        '3. Entry 0',
+        ...lines.skip(1),
+        '4. End',
+        '5. After',
+      ]);
+    },
+  );
+
   test(
     'line fragments preserve all text and stay inside physical body bounds',
     () {

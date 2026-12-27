@@ -263,7 +263,9 @@ Future<void> _checkReport(DesktopWorkflow app, {bool external = false}) async {
     for (var i = 0; i < 12; i++) {
       final page = layout.pages[i].visibleText.replaceAll(RegExp(r'\s+'), ' ');
       expect(page, contains('${_months[i]} operating review'));
-      expect(page, contains(task(_months[i])));
+      expect(page, contains('• ${task(_months[i])}'));
+      expect(page, contains('• Review staffing costs.'));
+      expect('•'.allMatches(page), hasLength(2));
       expect(page, contains('${5000 - 200 * (i + 1)} dollars'));
     }
   } finally {

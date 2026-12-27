@@ -56,8 +56,10 @@ def report(directory):
         for segment in (title.text, summary.text, first.text, second.text,
                         *(" ".join(row) for row in expected)):
             require(segment in text, f"{month} PDF missing {segment!r}")
+        require(text.count("•") == 2 and f"• {first.text}" in text and f"• {second.text}" in text,
+                f"{month} PDF list markers")
         require(text.count("operating review") == 1, f"{month} PDF page boundary")
-    return {"pages": 12, "tables": 12, "listItems": 24, "comments": 1}
+    return {"pages": 12, "tables": 12, "listItems": 24, "pdfListMarkers": 24, "comments": 1}
 
 
 def budget(directory):

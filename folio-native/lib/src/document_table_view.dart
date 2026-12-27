@@ -26,6 +26,7 @@ import 'document_table_sort_dialog.dart';
 
 class DocumentTableView extends StatelessWidget {
   final Map node;
+  final Map<Map, String>? listLabels;
   final void Function(int, int)? onCell;
   final void Function(int, int)? onAccessibleCell, onExtendCell;
   final TableArea? selection;
@@ -35,6 +36,7 @@ class DocumentTableView extends StatelessWidget {
   const DocumentTableView({
     super.key,
     required this.node,
+    this.listLabels,
     this.onCell,
     this.onAccessibleCell,
     this.onExtendCell,
@@ -43,7 +45,8 @@ class DocumentTableView extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
-    final table = DocumentTable(node);
+    final table = DocumentTable.forLayout(node);
+    final labels = listLabels ?? blockListLabels(node);
     final widths = List<num>.from(
       node['attrs']?['columnWidths'] ?? List.filled(table.columns, 2400),
     );
@@ -99,7 +102,7 @@ class DocumentTableView extends StatelessWidget {
                       fit: OverflowBoxFit.deferToChild,
                       child: Padding(
                         padding: const EdgeInsets.all(8),
-                        child: DocumentBlockContent(p.cell),
+                        child: DocumentBlockContent(p.cell, listLabels: labels),
                       ),
                     ),
                   ),
@@ -176,7 +179,13 @@ class DocumentTableView extends StatelessWidget {
 class DocumentBlockContent extends StatelessWidget {
   final Map cell;
   final Widget Function(Map block, Widget content)? decorate;
-  const DocumentBlockContent(this.cell, {super.key, this.decorate});
+  final Map<Map, String>? listLabels;
+  const DocumentBlockContent(
+    this.cell, {
+    super.key,
+    this.decorate,
+    this.listLabels,
+  });
   Color? color(dynamic value) {
     if (value is! String) return null;
     final hex = value.replaceFirst('#', '');
@@ -187,20 +196,16 @@ class DocumentBlockContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final blocks = cell['content'] as List? ?? [];
-    final doc = {'type': 'doc', 'content': blocks};
-    final labels = documentListLabels(documentToDelta(doc));
-    var offset = 0;
+    final labels = listLabels ?? blockListLabels(cell);
     final children = <Widget>[];
     Map? previous;
     for (final block in blocks) {
       if (block['attrs']?['hiddenReviewMarker'] == true) continue;
-      final content = buildBlock(block, labels[offset], previous);
+      final content = block['type'] == 'table'
+          ? DocumentTableView(node: block, listLabels: labels)
+          : buildBlock(block, labels[block], previous);
       children.add(decorate?.call(block as Map, content) ?? content);
       previous = block as Map;
-      offset += documentToDelta({
-        'type': 'doc',
-        'content': [block],
-      }).length;
     }
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -216,13 +221,14 @@ class DocumentBlockContent extends StatelessWidget {
         child: RevisionPreview(spans: block['attrs']['revisionPreview']),
       );
     }
-    if (block['type'] == 'table') return DocumentTableView(node: block);
     if (!['paragraph', 'heading'].contains(block['type'])) {
       return Text(nodeText(block), style: const TextStyle(fontSize: 14));
     }
     final inheritedRun =
         block['attrs']?['paragraphFormat']?['inheritedRun'] as Map? ?? {};
-    final spans = <InlineSpan>[if (label != null) TextSpan(text: '$label ')];
+    final spans = <InlineSpan>[
+      if (label != null && label.isNotEmpty) TextSpan(text: '$label '),
+    ];
     for (final inline in block['content'] as List? ?? []) {
       var style = const TextStyle();
       for (final mark in inline['marks'] as List? ?? []) {

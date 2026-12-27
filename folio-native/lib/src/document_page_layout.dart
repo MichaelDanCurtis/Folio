@@ -428,8 +428,8 @@ class _PageFlow {
   late Map document;
   late final Map<Map, String> noteMarks = documentNoteMarks(document);
   late List blocks;
-  late Map<int, String> labels;
-  late List<String?> blockLabels;
+  late final Map<Map, String> labels = blockListLabels(document);
+  final numberedStories = Set<Map>.identity();
   double cursor = 0;
   int column = 0;
   late DocumentColumnBand band;
@@ -742,7 +742,6 @@ class _PageFlow {
     int index,
     int number, {
     Map? previous,
-    String? label,
     bool story = false,
     int depth = 0,
     int textStart = 0,
@@ -808,7 +807,8 @@ class _PageFlow {
     final manualBreaks = <({int offset, String kind})>[];
     final pictures = <({String src, Size size})>[];
     final available0 = math.max(1.0, width - left - right);
-    if (label != null) {
+    final label = labels[block];
+    if (label != null && label.isNotEmpty) {
       final value = '$label ';
       if (textStart < value.length) {
         spans.add(TextSpan(text: value.substring(textStart)));
@@ -1012,7 +1012,7 @@ class _PageFlow {
     bool story,
     int depth,
   ) {
-    final grid = DocumentTable(node);
+    final grid = DocumentTable.forLayout(node);
     if (grid.rows.any((r) => r['attrs']?['rowBreakStyleUnsupported'] == true)) {
       notices.add(
         'Some cell or corner table-style rules for row page breaks need further layout support.',
@@ -1190,6 +1190,7 @@ class _PageFlow {
       for (final kind in ['header', 'footer']) {
         final doc = section(index)[kind]?[variant] as Map?;
         if (doc == null) continue;
+        if (numberedStories.add(doc)) labels.addAll(blockListLabels(doc));
         final block = storyBlock(
           doc,
           width,
@@ -1250,16 +1251,6 @@ class _PageFlow {
       notices.add(
         'Pending tracked changes use the preserved review text; final pagination needs review resolution.',
       );
-    }
-    labels = documentListLabels(documentToDelta(document));
-    blockLabels = [];
-    var offset = 0;
-    for (final block in blocks) {
-      blockLabels.add(labels[offset]);
-      offset += documentToDelta({
-        'type': 'doc',
-        'content': [block],
-      }).length;
     }
     for (var si = 0; si < sections.length; si++) {
       activeSection = si;
@@ -1353,7 +1344,6 @@ class _PageFlow {
         si,
         pages.last.number,
         previous: prior,
-        label: blockLabels[bi],
         textStart: textStart ?? (bi == first ? resume?.textStart ?? 0 : 0),
       );
       var block = measureHere();
@@ -1384,7 +1374,6 @@ class _PageFlow {
           si,
           pages.last.number,
           previous: node,
-          label: blockLabels[bi + 1],
         );
         final needed = block.height + (next.breaks.firstOrNull ?? next.height);
         if (needed <= physicalCapacity && needed > columnBottom - cursor) {

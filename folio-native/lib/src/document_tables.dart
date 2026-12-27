@@ -57,7 +57,14 @@ class DocumentTable {
   /// Only the consecutive prefix has repeating-header semantics in Word.
   int get headerRows =>
       rows.takeWhile((r) => r['attrs']?['header'] == true).length;
-  DocumentTable(Map source) : node = copyTableNode(source) {
+  DocumentTable(Map source) : this._(copyTableNode(source));
+
+  /// Keep the source paragraph identities for list and note marks. Layout only
+  /// reads this grid. Editing continues to use an independent deep copy.
+  DocumentTable.forLayout(Map source)
+    : this._(Map<String, dynamic>.from(source));
+
+  DocumentTable._(this.node) {
     rows = node['content'] as List;
     if (rows.isEmpty || rows.length > 1000) {
       throw const FormatException('Tables need 1–1,000 rows.');

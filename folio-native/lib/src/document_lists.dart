@@ -111,9 +111,73 @@ String listNumber(int number, String format) {
 /// Counters are keyed by Word numbering instance, so a list can continue across
 /// an intervening paragraph without resetting. Explicit restart rules apply to
 /// deeper levels; omitted rules restart after the immediately preceding level.
+class _ListCounters {
+  final counters = <String, List<int?>>{};
+
+  String? next(dynamic n) {
+    if (n is! Map || !editableNumbering(n)) return null;
+    final levels = n['levels'] as List;
+    final level = n['level'] as int;
+    final config = levels[level] as Map;
+    final id = '${n['instance'] ?? n['numId']}:${jsonEncode(levels)}';
+    final counts = counters.putIfAbsent(id, () => List<int?>.filled(9, null));
+    counts[level] = counts[level] == null
+        ? config['start'] as int? ?? 0
+        : counts[level]! + 1;
+    for (var j = level + 1; j < 9; j++) {
+      final next = levels[j] as Map?;
+      if (next == null) continue;
+      final restart = next['restart'] as int? ?? j;
+      if (restart > 0 && restart <= j && level == restart - 1) {
+        counts[j] = null;
+      }
+    }
+    return config['format'] == 'none'
+        ? ''
+        : (config['text'] as String? ?? '').replaceAllMapped(
+            RegExp(r'%([1-9])'),
+            (m) {
+              final index = int.parse(m[1]!) - 1;
+              if (index > level) return '';
+              final definition = levels[index] as Map?;
+              final format = config['legal'] == true
+                  ? 'decimal'
+                  : definition?['format'] as String? ?? 'decimal';
+              return listNumber(
+                counts[index] ?? definition?['start'] as int? ?? 0,
+                format,
+              );
+            },
+          );
+  }
+}
+
+/// Printed and read-only views already have the original Word paragraphs.
+/// Count them once in reading order, including the paragraphs in table cells.
+/// Repeated headers, lookahead, and split rows can then reuse a label without
+/// advancing the counter. A Quill operation count is not a character offset.
+Map<Map, String> blockListLabels(Map root) {
+  final labels = Map<Map, String>.identity();
+  final counters = _ListCounters();
+  void visit(Map node) {
+    if (node['attrs']?['hiddenReviewMarker'] == true) return;
+    if (node['type'] == 'paragraph' || node['type'] == 'heading') {
+      final label = counters.next(node['attrs']?['numbering']);
+      if (label != null) labels[node] = label;
+      return;
+    }
+    for (final child in (node['content'] as List? ?? []).whereType<Map>()) {
+      visit(child);
+    }
+  }
+
+  visit(root);
+  return labels;
+}
+
 Map<int, String> documentListLabels(Delta delta) {
   final labels = <int, String>{};
-  final counters = <String, List<int?>>{};
+  final counters = _ListCounters();
   var offset = 0, lineStart = 0;
   for (final op in delta.toJson()) {
     final insert = op['insert'];
@@ -124,45 +188,8 @@ Map<int, String> documentListLabels(Delta delta) {
     for (var i = 0; i < insert.length; i++) {
       if (insert.codeUnitAt(i) != 10) continue;
       final attrs = op['attributes'] as Map? ?? {};
-      final n = numberingForLine(attrs);
-      if (n != null && editableNumbering(n)) {
-        final levels = n['levels'] as List;
-        final level = n['level'] as int;
-        final config = levels[level] as Map;
-        final id = '${n['instance'] ?? n['numId']}:${jsonEncode(levels)}';
-        final counts = counters.putIfAbsent(
-          id,
-          () => List<int?>.filled(9, null),
-        );
-        counts[level] = counts[level] == null
-            ? config['start'] as int? ?? 0
-            : counts[level]! + 1;
-        for (var j = level + 1; j < 9; j++) {
-          final next = levels[j] as Map?;
-          if (next == null) continue;
-          final restart = next['restart'] as int? ?? j;
-          if (restart > 0 && restart <= j && level == restart - 1) {
-            counts[j] = null;
-          }
-        }
-        labels[lineStart] = config['format'] == 'none'
-            ? ''
-            : (config['text'] as String? ?? '').replaceAllMapped(
-                RegExp(r'%([1-9])'),
-                (m) {
-                  final index = int.parse(m[1]!) - 1;
-                  if (index > level) return '';
-                  final definition = levels[index] as Map?;
-                  final format = config['legal'] == true
-                      ? 'decimal'
-                      : definition?['format'] as String? ?? 'decimal';
-                  return listNumber(
-                    counts[index] ?? definition?['start'] as int? ?? 0,
-                    format,
-                  );
-                },
-              );
-      }
+      final label = counters.next(numberingForLine(attrs));
+      if (label != null) labels[lineStart] = label;
       lineStart = offset + i + 1;
     }
     offset += insert.length;

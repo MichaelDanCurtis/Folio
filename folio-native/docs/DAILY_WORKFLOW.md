@@ -10,6 +10,8 @@ The automated scenario uses the Flutter workspace, a real Rust session per tab, 
 4. Save the workbook as XLSX. Quit and recreate the application widget and engine sessions. Verify the active worksheet, clean tabs, keyboard focus, bindings, monthly figures, annual plan of 60,000, net of 44,400 and variance of −15,600.
 5. Close the restored tabs, open the exported Office files from disk and check them again. This separates restore from import. The formula and text checks use expected values independent of Folio's output.
 
+The preview and PDF use the same paragraph list counters. Before this check, long paragraphs and tables moved the markers away from their text, leaving just one bullet on twelve pages. The layout tests also cover multilevel numbering through prose and tables, a multi-page cell and a shared read-only review view. Exact hanging indents and marker typography still need a Word comparison.
+
 ## Reproduce
 
 From `folio-native`, after setting up the pinned toolchains and Flutter dependencies, use a fresh destination. The test never overwrites an existing output directory.
@@ -27,7 +29,7 @@ dotnet "$out/openxml/bin/FolioOpenXml/release/FolioOpenXml.dll" \
   "$out/files/Report.docx" "$out/files/Budget.xlsx"
 ```
 
-The independent reader checks the ZIP checksums, the exact comment location, the bold word, page breaks, 12 tables, 24 list items, all 39 formulas and their cached results, row visibility, input rules and each PDF page. It prints SHA-256 hashes and verifies the originals stay unchanged. openpyxl warns that saving through it would remove Folio's optional worksheet visibility extension. The reader opens the workbook without saving it.
+The independent reader checks the ZIP checksums, the exact comment location, the bold word, page breaks, 12 tables, 24 list items, both bullet markers beside the correct tasks on every PDF page, all 39 formulas and their cached results, row visibility, input rules and each PDF page. It prints SHA-256 hashes and verifies the originals stay unchanged. openpyxl warns that saving through it would remove Folio's optional worksheet visibility extension. The reader opens the workbook without saving it.
 
 The 2026-12-27 run passed all these checks. Microsoft's Open XML SDK reported zero Microsoft 365 schema errors for both exports. Flutter test fonts affect line wrapping. The PDF check covers page breaks and extractable content only.
 
