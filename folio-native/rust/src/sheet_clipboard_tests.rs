@@ -276,3 +276,48 @@ fn clipboard_html_exposes_only_escaped_display_values() {
         10001
     );
 }
+
+#[test]
+fn package_edits_save_the_same_scoped_names_and_spills_as_the_grid() {
+    let mut core = source();
+    for (id, expr) in [(Value::Null, "=90"), (json!("sheet-2"), "=$A$1")] {
+        core.dispatch(json!({"op":"nameManager","action":"add","name":"UnitCost",
+            "sheetId":id,"activeSheetId":"sheet-2","refersTo":expr}))
+            .unwrap();
+    }
+    core.dispatch(json!({"op":"cells","cells":[
+        {"sheetId":"sheet-1","address":"F1","value":"=UnitCost*3"},
+        {"sheetId":"sheet-2","address":"F1","value":"=UnitCost*3"},
+        {"sheetId":"sheet-2","address":"H1","value":"=SEQUENCE(2,2)"}
+    ]}))
+    .unwrap();
+    let copied = copy(&mut core, "A2");
+    let grid = core
+        .dispatch(json!({"op":"pasteCells","sheetId":"sheet-2",
+        "range":"A1","mode":"all","token":copied["token"]}))
+        .unwrap();
+    assert_eq!(grid["calculated"]["sheet-1"]["F1"], 270.0);
+    assert_eq!(grid["calculated"]["sheet-2"]["F1"], 21.0);
+    assert_eq!(grid["calculated"]["sheet-2"]["I2"], 4.0);
+    let assert_caches = |core: &mut Core, name: &str| {
+        let package = export(core, name);
+        let (sheets, _) = crate::xlsx::import(&package).unwrap();
+        assert_eq!(sheets[0]["cached"]["F1"], 270.0);
+        assert_eq!(sheets[1]["cached"]["F1"], 21.0);
+        assert_eq!(sheets[1]["cached"]["I2"], 4.0);
+        assert!(
+            sheets[1]["cells"]["I2"].is_null(),
+            "spill followers must stay editable through their origin"
+        );
+    };
+    assert_caches(&mut core, "paste-scopes.xlsx");
+    let path = std::env::temp_dir().join("folio-clipboard-tests/paste-scopes.folio");
+    core.dispatch(json!({"op":"save","path":path})).unwrap();
+    let mut reopened = Core::new();
+    reopened.dispatch(json!({"op":"load","path":path})).unwrap();
+    assert_caches(&mut reopened, "reopened-scopes.xlsx");
+    reopened
+        .dispatch(json!({"op":"structure","action":"rename","sheetId":"sheet-2","name":"West"}))
+        .unwrap();
+    assert_caches(&mut reopened, "renamed-scopes.xlsx");
+}

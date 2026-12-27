@@ -916,6 +916,32 @@ impl Core {
         self.commit_workbook_package(self.workspace.clone(), updated, false)
     }
 
+    // A package-level edit becomes the baseline for unchanged exports. Its
+    // caches must include worksheet-local names and dynamic-array followers
+    // even if the formula cells themselves were untouched by the edit.
+    fn recalculate_package(
+        &self,
+        next: &Value,
+        updated: &crate::office::Package,
+        baseline: &Value,
+    ) -> Result<crate::office::Package, String> {
+        let mut calc = crate::calculation::WorkbookCalculator::default();
+        calc.names = crate::xlsx_names::read(updated, &next["sheets"]);
+        calc.clock_override = self.calculator.clock;
+        calc.sync_workspace(next, self.calculator.date1904, None);
+        if let Some(error) = calc.error {
+            return Err(error);
+        }
+        crate::office::Package::from_bytes(crate::xlsx::export_recalculated_spilled(
+            &next["sheets"],
+            &calc.values,
+            &calc.cell_errors,
+            &calc.spill_ranges(),
+            updated,
+            baseline,
+        )?)
+    }
+
     // Metadata changes and sheet copies can introduce local names and
     // change formula values without editing a single existing cell.
     fn commit_workbook_package(
@@ -930,21 +956,7 @@ impl Core {
         }
         crate::xlsx_tables::bind_paths(&mut next["sheets"], &projection, true)?;
         crate::iteration::hydrate(&mut next["officeWorkbook"], &updated);
-        let mut calc = crate::calculation::WorkbookCalculator::default();
-        calc.names = crate::xlsx_names::read(&updated, &next["sheets"]);
-        calc.clock_override = self.calculator.clock;
-        calc.sync_workspace(&next, self.calculator.date1904, None);
-        if let Some(error) = calc.error {
-            return Err(error);
-        }
-        updated = crate::office::Package::from_bytes(crate::xlsx::export_recalculated_spilled(
-            &next["sheets"],
-            &calc.values,
-            &calc.cell_errors,
-            &calc.spill_ranges(),
-            &updated,
-            &next["sheets"],
-        )?)?;
+        updated = self.recalculate_package(&next, &updated, &next["sheets"])?;
         updated.original = updated.bytes()?;
         let id = format!(
             "package-{}",
@@ -965,7 +977,7 @@ impl Core {
     /// on the edited package. Without a source package, just commits.
     fn commit_package_edit(
         &mut self,
-        mut next: Value,
+        next: Value,
         adopted: &[&str],
         edit: impl FnOnce(&mut crate::office::Package, &Value) -> Result<(), String>,
     ) -> Result<Value, String> {
@@ -982,49 +994,51 @@ impl Core {
             let mut updated = crate::office::Package::from_bytes(bytes)?;
             let source = crate::xlsx::import(&updated)?.0;
             edit(&mut updated, &source)?;
-            let mut projection = crate::xlsx::import(&updated)?.0;
-            bind_rules(&mut next["sheets"], &projection);
-            for (i, sheet) in next["sheets"]
-                .as_array_mut()
-                .unwrap()
-                .iter_mut()
-                .enumerate()
-            {
-                projection[i]["id"] = sheet["id"].clone();
-                for key in adopted
-                    .iter()
-                    .chain(&["officePath", "usedRows", "usedColumns"])
-                {
-                    sheet[key] = projection[i][key].clone();
-                }
-            }
-            crate::xlsx_tables::bind_paths(
-                &mut next["sheets"],
-                &projection,
-                adopted.contains(&"officeStyles"),
-            )?;
-            let mut calc = crate::calculation::WorkbookCalculator::default();
-            calc.sync_workspace(&next, self.calculator.date1904, None);
-            updated = crate::office::Package::from_bytes(crate::xlsx::export_recalculated(
-                &next["sheets"],
-                &calc.values,
-                &calc.cell_errors,
-                &updated,
-                &projection,
-            )?)?;
-            let id = format!(
-                "package-{}",
-                SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            );
-            crate::file_state::replace_package(&mut next, "officeWorkbook", &id);
-            bind_rules(&mut next["sheets"], &crate::xlsx::import(&updated)?.0);
-            next["officeWorkbook"]["baseline"] = next["sheets"].clone();
-            validate(&next)?;
-            self.packages.insert(id, Arc::new(updated));
+            return self.commit_projected_edit(next, updated, adopted);
         }
+        self.commit(next)
+    }
+
+    fn commit_projected_edit(
+        &mut self,
+        mut next: Value,
+        updated: crate::office::Package,
+        adopted: &[&str],
+    ) -> Result<Value, String> {
+        let mut projection = crate::xlsx::import(&updated)?.0;
+        bind_rules(&mut next["sheets"], &projection);
+        for (i, sheet) in next["sheets"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .enumerate()
+        {
+            projection[i]["id"] = sheet["id"].clone();
+            for key in adopted
+                .iter()
+                .chain(&["officePath", "usedRows", "usedColumns"])
+            {
+                sheet[key] = projection[i][key].clone();
+            }
+        }
+        crate::xlsx_tables::bind_paths(
+            &mut next["sheets"],
+            &projection,
+            adopted.contains(&"officeStyles"),
+        )?;
+        let updated = self.recalculate_package(&next, &updated, &projection)?;
+        let id = format!(
+            "package-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        crate::file_state::replace_package(&mut next, "officeWorkbook", &id);
+        bind_rules(&mut next["sheets"], &crate::xlsx::import(&updated)?.0);
+        next["officeWorkbook"]["baseline"] = next["sheets"].clone();
+        validate(&next)?;
+        self.packages.insert(id, Arc::new(updated));
         self.commit(next)
     }
     fn commit(&mut self, next: Value) -> Result<Value, String> {
@@ -3572,55 +3586,17 @@ impl Core {
                     return Err("The workbook changed. Paste again.".into());
                 }
                 let pkg = crate::office::Package::from_bytes(self.clipboard_package()?)?;
-                let (mut next, mut updated) = crate::sheet_clipboard::paste(
+                let (next, updated) = crate::sheet_clipboard::paste(
                     &self.workspace,
                     &r,
                     self.clipboard.as_deref(),
                     pkg,
                 )?;
-                let mut projection = crate::xlsx::import(&updated)?.0;
-                bind_rules(&mut next["sheets"], &projection);
-                for (i, sheet) in next["sheets"]
-                    .as_array_mut()
-                    .unwrap()
-                    .iter_mut()
-                    .enumerate()
-                {
-                    projection[i]["id"] = sheet["id"].clone();
-                    for key in [
-                        "officePath",
-                        "officeStyles",
-                        "cellStyles",
-                        "styleDefaults",
-                        "usedRows",
-                        "usedColumns",
-                    ] {
-                        sheet[key] = projection[i][key].clone();
-                    }
-                }
-                crate::xlsx_tables::bind_paths(&mut next["sheets"], &projection, true)?;
-                let mut calc = crate::calculation::WorkbookCalculator::default();
-                calc.sync_workspace(&next, self.calculator.date1904, None);
-                updated = crate::office::Package::from_bytes(crate::xlsx::export_recalculated(
-                    &next["sheets"],
-                    &calc.values,
-                    &calc.cell_errors,
-                    &updated,
-                    &projection,
-                )?)?;
-                let id = format!(
-                    "package-{}",
-                    SystemTime::now()
-                        .duration_since(UNIX_EPOCH)
-                        .unwrap()
-                        .as_nanos()
-                );
-                crate::file_state::replace_package(&mut next, "officeWorkbook", &id);
-                bind_rules(&mut next["sheets"], &crate::xlsx::import(&updated)?.0);
-                next["officeWorkbook"]["baseline"] = next["sheets"].clone();
-                validate(&next)?;
-                self.packages.insert(id, Arc::new(updated));
-                self.commit(next)
+                self.commit_projected_edit(
+                    next,
+                    updated,
+                    &["officeStyles", "cellStyles", "styleDefaults"],
+                )
             }
             "fillCells" => {
                 if r.get("baseRevision")
@@ -3886,16 +3862,7 @@ impl Core {
                             projected["id"] = s["id"].clone();
                         }
                     }
-                    let mut calc = crate::calculation::WorkbookCalculator::default();
-                    calc.sync_workspace(&next, self.calculator.date1904, None);
-                    let bytes = crate::xlsx::export(
-                        &next["sheets"],
-                        &calc.values,
-                        &calc.cell_errors,
-                        Some(&updated),
-                        Some(&projection),
-                    )?;
-                    updated = crate::office::Package::from_bytes(bytes)?;
+                    updated = self.recalculate_package(&next, &updated, &projection)?;
                     crate::xlsx_tables::bind_paths(
                         &mut next["sheets"],
                         &crate::xlsx::import(&updated)?.0,
@@ -4059,19 +4026,10 @@ impl Core {
                             }
                         }
                     }
-                    let mut calc = crate::calculation::WorkbookCalculator::default();
-                    calc.sync_workspace(&next, self.calculator.date1904, None);
                     // Include moved notes and metadata even if the row values
                     // compare equal, as can happen when sorting duplicate rows.
                     updated.original = updated.bytes()?;
-                    let bytes = crate::xlsx::export(
-                        &next["sheets"],
-                        &calc.values,
-                        &calc.cell_errors,
-                        Some(&updated),
-                        Some(&before),
-                    )?;
-                    updated = crate::office::Package::from_bytes(bytes)?;
+                    updated = self.recalculate_package(&next, &updated, &before)?;
                     let projection = crate::xlsx::import(&updated)?.0;
                     for sheet in next["sheets"].as_array_mut().unwrap() {
                         let imported = projection

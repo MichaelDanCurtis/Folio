@@ -781,6 +781,7 @@ fn patch_sheet(
     }
     Ok(replace_ranges(xml, edits))
 }
+#[cfg(test)]
 pub fn export(
     sheets: &Value,
     calculated: &Value,
@@ -814,26 +815,6 @@ pub(crate) fn export_spilled(
 
 /// Package-level edits have already changed the baseline XML. Refresh every
 /// formula cache even when the editable projection compares equal.
-pub(crate) fn export_recalculated(
-    sheets: &Value,
-    calculated: &Value,
-    errors: &Value,
-    pkg: &Package,
-    baseline: &Value,
-) -> Result<Vec<u8>, String> {
-    export_impl(
-        sheets,
-        calculated,
-        errors,
-        &Value::Null,
-        Some(pkg),
-        Some(baseline),
-        true,
-    )
-}
-
-/// `export_recalculated` with the spilled ranges, for caches that changed
-/// without a cell edit (a defined name deleted, say).
 pub(crate) fn export_recalculated_spilled(
     sheets: &Value,
     calculated: &Value,
