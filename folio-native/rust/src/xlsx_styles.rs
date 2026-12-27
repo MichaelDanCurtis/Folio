@@ -964,7 +964,12 @@ pub fn ensure(pkg: &mut Package) -> Result<(), String> {
     if pkg.entries.contains_key("xl/styles.xml") {
         return Ok(());
     }
-    pkg.set("xl/styles.xml",format!("{XML_HEAD}<styleSheet xmlns=\"{S}\"><fonts count=\"1\"><font><sz val=\"11\"/><name val=\"Aptos\"/></font></fonts><fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills><borders count=\"1\"><border/></borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/></cellXfs></styleSheet>"));
+    // Named style 0 points at the base XF. Without it independent readers
+    // synthesize their own Normal style, which can change the default font.
+    let style_sheet = format!(
+        r#"{XML_HEAD}<styleSheet xmlns="{S}"><fonts count="1"><font><sz val="11"/><name val="Aptos"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"#
+    );
+    pkg.set("xl/styles.xml", style_sheet);
     for(path,entry)in[("xl/_rels/workbook.xml.rels",format!("<Relationship Id=\"folioStyles\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>")),("[Content_Types].xml","<Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>".into())]{let xml=pkg.text(path)?.to_string();let d=parse(&xml)?;let root=d.root_element();let inner=root.children().map(|n|raw(&xml,n)).collect::<String>();pkg.set(path,replace_inner(&xml,root,&(inner+&entry)));}
     Ok(())
 }

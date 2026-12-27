@@ -810,6 +810,14 @@ fn new_workbook_font_changes_keep_normal_font_and_export_ordered_properties() {
     c.dispatch(json!({"op":"formatCells","sheetId":"sheet-1","addresses":["A1"],"style":{"bold":true,"italic":true,"underline":"double","verticalAlign":"superscript","color":"#123456"}})).unwrap();
     let p = export(&mut c, "new-font-order.xlsx");
     let d = parse(p.text("xl/styles.xml").unwrap()).unwrap();
+    let styles = child(d.root_element(), "cellStyles").expect("provide the default named style");
+    assert_eq!(attr(styles, "count"), Some("1"));
+    let normal = child(styles, "cellStyle").unwrap();
+    assert_eq!(attr(normal, "name"), Some("Normal"));
+    assert_eq!(attr(normal, "builtinId"), Some("0"));
+    assert_eq!(attr(normal, "xfId"), Some("0"));
+    let base = child(d.root_element(), "cellStyleXfs").unwrap();
+    assert_eq!(attr(child(base, "xf").unwrap(), "fontId"), Some("0"));
     let fonts = child(d.root_element(), "fonts")
         .unwrap()
         .children()

@@ -3906,6 +3906,21 @@ class SheetViewState extends State<SheetView> {
           child: LayoutBuilder(
             builder: (context, viewport) {
               final wide = viewport.maxWidth >= 900;
+              final divider = VerticalDivider(width: wide ? 24 : 12);
+              // Keep the last commands in reach alongside the assistant.
+              // At compact widths use two rows like the adjacent groups.
+              Widget commands(List<Widget> buttons) {
+                if (buttons.isEmpty) return const SizedBox.shrink();
+                if (wide) return Row(children: buttons);
+                return Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    for (final button in buttons)
+                      SizedBox(width: 48, height: 34, child: button),
+                  ],
+                );
+              }
+
               return SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
@@ -4005,7 +4020,7 @@ class SheetViewState extends State<SheetView> {
                         ),
                       ],
                     ),
-                    const VerticalDivider(width: 24),
+                    divider,
                     Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -4142,7 +4157,7 @@ class SheetViewState extends State<SheetView> {
                       ],
                     ),
                     if (wide) ...[
-                      const VerticalDivider(width: 24),
+                      divider,
                       Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
@@ -4219,7 +4234,7 @@ class SheetViewState extends State<SheetView> {
                         ],
                       ),
                     ],
-                    const VerticalDivider(width: 24),
+                    divider,
                     Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -4267,7 +4282,7 @@ class SheetViewState extends State<SheetView> {
                         ),
                       ],
                     ),
-                    const VerticalDivider(width: 24),
+                    divider,
                     Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -4497,197 +4512,201 @@ class SheetViewState extends State<SheetView> {
                             ),
                         ],
                       ),
-                    if (widget.onSortRange != null)
-                      IconButton(
-                        key: const Key('sort-range-button'),
-                        tooltip: 'Sort',
-                        onPressed: sortSelection,
-                        icon: const Icon(Icons.sort_by_alpha, size: 20),
-                      ),
-                    if (widget.onAutoFilter != null)
-                      PopupMenuButton<String>(
-                        key: const Key('range-filter-menu'),
-                        tooltip: 'Worksheet filters',
-                        icon: Icon(
-                          rangeFilter == null
-                              ? Icons.filter_alt_outlined
-                              : Icons.filter_alt,
-                          size: 20,
+                    commands([
+                      if (widget.onSortRange != null)
+                        IconButton(
+                          key: const Key('sort-range-button'),
+                          tooltip: 'Sort',
+                          onPressed: sortSelection,
+                          icon: const Icon(Icons.sort_by_alpha, size: 20),
                         ),
-                        onSelected: rangeFilterMenu,
-                        itemBuilder: (_) => [
-                          if (rangeFilter == null)
-                            const PopupMenuItem(
-                              value: 'enable',
-                              child: Text('Filter a range'),
-                            )
-                          else ...[
-                            const PopupMenuItem(
+                      if (widget.onAutoFilter != null)
+                        PopupMenuButton<String>(
+                          key: const Key('range-filter-menu'),
+                          tooltip: 'Worksheet filters',
+                          icon: Icon(
+                            rangeFilter == null
+                                ? Icons.filter_alt_outlined
+                                : Icons.filter_alt,
+                            size: 20,
+                          ),
+                          onSelected: rangeFilterMenu,
+                          itemBuilder: (_) => [
+                            if (rangeFilter == null)
+                              const PopupMenuItem(
+                                value: 'enable',
+                                child: Text('Filter a range'),
+                              )
+                            else ...[
+                              const PopupMenuItem(
+                                value: 'filter',
+                                child: Text('Filter selected column'),
+                              ),
+                              const PopupMenuItem(
+                                value: 'reapply',
+                                child: Text('Reapply worksheet filters'),
+                              ),
+                              const PopupMenuItem(
+                                value: 'clearFilters',
+                                child: Text('Clear worksheet filters'),
+                              ),
+                              const PopupMenuDivider(),
+                              const PopupMenuItem(
+                                value: 'remove',
+                                child: Text('Remove worksheet filter'),
+                              ),
+                            ],
+                          ],
+                        ),
+                    ]),
+                    commands([
+                      if (widget.onTable != null && selectedTable != null)
+                        PopupMenuButton<String>(
+                          key: const Key('table-menu'),
+                          tooltip: 'Table options',
+                          icon: const Icon(Icons.filter_list, size: 21),
+                          onSelected: tableMenuAction,
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(
+                              value: 'sort',
+                              child: Text('Sort table'),
+                            ),
+                            PopupMenuItem(
                               value: 'filter',
                               child: Text('Filter selected column'),
                             ),
-                            const PopupMenuItem(
+                            PopupMenuItem(
                               value: 'reapply',
-                              child: Text('Reapply worksheet filters'),
+                              child: Text('Reapply filters'),
                             ),
-                            const PopupMenuItem(
+                            PopupMenuItem(
                               value: 'clearFilters',
-                              child: Text('Clear worksheet filters'),
+                              child: Text('Clear all filters'),
                             ),
-                            const PopupMenuDivider(),
+                            PopupMenuDivider(),
+                            PopupMenuItem(
+                              value: 'rename',
+                              child: Text('Rename table'),
+                            ),
+                            PopupMenuItem(
+                              value: 'resize',
+                              child: Text('Resize table'),
+                            ),
+                            PopupMenuItem(
+                              value: 'columnFormula',
+                              child: Text('Calculated column'),
+                            ),
+                            PopupMenuDivider(),
+                            PopupMenuItem(
+                              value: 'totals',
+                              child: Text('Show / hide totals row'),
+                            ),
+                            PopupMenuItem(
+                              value: 'totalSum',
+                              child: Text('Total selected column: Sum'),
+                            ),
+                            PopupMenuItem(
+                              value: 'totalAverage',
+                              child: Text('Total selected column: Average'),
+                            ),
+                            PopupMenuItem(
+                              value: 'totalCount',
+                              child: Text('Total selected column: Count'),
+                            ),
+                            PopupMenuItem(
+                              value: 'customTotal',
+                              child: Text('Custom total formula'),
+                            ),
+                            PopupMenuDivider(),
+                            PopupMenuItem(
+                              value: 'TableStyleMedium2',
+                              child: Text('Blue table style'),
+                            ),
+                            PopupMenuItem(
+                              value: 'TableStyleMedium4',
+                              child: Text('Green table style'),
+                            ),
+                            PopupMenuItem(
+                              value: 'TableStyleMedium9',
+                              child: Text('Orange table style'),
+                            ),
+                            PopupMenuItem(
+                              value: 'TableStyleLight1',
+                              child: Text('Gray table style'),
+                            ),
+                          ],
+                        ),
+                      if (widget.onStructure != null)
+                        PopupMenuButton<String>(
+                          key: const Key('structure-menu'),
+                          tooltip: 'Rows and columns',
+                          icon: const Icon(Icons.table_rows_outlined, size: 21),
+                          onSelected: (action) => rowColumnAction(action),
+                          itemBuilder: (_) => [
                             const PopupMenuItem(
-                              value: 'remove',
-                              child: Text('Remove worksheet filter'),
-                            ),
-                          ],
-                        ],
-                      ),
-                    if (widget.onTable != null && selectedTable != null)
-                      PopupMenuButton<String>(
-                        key: const Key('table-menu'),
-                        tooltip: 'Table options',
-                        icon: const Icon(Icons.filter_list, size: 21),
-                        onSelected: tableMenuAction,
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(
-                            value: 'sort',
-                            child: Text('Sort table'),
-                          ),
-                          PopupMenuItem(
-                            value: 'filter',
-                            child: Text('Filter selected column'),
-                          ),
-                          PopupMenuItem(
-                            value: 'reapply',
-                            child: Text('Reapply filters'),
-                          ),
-                          PopupMenuItem(
-                            value: 'clearFilters',
-                            child: Text('Clear all filters'),
-                          ),
-                          PopupMenuDivider(),
-                          PopupMenuItem(
-                            value: 'rename',
-                            child: Text('Rename table'),
-                          ),
-                          PopupMenuItem(
-                            value: 'resize',
-                            child: Text('Resize table'),
-                          ),
-                          PopupMenuItem(
-                            value: 'columnFormula',
-                            child: Text('Calculated column'),
-                          ),
-                          PopupMenuDivider(),
-                          PopupMenuItem(
-                            value: 'totals',
-                            child: Text('Show / hide totals row'),
-                          ),
-                          PopupMenuItem(
-                            value: 'totalSum',
-                            child: Text('Total selected column: Sum'),
-                          ),
-                          PopupMenuItem(
-                            value: 'totalAverage',
-                            child: Text('Total selected column: Average'),
-                          ),
-                          PopupMenuItem(
-                            value: 'totalCount',
-                            child: Text('Total selected column: Count'),
-                          ),
-                          PopupMenuItem(
-                            value: 'customTotal',
-                            child: Text('Custom total formula'),
-                          ),
-                          PopupMenuDivider(),
-                          PopupMenuItem(
-                            value: 'TableStyleMedium2',
-                            child: Text('Blue table style'),
-                          ),
-                          PopupMenuItem(
-                            value: 'TableStyleMedium4',
-                            child: Text('Green table style'),
-                          ),
-                          PopupMenuItem(
-                            value: 'TableStyleMedium9',
-                            child: Text('Orange table style'),
-                          ),
-                          PopupMenuItem(
-                            value: 'TableStyleLight1',
-                            child: Text('Gray table style'),
-                          ),
-                        ],
-                      ),
-                    if (widget.onStructure != null)
-                      PopupMenuButton<String>(
-                        key: const Key('structure-menu'),
-                        tooltip: 'Rows and columns',
-                        icon: const Icon(Icons.table_rows_outlined, size: 21),
-                        onSelected: (action) => rowColumnAction(action),
-                        itemBuilder: (_) => [
-                          const PopupMenuItem(
-                            value: 'insertRows',
-                            child: Text('Insert selected rows above'),
-                          ),
-                          PopupMenuItem(
-                            value: 'insertColumns',
-                            child: Text('Insert selected columns left'),
-                          ),
-                          PopupMenuDivider(),
-                          PopupMenuItem(
-                            value: 'deleteRows',
-                            child: Text('Delete selected rows'),
-                          ),
-                          PopupMenuItem(
-                            value: 'deleteColumns',
-                            child: Text('Delete selected columns'),
-                          ),
-                          if (widget.onGeometry != null) ...const [
-                            PopupMenuDivider(),
-                            PopupMenuItem(
-                              value: 'rowHeight',
-                              child: Text('Row height…'),
+                              value: 'insertRows',
+                              child: Text('Insert selected rows above'),
                             ),
                             PopupMenuItem(
-                              value: 'autoFitRows',
-                              child: Text('AutoFit Row Height'),
-                            ),
-                            PopupMenuItem(
-                              value: 'columnWidth',
-                              child: Text('Column width…'),
-                            ),
-                            PopupMenuItem(
-                              value: 'autoFitColumns',
-                              child: Text('AutoFit Column Width'),
-                            ),
-                            PopupMenuItem(
-                              value: 'hideRows',
-                              child: Text('Hide selected rows'),
-                            ),
-                            PopupMenuItem(
-                              value: 'hideColumns',
-                              child: Text('Hide selected columns'),
-                            ),
-                            PopupMenuItem(
-                              value: 'unhideRows',
-                              child: Text('Unhide selected rows'),
-                            ),
-                            PopupMenuItem(
-                              value: 'unhideColumns',
-                              child: Text('Unhide selected columns'),
+                              value: 'insertColumns',
+                              child: Text('Insert selected columns left'),
                             ),
                             PopupMenuDivider(),
                             PopupMenuItem(
-                              value: 'unhideAllRows',
-                              child: Text('Unhide all rows'),
+                              value: 'deleteRows',
+                              child: Text('Delete selected rows'),
                             ),
                             PopupMenuItem(
-                              value: 'unhideAllColumns',
-                              child: Text('Unhide all columns'),
+                              value: 'deleteColumns',
+                              child: Text('Delete selected columns'),
                             ),
+                            if (widget.onGeometry != null) ...const [
+                              PopupMenuDivider(),
+                              PopupMenuItem(
+                                value: 'rowHeight',
+                                child: Text('Row height…'),
+                              ),
+                              PopupMenuItem(
+                                value: 'autoFitRows',
+                                child: Text('AutoFit Row Height'),
+                              ),
+                              PopupMenuItem(
+                                value: 'columnWidth',
+                                child: Text('Column width…'),
+                              ),
+                              PopupMenuItem(
+                                value: 'autoFitColumns',
+                                child: Text('AutoFit Column Width'),
+                              ),
+                              PopupMenuItem(
+                                value: 'hideRows',
+                                child: Text('Hide selected rows'),
+                              ),
+                              PopupMenuItem(
+                                value: 'hideColumns',
+                                child: Text('Hide selected columns'),
+                              ),
+                              PopupMenuItem(
+                                value: 'unhideRows',
+                                child: Text('Unhide selected rows'),
+                              ),
+                              PopupMenuItem(
+                                value: 'unhideColumns',
+                                child: Text('Unhide selected columns'),
+                              ),
+                              PopupMenuDivider(),
+                              PopupMenuItem(
+                                value: 'unhideAllRows',
+                                child: Text('Unhide all rows'),
+                              ),
+                              PopupMenuItem(
+                                value: 'unhideAllColumns',
+                                child: Text('Unhide all columns'),
+                              ),
+                            ],
                           ],
-                        ],
-                      ),
+                        ),
+                    ]),
                   ],
                 ),
               );
