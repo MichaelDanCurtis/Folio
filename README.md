@@ -10,6 +10,8 @@ The desktop-first Flutter and Rust application is in [folio-native](folio-native
 - [Rust engine](folio-native/rust/) — source entry point: [lib.rs](folio-native/rust/src/lib.rs).
 - [macOS integration](folio-native/macos/).
 - [Product roadmap](folio-native/ROADMAP.md).
+- [Daily report and budget](folio-native/docs/DAILY_WORKFLOW.md), [connected report](folio-native/docs/ASSISTANT_REVIEW.md) and [packaged Mac checks](folio-native/docs/NATIVE_CHECKS_2026-12.md).
+- [Requirement status](folio-native/docs/STATUS.md) and [test results](folio-native/VALIDATION.md).
 - [Execution goal prompt](folio-native/docs/GOAL_PROMPT.md).
 - [Build and usage instructions](folio-native/README.md).
 

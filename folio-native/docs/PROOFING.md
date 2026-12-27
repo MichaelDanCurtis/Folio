@@ -11,6 +11,8 @@ Folio checks English text with its bundled Rust proofreader. No sign-in or netwo
 
 Folio checks the current paragraph first, including when the caret moves into a paragraph beyond the first 100,000 UTF-16 units. The remaining automatic scan covers complete paragraphs in that initial region. A paragraph over 12,000 units is skipped. A partial scan is reported. Code, hyperlinks, addresses, URLs and embedded objects are masked without shifting offsets. Language and paragraph text both participate in the result cache. Settings and the personal dictionary share a single ordered writer with atomic replacement and error reporting. A malformed dictionary is left in place.
 
+The [packaged Mac test](NATIVE_CHECKS_2026-12.md) exercised the right-click replacement and divider, keyboard history, Ignore once and dictionary changes across a restart. See [AI grammar review](ASSISTANT_REVIEW.md#check-grammar-with-ai) for the separate opt-in workflow.
+
 ## Controller measurements on 27 December 2026
 
 The test edits paragraph 120 of a synthetic report and waits for the correct suggestion for the active word. It times the first notification, then 20 different warm edits. The engine uses release mode, the controller runs under Flutter test on an M4 Max with 128 GB, macOS 27.3. All times are milliseconds.

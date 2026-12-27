@@ -1,6 +1,6 @@
 # Parity status register
 
-This folder is the current requirements register for Word and Excel parity (ROADMAP §9). [PARITY.md](../../PARITY.md) remains the family map and the history of each release. [VALIDATION.md](../../VALIDATION.md) and `release/validation` hold the evidence. [STATUS.md](../STATUS.md) summarizes this register: counts by state, the ranked gap list, risks and the change log.
+This folder is the current requirements register for Word and Excel parity (ROADMAP §9). [PARITY.md](../../PARITY.md) remains the family map and the history of each release. [VALIDATION.md](../../VALIDATION.md) describes the checks. The December samples and results are in the local `release/verification` folder. Older archives used `release/validation`. [STATUS.md](../STATUS.md) summarizes this register: counts by state, the ranked gap list, risks and the change log.
 
 | File | Families |
 |---|---|

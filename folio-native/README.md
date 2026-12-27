@@ -3,6 +3,18 @@
 Product direction and acceptance gates: [Roadmap](ROADMAP.md).
 Reusable implementation instructions: [Goal prompt](docs/GOAL_PROMPT.md).
 
+## Daily work preview, December 2026
+
+Start with the [report and budget](docs/DAILY_WORKFLOW.md) or try the
+[workbook-backed assistant](docs/ASSISTANT_REVIEW.md). The current branch
+adds [multi-tab save and recovery](docs/WORKING_FILES.md), [local proofing](docs/PROOFING.md),
+[worksheet export](docs/WORKBOOK_EXPORTS.md) and [Mac cell transfer](docs/CLIPBOARD_EXCHANGE.md).
+See the [packaged Mac check](docs/NATIVE_CHECKS_2026-12.md), [validation results](VALIDATION.md)
+and [remaining requirements](docs/STATUS.md). Desktop Word and Excel comparison
+is still open. This development build keeps the 0.82.0 version number.
+
+## Earlier preview history
+
 Version 0.82 extends **Scenario Manager > Merge** with **Choose workbook…**.
 Read scenarios from an XLSX/XLTX file, select its worksheet and scenarios, then
 copy them into the active worksheet. Source loading is read-only; copying is one

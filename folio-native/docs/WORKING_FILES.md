@@ -136,7 +136,10 @@ Flutter's platform messenger and does not qualify a macOS sandbox grant.
 On first launch Folio opens a blank workspace. In an unnamed workspace, the
 tab and title bar show the working filename. A user-assigned workspace title
 takes priority. Hover over a tab for the complete locations of its linked
-files. A blue dot flags outstanding file changes in either editor.
+files. A blue dot flags outstanding file changes in either editor. If the
+tabs no longer fit, choose **Show all tabs** beside the plus button. The
+current tab is checked in the list. Selecting a file brings its tab into view.
+Closing a tab or resizing the window keeps the active tab visible.
 
 All tabs share one recent file list, pin order and template library. The local
 `tabs.json` file stores the tab order, the front tab and the IDs of worksheets
@@ -148,3 +151,8 @@ its own tab. Cancelling Open in New Tab returns to the prior tab.
 tabs, pins the budget, checks cancellation and a blank file, and restarts the
 shell against its recovery folder. It checks names, clean state, the selected
 worksheet, the calculated result and the report text.
+
+The [December native run](NATIVE_CHECKS_2026-12.md) exercised the sandboxed
+Save, Save As, Close and recovery panels. PDF export suggests the current
+document’s filename with a PDF extension. On Mac the chooser appends the
+custom workspace extension, so Folio supplies just the stem for that type.

@@ -8,11 +8,13 @@ Build a desktop-first Word and Excel alternative with Flutter for the interface,
 
 The destination remains full Word and Excel parity, including Windows-only capabilities, followed by at least 20 distinct, implemented, verified AI capabilities unavailable in the agreed Microsoft comparison baseline. Milestones below stage delivery; they do not remove difficult requirements from that destination.
 
-**Current evidence:** [README](README.md) and [VALIDATION](VALIDATION.md) record 405 passing Rust tests, 395 passing Flutter tests, two optional AI skips, and focused native verification through cross-workbook Scenario Merge. These are recorded results, not new test runs for this roadmap. [PARITY](PARITY.md) has 46 broad families: 10 desktop, 17 Word, 19 Excel. **Accepted whole families: 0/46. Accepted additional AI features: 0/20.** Counts are inventory counts, not effort estimates or a percentage of product completeness.
+## Progress on 27 December 2026
 
-The M0 status register is [docs/STATUS.md](docs/STATUS.md) with 406 child requirements across 46 families, a ranked gap list and a risk register.
+The [status register](docs/STATUS.md) tracks 406 child requirements across 46 families. Of the 136 daily-workflow requirements, 62 have packaged Mac evidence and another 66 have automated checks. The [validation record](VALIDATION.md) distinguishes these checks from Office comparison. **Accepted whole families remain 0 of 46. Accepted additional AI features remain 0 of 20.**
 
-The next priority is to close complete workflows and establish actual Office comparisons. Adding another isolated command is useful only when it advances a named acceptance unit.
+- **M0** has a [387-file comparison corpus](docs/status/CORPUS.md) and [performance measurements](docs/PERFORMANCE_BASELINE.md#december-2026-workbook-editing-measurements). Record desktop Word and Excel versions, reference fonts and the 16 GB reference class before accepting the baseline.
+- **M1** has a [12-page report and five-sheet budget](docs/DAILY_WORKFLOW.md), including an independent SDK edit and Folio reimport. The [packaged Mac tests](docs/NATIVE_CHECKS_2026-12.md) cover saving, recovery, proofreading, selection totals, validation, and PDF and CSV export. Exchange copies in Word and Excel next. Check repair prompts, comments, page breaks, calculation and filter behavior. Compare the 21 remaining formula differences against Excel.
+- **M1 and M2** have a [live connected report](docs/ASSISTANT_REVIEW.md). Folio previews a workbook edit and its effect on the proposed paragraph, checks the cited source and applies the changes in one Undo step. Qualify sign-in, keyboard and VoiceOver in the packaged app.
 
 ## 2. What “done” means
 

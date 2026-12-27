@@ -50,12 +50,12 @@ The opt-in provider checks in `test/live_agent_test.dart` and `test/live_grammar
 
 With the pinned Codex 0.154.0 runtime the signed-in account listed a different default from the unavailable model selected at thread startup. Folio now retains configured models listed by OpenAI and uses the account catalog's visible default when necessary. Other providers are left alone. This applies only to this assistant thread. It does not edit account or CLI settings.
 
-The original two synthetic provider tests passed after the change. The budget sample called all four tools, created the preview surface, kept the workspace unchanged before Apply, moved the total from 20,000 to 20,600 and restored it on Undo. The grammar sample corrected a spelling error and an article while keeping bold text, $25,000 and the untouched paragraph. This checks one example of each workflow. A larger, independently reviewed quality corpus is still needed.
+All four live tests passed together with the bundled App Server and Rust library in the Flutter test harness on 27 December. They covered a connected report, a workbook change, selection grammar, and Stop followed by reconnect. This used an existing development sign-in. Packaged UI sign-in and screen-reader use are still open. The budget sample called all four tools, created the preview surface, kept the workspace unchanged before Apply, moved the total from 20,000 to 20,600 and restored it on Undo. The grammar sample corrected a spelling error and an article while keeping bold text, $25,000 and the untouched paragraph. This checks one example of each workflow. A larger, independently reviewed quality corpus is still needed.
 
 ```sh
 FOLIO_CODEX_PATH="$PWD/runtime/package/vendor/aarch64-apple-darwin/bin/codex" \
   flutter test --no-pub --dart-define=FOLIO_LIVE_TEST=true --concurrency=1 \
-  test/live_agent_test.dart test/live_grammar_test.dart test/live_stop_test.dart test/live_connected_report_test.dart
+  test/live_connected_report_test.dart test/live_agent_test.dart test/live_grammar_test.dart test/live_stop_test.dart
 ```
 
 ## What changes in the workbook

@@ -11,6 +11,8 @@ In workbook view, **Add sheet** appends a blank sheet with the first unused name
 
 The export includes every row in the occupied rectangle, including hidden or filtered rows and spilled results beyond the input range. It writes calculation results, Boolean values, error text and date serials. The decimal separator is a period. It quotes fields containing the chosen separator, quotes or line breaks and doubles embedded quotes. Rows use CRLF. Empty trailing fields inside the rectangle are preserved. A completely empty sheet has no rows. Rectangles over two million cells and outputs over 128 MB are refused before writing. Switch to XLSX to retain formulas, formatting, comments and additional sheets.
 
+The [Mac check](NATIVE_CHECKS_2026-12.md) verified a new worksheet, a quoted text export, Save As and a second save after restarting. Excel and locale-specific comparisons remain open.
+
 ## Repeatable checks
 
 ```sh

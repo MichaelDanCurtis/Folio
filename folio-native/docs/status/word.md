@@ -118,7 +118,7 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 | W08.02 | Insert a picture from a file | M1 | Automated verified | Insert Picture: PNG, JPEG or GIF up to 10 MB, stored in the document's package and scaled to the text width in one Undo step; `.folio` save, reopen and DOCX export keep it ([tests](../../rust/src/docx_pictures_tests.rs), `document_pictures_workspace_test.dart`) | Paste and drag pictures; resize, crop and alt text (W08.03); native check |
 | W08.03 | Resize, crop and rotate pictures; alt text | M2 | Specified | — | Not built |
 | W08.04 | Floating objects: text wrapping, anchors and positioning | M2 | Specified | — | Not built; rich-text layout risk |
-| W08.05 | Shapes and text boxes | M4 | Specified | — | Not built |
+| W08.05 | Shapes and text boxes | M4 | Specified | — | [Read-only text previews](CORPUS.md#office-created-corpus-real-files) available. Creation, geometry, editing, layout and comparison remain. |
 | W08.06 | SmartArt, rendered and editable | M4 | Specified | — | Not built |
 | W08.07 | Charts in documents, rendered and editable, optionally linked to a workbook | M4 | Specified | — | Not built |
 | W08.08 | Unsupported objects kept intact on save, with a notice before any destructive change | M1 | Automated verified | Source-part preservation (DOCX projection) | Impact preview (ROADMAP §2) |
@@ -161,14 +161,14 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 | ID | Requirement | M | State | Evidence | Gap / next step |
 |---|---|---|---|---|---|
 | W12.01 | Continuous local English spelling with underlines | M1 | Native verified | 0.4 onward ([VALIDATION](../../VALIDATION.md#spelling-and-grammar-verification)) | [Controller timings](../PROOFING.md) recorded. Accuracy corpus and visible timing remain |
-| W12.02 | Right-click suggestion replaces exactly the word, keeps formatting, one Undo, divider before other commands | M1 | Native verified | 0.4.1 ([VALIDATION](../../VALIDATION.md#041-spelling-menu-correction)) | [F7 and Shift+F10 tests](../PROOFING.md) pass. Check tables, headers, footers and screen readers |
-| W12.03 | Personal dictionary: add, ignore and learn, persisting across restarts | M1 | Automated verified | [Shared dictionary, Undo, restart and write failure](../PROOFING.md) | Check in the packaged app |
+| W12.02 | Right-click suggestion replaces exactly the word, keeps formatting, one Undo, divider before other commands | M1 | Native verified | [Mac recheck](../NATIVE_CHECKS_2026-12.md) and 0.4.1 ([VALIDATION](../../VALIDATION.md#041-spelling-menu-correction)) | [F7 and Shift+F10 tests](../PROOFING.md) pass. Check tables, headers, footers and screen readers |
+| W12.03 | Personal dictionary: add, ignore and learn, persisting across restarts | M1 | Native verified | [Shared dictionary, Undo, restart and write failure](../PROOFING.md). [Mac 0.82 check, December 2026](../NATIVE_CHECKS_2026-12.md) | Test language selection and keyboard accessibility with VoiceOver. |
 | W12.04 | Local grammar checking with declared rule categories | M1 | Automated verified | Harper checks | Precision/recall on the held-out corpus |
 | W12.05 | AI grammar review of a selection or document with reviewable proposals | M1 | Automated verified | [Scoped grammar tools, explanations, individual or grouped acceptance, Undo and protected figures](../ASSISTANT_REVIEW.md#check-grammar-with-ai) | Human-reviewed protected-fact corpus and broader model evaluation |
 | W12.06 | Proofing language per paragraph; spelling in other languages | M4 | Specified | — | English only |
 | W12.07 | Thesaurus | M3 | Specified | — | Not built |
 | W12.08 | Translation of a selection or document | M4 | Specified | — | Not built |
-| W12.09 | Word count dialog (pages, words, characters, paragraphs, including notes) | M1 | Automated verified | Word Count from the status bar or Ctrl+Shift+G: pages and lines from the page layout, words, characters with and without spaces, paragraphs, for the document or the selection; text boxes, footnotes and endnotes from the source package (`document_word_count.dart`, `docx_note_text.rs`) | Lines for a selection; notes added in Folio (notes are read from the source package); native check |
+| W12.09 | Word count dialog (pages, words, characters, paragraphs, including notes) | M1 | Automated verified | Word Count from the status bar or Ctrl+Shift+G: pages and lines from the page layout, words, characters with and without spaces, paragraphs, for the document or the selection; text boxes, footnotes and endnotes from the source package (`document_word_count.dart`, `docx_note_text.rs`) | Lines for a selection; notes added in Folio (notes are read from the source package). [Native report count](../NATIVE_CHECKS_2026-12.md) checked. Selection and notes remain. |
 | W12.10 | AutoCorrect and AutoFormat as you type (quotes, lists, capitalisation) | M2 | Specified | — | Not built |
 
 ## W13 Comments, track changes, compare and merge
@@ -216,7 +216,7 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 | W16.07 | HTML and plain text open and save | M3 | Specified | — | Not built |
 | W16.08 | PDF open for editing (reflow) | M5 | Specified | — | Not built |
 | W16.09 | Per-feature compatibility matrix: open, display, edit, save, round-trip, print | M1 | Automated verified | Rank 10: [COMPATIBILITY](COMPATIBILITY.md), generated from the engine table and checked by `compatibility_tests.rs`; the Compatibility Report lists the open file by state | Word comparison of the Verified rows; Print waits for printing (rank 15) |
-| W16.10 | Word-created documents from the corpus open and round-trip with their text | M1 | Automated verified | 92/96 open; all 92 round-trip; 78 at ≥99% word overlap ([CORPUS](CORPUS.md#office-created-corpus-real-files)) | Two rejections; text in shapes and fields |
+| W16.10 | Word-created documents from the corpus open and round-trip with their text | M1 | Automated verified | [94 of 96 opened and reopened, 88 with at least 99% word overlap](CORPUS.md#office-created-corpus-real-files) | Two invalid files refused. Review six text differences, including tracked edits and shape text. |
 
 ## W17 Views, zoom and accessibility checking
 

@@ -1,0 +1,40 @@
+# Folio desktop checks for 27 December 2026
+
+These checks used an Apple M4 Max with 128 GiB, macOS 27.3 (26C62), Xcode 27.3, Flutter 3.44.7, Dart 3.12.2 and Rust 1.98.1. The app was a sandboxed, ad hoc signed arm64 build of Folio Native 0.82.0+1. The version was retained during development. Use the source commit and ZIP checksum in [validation](../VALIDATION.md) to identify this build.
+
+All inputs were synthetic. Each launch used an isolated test directory inside Folio’s Mac container and the [one-preview procedure](PREVIEW_WORKFLOW.md). The checks used native menus, save panels and input events targeted at that preview. The screenshots and samples in the local verification folder omit personal settings, access grants and session logs.
+
+## Working files and recovery
+
+| Requirement | Action in the packaged app | Result |
+|---|---|---|
+| D02.03, D02.04 | Save a DOCX and an XLSX. Quit and relaunch. Use Save As for the workbook, change the second sheet, save in place and quit. Relaunch, edit again and save. | The new destination contained 25 and a formula result of 30. The first workbook retained one sheet, 15,000 minus 12,000 and its original checksum. |
+| D02.05 | Choose Don’t Save for one tab and Cancel at the next Quit prompt. Try New on a different unsaved draft, then Open and Close on a restored draft. | Cancel kept the first two tabs editable. New with Don’t Save kept a recovery copy. Cancelling Open retained the restored text. Close with Save wrote a new file before closing. |
+| D02.06 | Add “Local edit.” in Folio and append “External edit.” with python-docx on disk. Press Save, cancel the warning, retry and choose Save As. Save again before and after restart. | The external file retained its new bytes. The separate local copy retained all three local edits. The original draft was preserved separately. |
+| D02.08 | Search by name, filter DOCX and pinned entries, quit and relaunch, then relocate a pinned test file to a new file identity. Use Locate and remove the entry. | The pin followed the relocated DOCX. Removing the entry left the document’s checksum intact. A separate pinned workbook was visible across tabs and launch. |
+| D02.09 | Preview “Recovery draft.”, restore, cancel Save, discard the restored tab, quit and relaunch. Restore the closed draft, then Save from the close prompt. | The recovered workspace had a fresh ID and all the text. The Mac chooser suggested one .folio extension. The three prior snapshot checksums were unchanged. |
+
+The tab strip keeps the Mac window controls clear. With seven tabs open, the menu showed all seven and marked the active one. Choosing the first and then the last revealed the corresponding tab, and closing the two blank tabs returned to the budget. The automated test also reduces the window width and restarts the seven-tab session.
+
+## Document and workbook
+
+- **Spelling and dictionary (W12.02, W12.03).** Right-clicking “recieved” showed suggestions above a divider. Selecting “received” changed the sentence. Command+Z and Shift+Command+Z reversed and reapplied the change. A learned test word remained learned after restart. Ignore once expired with a new review. The second learning could be undone. Shift+F10 opened the keyboard menu. The original DOCX checksum stayed fixed during the dictionary check.
+- **Word Count (W12.09, partial).** The annual report showed 472 words and 12 pages. Selection counts and text contributed by notes still need native checks.
+- **Worksheet (X03.11, X17.07).** Add sheet selected Sheet 2. The CSV export kept the comma in “Plan, Q1” inside quotes, wrote a UTF-8 byte order mark and exported 20 as the displayed result of 15 plus 5. Subsequent workbook saves left that export intact. Folio restored Sheet 2 through its workspace session.
+- **Five-sheet budget (D01.06, X06.02, X07.01).** The Summary sheet showed a plan of 60,000, actual net of 44,400 and variance of −15,600. Sales showed three filtered rows. Entering zero in B2 raised the validation dialog. Cancel kept 20,000. Selecting C2:C4 showed an average of 20,200, a count of three and a sum of 60,600. The status menu added the maximum of 20,300.
+- **PDF (D05.04).** The 12-page report preview and native PDF both included two items per month. An independent reader checked all 24 markers beside their tasks and all table values. A separate three-level contents page showed three dot leaders ending at aligned page numbers in the preview and rendered PDF. This rechecks the [September failure](NATIVE_CHECKS_2026-09.md). Exact hanging indents, footnote layout, complex scripts and physical printing are still open.
+
+## Recheck the saved results
+
+Use the [daily workflow](DAILY_WORKFLOW.md) reader environment. From the native project directory, with the local evidence folder present, run the following read-only checks.
+
+```sh
+python3 scripts/verification/verify_daily_desktop.py release/verification/Desktop
+python3 scripts/verification/verify_daily_workflow.py release/verification/Daily
+python3 scripts/verification/verify_connected_report.py release/verification/Connected
+(cd release/verification && shasum -a 256 -c SHA256SUMS)
+```
+
+The local package includes app-only screenshots and synthetic files from successive checks. The first launch used a test folder outside the sandbox and failed before any document opened. The empty error window did not respond to Quit and required ending that one process. The failure screen now offers Quit. Later launches used the correct sandbox path and exited normally. The tab-control overlap, stale tooltips, missing list markers, doubled extension and clipped active tab were fixed and rechecked.
+
+The [live Codex checks](ASSISTANT_REVIEW.md) used the bundled runtime in a Flutter test harness. The native screenshots show the assistant disconnected. Fresh sign-in, VoiceOver, physical printing, the prior Linux save failures and the [reference Office exchange](status/OFFICE_BASELINE.md) remain open.

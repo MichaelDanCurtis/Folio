@@ -1,5 +1,80 @@
 # Folio Native validation
 
+## Daily report and budget on macOS, 2026-12-27
+
+The [daily workflow](docs/DAILY_WORKFLOW.md) starts with a spelling correction
+and ends with a twelve-page report and a five-sheet budget. After saving and
+reopening the files, Folio showed 39 formulas and an annual net of 44,400.
+After an independent edit removed the cached results and increased one input
+by 100, Folio calculated 44,500. The PDF retained 12 tables and 24 list
+markers. The [native checks](docs/NATIVE_CHECKS_2026-12.md) give the exact
+steps, including cancellation, recovery, repeated saves and conflicting edits.
+
+### Build and evidence
+
+The sandboxed Apple silicon preview is version 0.82.0+1, application commit
+`a5dcc4d01d777b9eb43a5fcb186a6a0f18750cce`. The documentation and a
+read-only verification script were committed separately. The preview uses an
+ad hoc signature and has not been notarized. Strict, deep signature checks
+passed on the build and a fresh extraction. A single preview ran during the
+desktop checks. No preview was left open.
+
+| Local artifact | Size or scope | SHA-256 |
+|---|---|---|
+| `release/Folio Native.zip` | 132,893,566 bytes | `7e5abe35846a9baba4360659bbccd95909d6cecbb3d3941022e59ac9d79bb395` |
+| `release/verification/SHA256SUMS` | 72 verified files including 25 screenshots | `f6aec113795c7f0a99c757d0ffa4b197df478cc4a076c7394d9370460adad7f5` |
+
+### Local results
+
+The runs below overlap. The full suites skip opt-in checks by default.
+The recorded results include separate runs during development on this branch.
+
+| Check | Observed result |
+|---|---|
+| Flutter 3.44.7 and Dart 3.12.2 | Analysis clean. 532 tests passed, 6 skipped. |
+| Folio Rust 1.98.1 | 544 passed, 3 ignored in the regular run. Performance, long mutation and Office corpus checks passed separately. |
+| Vendored IronCalc | 2,248 passed, 8 ignored. |
+| AppKit | All six native scripts passed. The [clipboard check](docs/CLIPBOARD_EXCHANGE.md) used a private pasteboard. |
+| [Assistant review](docs/ASSISTANT_REVIEW.md) | Four live tests passed together with the bundled Codex 0.154.0 App Server and an existing developer sign-in in the Flutter harness. Fourteen scripted cases also exercised transport and failure handling. Fresh sign-in and the packaged assistant UI still need verification. |
+| Open XML SDK 3.5.1, .NET 10 | No Microsoft 365 schema errors in 13 files. Two independently edited copies reopened in Folio. |
+| [Performance](docs/PERFORMANCE_BASELINE.md) | On the 100,000-cell sheet, median p95 edit time fell from 60.84 to 34.96 ms in the Flutter workspace model. This excludes time to paint the display. |
+
+Of [387 Office files](docs/status/CORPUS.md#office-created-corpus-real-files),
+94 of 96 DOCX files and 282 of 291 XLSX files opened. All 376 retained the
+data measured by the comparison after export and reimport. Eleven files
+triggered checks on DTDs, integrity or size. Folio matched 23,099 of 23,120
+cached formula results. The 21 outstanding differences span four workbooks.
+
+Word and Excel desktop were unavailable for the [Office comparison](docs/status/OFFICE_BASELINE.md).
+No requirement reached Office comparison or acceptance. The [status register](docs/STATUS.md)
+tracks what remains, including layout, editing fidelity and interoperability.
+
+### Reproduce the main checks
+
+Run from the native project directory with the toolchains above and Xcode
+27.3 on macOS. The [native checks](docs/NATIVE_CHECKS_2026-12.md) also link
+to the sample readers and the checksums for a local evidence package.
+
+```sh
+flutter pub get
+cargo +1.98.1 build --release --locked --manifest-path rust/Cargo.toml
+cargo +1.98.1 test --release --locked --manifest-path rust/Cargo.toml --lib
+flutter analyze --no-pub
+FOLIO_CORE_PATH="$PWD/rust/target/release/libfolio_core.dylib" flutter test --no-pub --concurrency=3
+for check in scripts/test_macos_*.py; do python3 "$check" || exit 1; done
+```
+
+To rebuild the app, follow the [one-preview procedure](docs/PREVIEW_WORKFLOW.md)
+and close Folio after saving any open work. This command replaces the local
+release package.
+
+```sh
+python3 scripts/verification/check_preview_processes.py --expected 0 && RUSTUP_TOOLCHAIN=1.98.1 bash scripts/build_macos.sh
+```
+
+More details are available for [working files](docs/WORKING_FILES.md),
+[proofing](docs/PROOFING.md) and [spreadsheet exports](docs/WORKBOOK_EXPORTS.md).
+
 ## Cross-workbook scenario Merge — 0.82 source and native qualification, 2026-09-20
 
 All **405 Rust and 395 Flutter tests pass**, with two optional AI checks skipped

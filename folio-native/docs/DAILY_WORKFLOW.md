@@ -1,6 +1,6 @@
 # M1 daily report and budget
 
-The automated scenario uses the Flutter workspace, a real Rust session per tab, a temporary data directory and files on disk. It targets the macOS interaction model. The file chooser, security grants and system clipboard are substituted. The test builds the repeated monthly sections and enters the batch of cells through normal workspace mutations. A desktop operator still needs to check ribbon controls, VoiceOver, native dialogs, printing and reference Office.
+The automated scenario uses the Flutter workspace, a real Rust session per tab, a temporary data directory and files on disk. It targets the macOS interaction model. The file chooser, security grants and system clipboard are substituted. The test builds the repeated monthly sections and enters the batch of cells through normal workspace mutations. The [packaged Mac run](NATIVE_CHECKS_2026-12.md) separately exercised the native dialogs, keyboard input, worksheet controls and PDF export. Full ribbon coverage, VoiceOver, physical printing and reference Office are still open.
 
 ## What the test proves
 
