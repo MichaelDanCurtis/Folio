@@ -10,6 +10,43 @@ impl<'a> Model<'a> {
         arg: &Node,
         cell: CellReferenceIndex,
     ) -> Result<Vec<f64>, CalcResult> {
+        if let Node::Union(parts) = arg {
+            let mut numbers = Vec::new();
+            for part in parts {
+                let (left, right) = match self.evaluate_node_in_context(part, cell) {
+                    CalcResult::Range { left, right } => self.clamp_to_data(left, right),
+                    CalcResult::Number(n) => {
+                        numbers.push(n);
+                        continue;
+                    }
+                    CalcResult::String(_) | CalcResult::Boolean(_) | CalcResult::EmptyCell => {
+                        continue
+                    }
+                    error @ CalcResult::Error { .. } => return Err(error),
+                    _ => {
+                        return Err(CalcResult::new_error(
+                            Error::VALUE,
+                            cell,
+                            "Expected reference".into(),
+                        ))
+                    }
+                };
+                for row in left.row..=right.row {
+                    for column in left.column..=right.column {
+                        match self.evaluate_cell(CellReferenceIndex {
+                            sheet: left.sheet,
+                            row,
+                            column,
+                        }) {
+                            CalcResult::Number(n) => numbers.push(n),
+                            error @ CalcResult::Error { .. } => return Err(error),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            return Ok(numbers);
+        }
         let values = match self.evaluate_node_in_context(arg, cell) {
             CalcResult::Array(array) => match self.values_from_array(array) {
                 Ok(v) => v,

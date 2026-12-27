@@ -287,7 +287,7 @@ impl<'a> Model<'a> {
             Node::StringKind(_) => None,
             Node::WrongReferenceKind { .. } => None,
             Node::WrongRangeKind { .. } => None,
-            Node::OpRangeKind { .. } => None,
+            Node::OpRangeKind { .. } | Node::Intersection(_) | Node::Union(_) => None,
             Node::OpConcatenateKind { .. } => None,
             Node::ErrorKind(_) => None,
             Node::ParseErrorKind { .. } => None,

@@ -120,6 +120,15 @@ pub fn add_implicit_intersection(node: &mut Node, add: bool) {
                 };
             }
         }
+        Node::Union(_) => {}
+        Node::Intersection(_) => {
+            if add {
+                *node = Node::ImplicitIntersection {
+                    automatic: true,
+                    child: Box::new(node.clone()),
+                };
+            }
+        }
         Node::OpRangeKind { left, right } => {
             if add {
                 *node = Node::ImplicitIntersection {
@@ -236,6 +245,8 @@ pub fn remove_redundant_implicit_intersection(node: &mut Node, add: bool) {
         | Node::ReferenceKind { .. }
         | Node::RangeKind { .. }
         | Node::OpRangeKind { .. }
+        | Node::Intersection(_)
+        | Node::Union(_)
         | Node::DefinedNameKind(_)
         | Node::NamedVariableKind { .. }
         | Node::TableNameKind(_)
@@ -364,7 +375,7 @@ pub(crate) fn run_static_analysis_on_node(node: &Node) -> StaticResult {
             column2,
             ..
         } => StaticResult::Range(row2 - row1, column2 - column1),
-        Node::OpRangeKind { .. } => {
+        Node::OpRangeKind { .. } | Node::Intersection(_) | Node::Union(_) => {
             // TODO: We could do a bit better here
             StaticResult::Unknown
         }

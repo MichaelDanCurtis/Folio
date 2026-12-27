@@ -389,6 +389,54 @@ impl<'a> Model<'a> {
         }
     }
 
+    // Folio: the space operator intersects reference coordinates, never
+    // materializing its operands (including whole columns and rows).
+    fn intersect_references(&mut self, parts: &[Node], cell: CellReferenceIndex) -> CalcResult {
+        let mut bounds: Option<(CellReferenceIndex, CellReferenceIndex)> = None;
+        for part in parts {
+            let (mut start, mut end) = match self.evaluate_node_with_reference(part, cell) {
+                CalcResult::Range { left, right } => (left, right),
+                error @ CalcResult::Error { .. } => return error,
+                _ => {
+                    return CalcResult::new_error(Error::VALUE, cell, "Expected references".into())
+                }
+            };
+            if start.row > end.row {
+                std::mem::swap(&mut start.row, &mut end.row);
+            }
+            if start.column > end.column {
+                std::mem::swap(&mut start.column, &mut end.column);
+            }
+            if let Some((a, b)) = bounds {
+                if start.sheet != a.sheet || end.sheet != b.sheet {
+                    return CalcResult::new_error(Error::NULL, cell, "Disjoint worksheets".into());
+                }
+                start.row = start.row.max(a.row);
+                start.column = start.column.max(a.column);
+                end.row = end.row.min(b.row);
+                end.column = end.column.min(b.column);
+            }
+            if start.row > end.row || start.column > end.column || start.sheet != end.sheet {
+                return CalcResult::new_error(Error::NULL, cell, "Ranges do not intersect".into());
+            }
+            bounds = Some((start, end));
+        }
+        let Some((left, right)) = bounds else {
+            return CalcResult::new_error(Error::NULL, cell, "Missing intersection".into());
+        };
+        self.support
+            .entry(cell)
+            .or_default()
+            .push(CellOrRange::Range((
+                left.sheet,
+                left.row,
+                left.column,
+                right.row,
+                right.column,
+            )));
+        CalcResult::Range { left, right }
+    }
+
     fn get_range(&mut self, left: &Node, right: &Node, cell: CellReferenceIndex) -> CalcResult {
         let left_result = self.evaluate_node_with_reference(left, cell);
         let right_result = self.evaluate_node_with_reference(right, cell);
@@ -734,6 +782,12 @@ impl<'a> Model<'a> {
             WrongReferenceKind { .. } => {
                 CalcResult::new_error(Error::REF, cell, "Wrong reference".to_string())
             }
+            Intersection(parts) => self.intersect_references(parts, cell),
+            Union(_) => CalcResult::new_error(
+                Error::VALUE,
+                cell,
+                "A multi-area reference needs a supported range function".to_string(),
+            ),
             OpRangeKind { left, right } => self.get_range(left, right, cell),
             WrongRangeKind { .. } => {
                 CalcResult::new_error(Error::REF, cell, "Wrong range".to_string())
@@ -3178,7 +3232,13 @@ impl<'a> Model<'a> {
                         row,
                         column,
                     };
-                    if matches!(cell, Cell::ArrayFormula { kind: ArrayKind::Dynamic, .. }) {
+                    if matches!(
+                        cell,
+                        Cell::ArrayFormula {
+                            kind: ArrayKind::Dynamic,
+                            ..
+                        }
+                    ) {
                         self.spill_cells.push(at);
                     }
                     formulas.push(at);

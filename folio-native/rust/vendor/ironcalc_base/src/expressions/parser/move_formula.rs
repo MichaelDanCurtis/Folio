@@ -370,6 +370,26 @@ fn to_string_moved(
             );
             format!("{s1}:{s2}")
         }
+        Intersection(parts) => parts
+            .iter()
+            .map(|n| to_string_moved(n, move_context, locale, language))
+            .collect::<Vec<_>>()
+            .join(" "),
+        Union(parts) => {
+            let separator = if locale.numbers.symbols.decimal == "." {
+                ","
+            } else {
+                ";"
+            };
+            format!(
+                "({})",
+                parts
+                    .iter()
+                    .map(|n| to_string_moved(n, move_context, locale, language))
+                    .collect::<Vec<_>>()
+                    .join(separator)
+            )
+        }
         OpRangeKind { left, right } => format!(
             "{}:{}",
             to_string_moved(left, move_context, locale, language),
@@ -500,6 +520,12 @@ fn to_string_moved(
             automatic: _,
             child,
         } => {
+            if matches!(child.as_ref(), Intersection(_)) {
+                return format!(
+                    "@({})",
+                    to_string_moved(child, move_context, locale, language)
+                );
+            }
             format!(
                 "@{}",
                 to_string_moved(child, move_context, locale, language)

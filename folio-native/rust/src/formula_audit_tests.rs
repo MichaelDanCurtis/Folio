@@ -211,3 +211,24 @@ fn audit_rejects_stale_identity_revision_calculation_and_invalid_paging() {
     c.dispatch(json!({"op":"recalculate"})).unwrap();
     assert!(c.dispatch(r).unwrap_err().contains("workbook changed"));
 }
+
+#[test]
+fn reference_operators_trace_actual_intersection_and_union_members() {
+    let mut c = WorkbookCalculator::default();
+    c.sync(&json!([
+        {"id":"a","name":"First","cells":{"A1":"=SUM(Second!E:F Second!11:12)","A2":"=RANK(1,(Second!E11,Second!F12),1)"}},
+        {"id":"b","name":"Second","cells":{"E11":"1","F12":"2"}}
+    ]));
+    let a = c.audit("a", "A1", 0, 100).unwrap();
+    assert_eq!(ranges(&a, "precedents"), vec!["Second!E11:F12"]);
+    assert_eq!(a["warnings"], json!([]));
+    assert_eq!(
+        ranges(&c.audit("a", "A2", 0, 100).unwrap(), "precedents"),
+        vec!["Second!E11", "Second!F12"]
+    );
+    assert_eq!(
+        ranges(&c.audit("b", "F12", 0, 100).unwrap(), "dependents"),
+        vec!["First!A1", "First!A2"]
+    );
+    assert_eq!(c.audit("b", "F13", 0, 100).unwrap()["dependentCount"], 0);
+}

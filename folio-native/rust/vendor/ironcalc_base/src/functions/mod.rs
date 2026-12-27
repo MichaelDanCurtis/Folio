@@ -2361,6 +2361,29 @@ impl<'a> Model<'a> {
         args: &[Node],
         cell: CellReferenceIndex,
     ) -> CalcResult {
+        // Folio: functions with variadic references can process a union as
+        // consecutive reference arguments. Do not flatten other functions.
+        if matches!(
+            kind,
+            Function::Sum
+                | Function::Count
+                | Function::Counta
+                | Function::Min
+                | Function::Max
+                | Function::Average
+                | Function::Product
+        ) && args.iter().any(|arg| matches!(arg, Node::Union(_)))
+        {
+            let mut areas = Vec::new();
+            for arg in args {
+                if let Node::Union(parts) = arg {
+                    areas.extend_from_slice(parts);
+                } else {
+                    areas.push(arg.clone());
+                }
+            }
+            return self.evaluate_function(kind, &areas, cell);
+        }
         // FOLIO PATCH: in Excel's numeric aggregates, text that reads as a
         // number and logical values typed directly into the argument list
         // count as numbers (`SUMSQ("2","3",4)` is 29, `STDEV(TRUE,FALSE)`

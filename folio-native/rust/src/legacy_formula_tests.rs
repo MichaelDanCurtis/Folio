@@ -296,3 +296,168 @@ fn xlookup_returns_the_whole_matching_row() {
     assert_eq!(value("F1"), json!("Dianne Pugh"));
     assert_eq!(value("D8"), json!(1.0));
 }
+
+#[test]
+fn reference_operators_survive_legacy_import_edit_export_and_recalculation() {
+    let path = workbook_with_cells(concat!(
+        r#"<row r="1"><c r="A1"><v>2</v></c><c r="B1"><v>3</v></c></row>"#,
+        r#"<row r="2"><c r="B2"><v>1</v></c></row>"#,
+        r#"<row r="3"><c r="A3"><f>(C2:D3 D3:E4)</f><v>4</v></c><c r="B3"><v>2</v></c><c r="D3"><v>4</v></c></row>"#,
+        r#"<row r="4"><c r="A4"><f>RANK(A1,(B1,B2,B3),1)</f><v>2</v></c></row>"#,
+        r#"<row r="7"><c r="A7"><f>E:E 11:11</f><v>5</v></c></row>"#,
+        r#"<row r="9"><c r="A9" t="e"><f>E:F 11:12</f><v>#VALUE!</v></c></row>"#,
+        r#"<row r="11"><c r="E11"><v>5</v></c></row>"#,
+    ));
+    let mut c = Core::new();
+    c.dispatch(json!({"op":"importOffice","path":path}))
+        .unwrap();
+    let id = c.workspace["sheets"][1]["id"].as_str().unwrap().to_string();
+    let input = c.workspace["sheets"][1]["cells"].clone();
+    let snapshot = c.snapshot();
+    for (at, want) in [
+        ("A3", json!(4.0)),
+        ("A4", json!(2.0)),
+        ("A7", json!(5.0)),
+        ("A9", json!("#VALUE!")),
+    ] {
+        assert_eq!(snapshot["calculated"][&id][at], want, "{at}: {}", input[at]);
+    }
+    assert_eq!(input["A9"], "=@(E:F 11:12)");
+    c.dispatch(json!({"op":"cells","cells":[
+        {"sheetId":id,"address":"D3","value":"7"},
+        {"sheetId":id,"address":"B2","value":"6"},
+        {"sheetId":id,"address":"E11","value":"12"}
+    ]}))
+    .unwrap();
+    let recalculated = c.snapshot();
+    for (at, want) in [("A3", 7.0), ("A4", 1.0), ("A7", 12.0)] {
+        assert_eq!(recalculated["calculated"][&id][at], want, "{at}");
+    }
+    let out = path.with_extension("recalculated.xlsx");
+    c.dispatch(json!({"op":"exportOffice","format":"xlsx","path":out}))
+        .unwrap();
+    let xml = sheet_xml(&out);
+    assert!(xml.contains("E:F 11:12</f>"), "{xml}");
+    assert!(xml.contains("RANK(A1,(B1,B2,B3),1)"));
+    let mut reopened = Core::new();
+    reopened
+        .dispatch(json!({"op":"importOffice","path":out}))
+        .unwrap();
+    let second = &reopened.workspace["sheets"][1]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let again = reopened.snapshot();
+    for at in ["A3", "A4", "A7", "A9"] {
+        assert_eq!(
+            again["calculated"][second][at], recalculated["calculated"][&id][at],
+            "{at}"
+        );
+    }
+    let _ = std::fs::remove_file(path);
+    let _ = std::fs::remove_file(out);
+}
+
+#[test]
+fn reference_operators_copy_move_and_keep_sheet_and_text_boundaries() {
+    use crate::structure::{copy_formula, Change, Edit};
+    let names = sheets();
+    let original = "SUM((A1,'Other sheet'!$B$2,C3),D1:D9 B3:F3)";
+    let moved = copy_formula(original, &names, 0, "H2", "I3").unwrap();
+    assert_eq!(moved, "SUM((B2,'Other sheet'!$B$2,D4),E2:E10 C4:G4)");
+    let rename = Change {
+        names: names.clone(),
+        sheet: 1,
+        edit: Edit::Rename("Sales".to_owned()),
+    };
+    let renamed=rename.formula("=RANK(A1,('Other sheet'!B1,'Other sheet'!B2))+SUM('Other sheet'!E:E 'Other sheet'!11:11)",0,"H2").unwrap();
+    assert_eq!(
+        renamed,
+        "=RANK(A1,(Sales!B1,Sales!B2))+SUM(Sales!E:E Sales!11:11)"
+    );
+    assert!(copy_formula("RANK(A1,(A1,3),1)", &names, 0, "H2", "H3").is_err());
+    assert_eq!(
+        copy_formula(r#"CONCAT("A1 A2","(A1,A2)")"#, &names, 0, "H2", "I3").unwrap(),
+        r#"CONCAT("A1 A2","(A1,A2)")"#
+    );
+    assert_eq!(
+        legacy_formula("=SUM(A1:A2 B1:C1)", &names, 0, "E1", &[]),
+        "=SUM(A1:A2 B1:C1)"
+    );
+}
+
+#[test]
+fn reference_operators_cross_sheets_empty_intersections_and_unions() {
+    let mut c = Core::new();
+    let mut workspace = c.workspace.clone();
+    workspace["sheets"] = json!([
+        {"id":"s","name":"Summary","cells":{
+            "A1":"=SUM('My Data'!D:F 'My Data'!11:12)",
+            "A2":"='My Data'!E:E 'My Data'!11:11",
+            "A3":"=SUM(C1:C2 D3:D4)",
+            "A4":"=SUM('My Data'!D:D D1:D4)",
+            "A5":"=SUM(('My Data'!D11,'My Data'!E11:E12))",
+            "A6":"=SUM('My Data'!D:F 'My Data'!11:12 'My Data'!E11:E12)",
+            "A7":"=RANK(4,('My Data'!D11,'My Data'!E11:E12),1)",
+            "A8":"=SUM( 2 , 3 )",
+            "A9":"=COUNT(('My Data'!D11,'My Data'!E11:E12))"
+        }},
+        {"id":"d","name":"My Data","cells":{"D11":"4","E11":"5","E12":"6","F12":"7"}}
+    ]);
+    c.dispatch(json!({"op":"replace","workspace":workspace}))
+        .unwrap();
+    let s = c.snapshot();
+    for (at, want) in [
+        ("A1", json!(22.0)),
+        ("A2", json!(5.0)),
+        ("A3", json!("#NULL!")),
+        ("A4", json!("#NULL!")),
+        ("A5", json!(15.0)),
+        ("A6", json!(11.0)),
+        ("A7", json!(1.0)),
+        ("A8", json!(5.0)),
+        ("A9", json!(3.0)),
+    ] {
+        assert_eq!(s["calculated"]["s"][at], want, "{at}");
+    }
+}
+
+#[test]
+fn reference_operators_preserve_deleted_references_and_legacy_grouping() {
+    use crate::structure::{Change, Edit};
+    let names = sheets();
+    let change = Change {
+        sheet: 1,
+        names: names.clone(),
+        edit: Edit::Delete,
+    };
+    let broken = change
+        .formula("=SUM(B2:B8 'Other sheet'!B5)", 0, "A1")
+        .unwrap();
+    assert_eq!(broken, "=SUM(B2:B8 #REF!)");
+    let mut c = Core::new();
+    let mut ws = c.workspace.clone();
+    ws["sheets"] = json!([{"id":"s","name":"Data","cells":{
+        "A1":broken,"B5":"42", "A2":"=SUM(#REF! B1:B5)",
+        "A3":"=SUM((B5,#REF!))"
+    }}]);
+    c.dispatch(json!({"op":"replace","workspace":ws})).unwrap();
+    let result = c.snapshot();
+    for at in ["A1", "A2", "A3"] {
+        assert_eq!(result["calculated"]["s"][at], "#REF!", "{at}");
+    }
+    assert_eq!(
+        legacy_formula("=(E:F 11:12)", &names, 0, "A9", &[]),
+        "=@(E:F 11:12)"
+    );
+    assert_eq!(
+        legacy_formula(
+            "=E:F SelectedRows",
+            &names,
+            0,
+            "A9",
+            &[("SelectedRows".into(), None, "Data!$A$11:$G$12".into())]
+        ),
+        "=@(E:F SelectedRows)"
+    );
+}

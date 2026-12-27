@@ -11,10 +11,11 @@ concat  => term ('&' term)*
 term    => factor (opFactor factor)*
 factor  => prod (opProd prod)*
 prod    => power ('^' power)*
-power   => (unaryOp)* range '%'*
+power   => (unaryOp)* intersection '%'*
+intersection => range (' ' range)*
 range   => implicit (':' primary)?
 implicit=> '@' primary | primary '#' | primary
-primary => '(' expr ')'
+primary => '(' expr (',' reference)* ')'
         => number
         => function '(' f_args ')'
         => LAMBDA '(' f_args ')' '(' f_args ')'
@@ -198,6 +199,10 @@ pub enum Node {
         row2: i32,
         column2: i32,
     },
+    // Folio: separate reference operators from binary arithmetic. A flat
+    // list keeps long reference chains from growing the evaluator stack.
+    Intersection(Vec<Node>),
+    Union(Vec<Node>),
     OpRangeKind {
         left: Box<Node>,
         right: Box<Node>,
@@ -271,6 +276,23 @@ pub enum Node {
         expecting: Vec<ExpectedTokens>,
     },
     EmptyArgKind,
+}
+
+impl Node {
+    fn reference_operand(&self) -> bool {
+        matches!(
+            self,
+            Node::ReferenceKind { .. }
+                | Node::RangeKind { .. }
+                | Node::WrongReferenceKind { .. }
+                | Node::WrongRangeKind { .. }
+                | Node::OpRangeKind { .. }
+                | Node::DefinedNameKind(_)
+                | Node::SpillRangeOperator { .. }
+                | Node::Intersection(_)
+                | Node::ErrorKind(token::Error::REF)
+        )
+    }
 }
 
 #[derive(Clone)]
@@ -575,7 +597,7 @@ impl<'a> Parser<'a> {
             next_token = self.lexer.peek_token();
         }
 
-        let mut t = self.parse_range();
+        let mut t = self.parse_intersection();
         if let Node::ParseErrorKind { .. } = t {
             return t;
         }
@@ -595,6 +617,46 @@ impl<'a> Parser<'a> {
             next_token = self.lexer.peek_token();
         }
         t
+    }
+
+    fn parse_intersection(&mut self) -> Node {
+        let first = self.parse_range();
+        if !first.reference_operand() || !self.lexer.reference_space() {
+            return first;
+        }
+        let mut parts = Vec::new();
+        while self.lexer.reference_space() {
+            match self.lexer.peek_token() {
+                TokenType::Reference { .. }
+                | TokenType::Range { .. }
+                | TokenType::Error(token::Error::REF) => {}
+                TokenType::Ident(name) => {
+                    let (sheet, bare) = split_qualified_name(&name)
+                        .map(|(sheet, bare)| (self.get_sheet_index_by_name(&sheet), bare))
+                        .unwrap_or_else(|| {
+                            (
+                                self.get_sheet_index_by_name(&self.context.sheet),
+                                name.as_str(),
+                            )
+                        });
+                    if sheet.and_then(|i| self.get_defined_name(bare, i)).is_none() {
+                        break;
+                    }
+                }
+                _ => break,
+            }
+            let next = self.parse_range();
+            if !next.reference_operand() {
+                return next;
+            }
+            parts.push(next);
+        }
+        if parts.is_empty() {
+            first
+        } else {
+            parts.insert(0, first);
+            Node::Intersection(parts)
+        }
     }
 
     fn parse_range(&mut self) -> Node {
@@ -723,11 +785,32 @@ impl<'a> Parser<'a> {
         let next_token = self.lexer.next_token();
         match next_token {
             TokenType::LeftParenthesis => {
-                let t = self.parse_expr();
+                let mut t = self.parse_expr();
                 if let Node::ParseErrorKind { .. } = t {
                     return t;
                 }
 
+                // Only a parenthesized list of references denotes a union.
+                // Ordinary function commas and decimal literals are unaffected.
+                let separator = self.get_argument_separator_token();
+                if t.reference_operand() && self.lexer.peek_token() == separator {
+                    let mut parts = vec![t];
+                    while self.lexer.peek_token() == separator {
+                        self.lexer.advance_token();
+                        let next = self.parse_expr();
+                        if !next.reference_operand() {
+                            return Node::ParseErrorKind {
+                                formula: self.lexer.get_formula(),
+                                expecting: vec![ExpectedTokens::Range],
+                                position: self.lexer.get_position() as usize,
+                                message: "Expected a cell or range in a reference union"
+                                    .to_string(),
+                            };
+                        }
+                        parts.push(next);
+                    }
+                    t = Node::Union(parts);
+                }
                 if let Err(err) = self.lexer.expect(TokenType::RightParenthesis) {
                     return Node::ParseErrorKind {
                         formula: self.lexer.get_formula(),

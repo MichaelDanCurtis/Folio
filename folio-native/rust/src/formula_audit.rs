@@ -182,6 +182,53 @@ impl FormulaLinks {
                         sheet_count,
                     );
                 }
+                Node::Intersection(parts) => {
+                    // Whole-column intersections should trace only the overlap,
+                    // not every unused row on both sides of the operator.
+                    if parts.iter().all(|part| {
+                        matches!(part, Node::ReferenceKind { .. } | Node::RangeKind { .. })
+                    }) {
+                        let mut overlap: Option<Area> = None;
+                        for part in parts {
+                            let mut term = FormulaLinks {
+                                cell: self.cell,
+                                references: BTreeSet::new(),
+                                warnings: BTreeSet::new(),
+                            };
+                            term.collect(part, sheet_count);
+                            self.warnings.extend(term.warnings);
+                            let Some(mut area) = term.references.pop_first() else {
+                                overlap = None;
+                                break;
+                            };
+                            if let Some(prior) = overlap {
+                                area.r1 = area.r1.max(prior.r1);
+                                area.c1 = area.c1.max(prior.c1);
+                                area.r2 = area.r2.min(prior.r2);
+                                area.c2 = area.c2.min(prior.c2);
+                                if prior.sheet != area.sheet
+                                    || area.r1 > area.r2
+                                    || area.c1 > area.c2
+                                {
+                                    overlap = None;
+                                    self.warnings.insert(
+                                        "The formula references ranges with no overlap.".into(),
+                                    );
+                                    break;
+                                }
+                            }
+                            overlap = Some(area);
+                        }
+                        if let Some(area) = overlap {
+                            self.references.insert(area);
+                        }
+                    } else {
+                        self.warnings
+                            .insert("A calculated intersection cannot yet be fully traced.".into());
+                        pending.extend(parts.iter());
+                    }
+                }
+                Node::Union(parts) => pending.extend(parts.iter()),
                 Node::OpRangeKind { left, right } => {
                     self.warnings
                         .insert("A calculated range endpoint cannot yet be fully traced.".into());

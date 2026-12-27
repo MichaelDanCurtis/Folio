@@ -758,6 +758,17 @@ impl<'a> Lexer<'a> {
         TokenType::Spill
     }
 
+    /// A space between references is an Excel operator. A newline on its
+    /// own is formatting and whitespace elsewhere remains insignificant.
+    pub(crate) fn reference_space(&self) -> bool {
+        self.chars
+            .get(self.position..)
+            .unwrap_or(&[])
+            .iter()
+            .take_while(|c| c.is_whitespace())
+            .any(|c| *c == ' ')
+    }
+
     fn consume_whitespace(&mut self) {
         let mut position = self.position;
         let len = self.len;

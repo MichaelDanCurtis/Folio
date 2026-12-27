@@ -125,6 +125,11 @@ fn prefix_bound_variables(node: &mut Node, bound: &mut Vec<String>) {
                 *name = format!("_xlpm.{name}");
             }
         }
+        Node::Intersection(parts) | Node::Union(parts) => {
+            for part in parts {
+                prefix_bound_variables(part, bound);
+            }
+        }
         // A bound lambda used as a function: `LET(f,LAMBDA(a,a*a),f(2))`
         Node::NamedFunctionKind { name, args, .. } => {
             if bound.iter().any(|n| n == name) {
@@ -673,6 +678,22 @@ fn stringify(
             );
             format!("{s1}:{s2}")
         }
+        Intersection(parts) | Union(parts) => {
+            let components = parts
+                .iter()
+                .map(|n| stringify(n, context, displace_data, export_to_excel, locale, language))
+                .collect::<Vec<_>>();
+            if matches!(node, Union(_)) {
+                let separator = if locale.numbers.symbols.decimal == "." {
+                    ","
+                } else {
+                    ";"
+                };
+                format!("({})", components.join(separator))
+            } else {
+                components.join(" ")
+            }
+        }
         OpRangeKind { left, right } => format!(
             "{}:{}",
             stringify(
@@ -849,6 +870,8 @@ fn stringify(
                     language,
                 ),
                 OpRangeKind { .. }
+                | Intersection(_)
+                | Union(_)
                 | OpConcatenateKind { .. }
                 | OpProductKind { .. }
                 | OpPowerKind { .. }
@@ -894,6 +917,8 @@ fn stringify(
                     language,
                 ),
                 OpRangeKind { .. }
+                | Intersection(_)
+                | Union(_)
                 | OpConcatenateKind { .. }
                 | OpProductKind { .. }
                 | OpPowerKind { .. }
@@ -992,6 +1017,8 @@ fn stringify(
                     | WrongReferenceKind { .. }
                     | WrongRangeKind { .. }
                     | OpRangeKind { .. }
+                    | Intersection(_)
+                    | Union(_)
                     | OpConcatenateKind { .. }
                     | OpProductKind { .. }
                     | FunctionKind { .. }
@@ -1163,6 +1190,19 @@ fn stringify(
                     )
                 );
             }
+            if matches!(child.as_ref(), Intersection(_)) {
+                return format!(
+                    "@({})",
+                    stringify(
+                        child,
+                        context,
+                        displace_data,
+                        export_to_excel,
+                        locale,
+                        language
+                    )
+                );
+            }
             format!(
                 "@{}",
                 stringify(
@@ -1213,6 +1253,11 @@ pub(crate) fn rename_sheet_in_node(node: &mut Node, sheet_index: u32, new_name: 
         }
 
         // Go next level
+        Node::Intersection(parts) | Node::Union(parts) => {
+            for part in parts {
+                rename_sheet_in_node(part, sheet_index, new_name);
+            }
+        }
         Node::OpRangeKind { left, right } => {
             rename_sheet_in_node(left, sheet_index, new_name);
             rename_sheet_in_node(right, sheet_index, new_name);
@@ -1318,6 +1363,11 @@ pub(crate) fn rename_defined_name_in_node(
             }
         }
         // Go next level
+        Node::Intersection(parts) | Node::Union(parts) => {
+            for part in parts {
+                rename_defined_name_in_node(part, name, scope, new_name);
+            }
+        }
         Node::OpRangeKind { left, right } => {
             rename_defined_name_in_node(left, name, scope, new_name);
             rename_defined_name_in_node(right, name, scope, new_name);

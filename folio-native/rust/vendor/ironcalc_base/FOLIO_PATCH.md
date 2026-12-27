@@ -351,3 +351,19 @@ also returns #VALUE!, while a text entry in a larger array counts as zero.
 The T function accepts a range without inserting an implicit @ on import.
 Explicit @ and ordinary text cells retain their original meanings. See
 `excel_coercion_tests.rs` and `legacy_formula_tests.rs` in Folio.
+
+### Reference intersections and unions
+
+The lexer preserves a space between direct A1 references for the intersection
+operator. The parser keeps the operands as references and represents a
+parenthesized union separately from function arguments. Copy, sheet edits,
+legacy implicit intersection and the Excel writer traverse those operands.
+A direct intersection uses the common rectangle without walking either
+input. A disjoint intersection returns #NULL!. Formula tracing records the
+overlap of literal references, or warns about computed operands.
+
+The RANK family, SUM, COUNT, COUNTA, MIN, MAX, AVERAGE and PRODUCT accept a
+parenthesized union. The evaluator rejects unsupported multi-area results.
+This is partial support. Dynamic endpoints, a union passed to an arbitrary
+function and nested set expressions still need separate tests. See Folio's
+legacy formula and formula audit tests.

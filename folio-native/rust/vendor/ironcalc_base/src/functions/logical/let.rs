@@ -69,6 +69,11 @@ pub(super) fn assign_variable_ids(node: &mut Node, target: &str, id: u32) {
         Node::ImplicitIntersection { child, .. } | Node::SpillRangeOperator { child } => {
             assign_variable_ids(child, target, id);
         }
+        Node::Intersection(parts) | Node::Union(parts) => {
+            for part in parts {
+                assign_variable_ids(part, target, id);
+            }
+        }
         Node::OpRangeKind { left, right } => {
             assign_variable_ids(left, target, id);
             assign_variable_ids(right, target, id);

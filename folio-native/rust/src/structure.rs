@@ -135,7 +135,13 @@ pub fn legacy_formula(
             .to_uppercase()
     };
     let original = spanless.strip_prefix('=').unwrap_or(&spanless);
-    if squash(&crate::table_refs::restore(plain.clone(), refs.clone())) != squash(original) {
+    let printed = squash(&crate::table_refs::restore(plain.clone(), refs.clone()));
+    let source = squash(original);
+    // A grouped intersection prints without its outer parentheses. A legacy
+    // formula must still intersect with its own row/column instead of spilling.
+    if printed != source
+        && !(matches!(node, Node::Intersection(_)) && source == format!("({printed})"))
+    {
         return formula.to_string();
     }
     add_implicit_intersection(&mut node, true);
@@ -207,9 +213,10 @@ pub fn name_formula(formula: &str, names: &[String], sheet: usize) -> String {
                 qualify(left, sheet);
                 qualify(right, sheet);
             }
-            FunctionKind { args, .. } | NamedFunctionKind { args, .. } => {
-                args.iter_mut().for_each(|a| qualify(a, sheet))
-            }
+            FunctionKind { args, .. }
+            | NamedFunctionKind { args, .. }
+            | Intersection(args)
+            | Union(args) => args.iter_mut().for_each(|a| qualify(a, sheet)),
             LambdaDefKind { body, .. } => qualify(body, sheet),
             LambdaCallKind { lambda, args } => {
                 qualify(lambda, sheet);
@@ -249,7 +256,10 @@ pub(crate) fn missing_formula_sheet(
             | OpProductKind { left, right, .. }
             | OpPowerKind { left, right }
             | CompareKind { left, right, .. } => missing(left) || missing(right),
-            FunctionKind { args, .. } | NamedFunctionKind { args, .. } => args.iter().any(missing),
+            FunctionKind { args, .. }
+            | NamedFunctionKind { args, .. }
+            | Intersection(args)
+            | Union(args) => args.iter().any(missing),
             LambdaDefKind { body, .. } => missing(body),
             LambdaCallKind { lambda, args } => missing(lambda) || args.iter().any(missing),
             ImplicitIntersection { child, .. } | SpillRangeOperator { child } => missing(child),
@@ -623,7 +633,10 @@ impl Change {
                 self.walk(left, context)?;
                 self.walk(right, context)?;
             }
-            FunctionKind { args, .. } | NamedFunctionKind { args, .. } => {
+            FunctionKind { args, .. }
+            | NamedFunctionKind { args, .. }
+            | Intersection(args)
+            | Union(args) => {
                 for arg in args {
                     self.walk(arg, context)?;
                 }
