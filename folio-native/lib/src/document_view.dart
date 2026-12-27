@@ -906,11 +906,29 @@ class DocumentViewState extends State<DocumentView> {
             onPressed();
           },
         );
-    final actions = <ContextMenuButtonItem>[
-      ...raw.contextMenuButtonItems,
-      if (controller case final FolioDocumentController rich
-          when !rich.readOnly)
+    final editing = raw.contextMenuButtonItems.where((item) {
+      if (!selection.isCollapsed && selection.isValid) return true;
+      return item.type != ContextMenuButtonType.cut &&
+          item.type != ContextMenuButtonType.copy;
+    }).toList();
+    if (controller case final FolioDocumentController rich
+        when !rich.readOnly) {
+      var paste = editing.indexWhere(
+        (item) => item.type == ContextMenuButtonType.paste,
+      );
+      // An HTML-only or RTF-only pasteboard has no plain-text availability
+      // flag. The native reader can still handle it.
+      if (paste == -1) {
+        paste = editing.length;
+        editing.add(run('Paste', () => unawaited(rich.paste())));
+      }
+      editing.insert(
+        paste + 1,
         run('Paste as Plain Text', () => unawaited(rich.paste(plain: true))),
+      );
+    }
+    final actions = <ContextMenuButtonItem>[
+      ...editing,
       if (link != null) ...[
         run('Open link', () => followLink(link)),
         run('Edit link…', editLink),

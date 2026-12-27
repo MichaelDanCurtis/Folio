@@ -127,6 +127,7 @@ void _bounded(String s) {
 /// Render a selection without serializing the editor, workbook or file paths.
 Map<String, dynamic> encodeDocumentClipboard(
   Delta selected, {
+  Map<String, dynamic>? finalParagraph,
   String Function(Map attrs)? displayWorkbook,
 }) {
   final rich = StringBuffer(
@@ -247,7 +248,13 @@ Map<String, dynamic> encodeDocumentClipboard(
       line.write(label);
     }
   }
-  if (line.isNotEmpty) rich.write(line);
+  if (line.isNotEmpty) {
+    if (finalParagraph == null) {
+      rich.write(line);
+    } else {
+      finish(finalParagraph);
+    }
+  }
   rich.write('</div>');
   final text = plain.toString(), markup = rich.toString();
   _bounded(text);

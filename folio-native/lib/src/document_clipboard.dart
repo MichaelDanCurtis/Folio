@@ -55,7 +55,15 @@ class _Copied {
   final int session;
   final Delta selection;
   final String text;
-  _Copied(this.token, this.generation, this.session, this.selection, this.text);
+  final Map<String, dynamic>? finalParagraph;
+  _Copied(
+    this.token,
+    this.generation,
+    this.session,
+    this.selection,
+    this.text,
+    this.finalParagraph,
+  );
 }
 
 /// Keyboard, native menus and the Quill context menu all call these same two
@@ -125,18 +133,51 @@ class FolioDocumentController extends q.QuillController {
       return false;
     }
     final captured = _Selection(this);
-    final part = document.toDelta().slice(selection.start, selection.end);
+    final source = document.toDelta();
+    final part = source.slice(selection.start, selection.end);
     _writing = _write(
       captured,
       part,
+      finalParagraph: _finalParagraph(source, part, captured.range),
       cut: !copy,
     ).whenComplete(() => _writing = null);
     return true;
   }
 
+  // Quill stores headings, alignment and list format on the newline.
+  // Select All stops just before the last newline. Preserve the visual
+  // format of a fully selected line without copying an extra character,
+  // an Office identity or an unselected paragraph's format.
+  Map<String, dynamic>? _finalParagraph(
+    Delta source,
+    Delta part,
+    TextSelection range,
+  ) {
+    if (range.end >= document.length) return null;
+    final next = source.slice(range.end, range.end + 1).toList().first;
+    if (next.data != '\n' || next.attributes == null) return null;
+    final content = part.toList();
+    final last = content.last.data;
+    if (last is! String || last.endsWith('\n')) return null;
+    if (range.start > 0 &&
+        source.slice(range.start - 1, range.start).toList().first.data !=
+            '\n' &&
+        !content.any(
+          (op) => op.data is String && (op.data as String).contains('\n'),
+        )) {
+      return null;
+    }
+    final style = <String, dynamic>{
+      for (final key in ['header', 'align', 'list', 'indent'])
+        if (next.attributes![key] != null) key: next.attributes![key],
+    };
+    return style.isEmpty ? null : style;
+  }
+
   Future<void> _write(
     _Selection captured,
     Delta part, {
+    required Map<String, dynamic>? finalParagraph,
     required bool cut,
   }) async {
     try {
@@ -146,6 +187,7 @@ class FolioDocumentController extends q.QuillController {
       );
       final data = encodeDocumentClipboard(
         part,
+        finalParagraph: finalParagraph,
         displayWorkbook: displayWorkbook,
       );
       final generation = await clipboard.write(data, token);
@@ -157,6 +199,7 @@ class FolioDocumentController extends q.QuillController {
           captured.session,
           part,
           data['text'],
+          finalParagraph,
         );
       }
       if (!cut) return;
@@ -212,6 +255,7 @@ class FolioDocumentController extends q.QuillController {
       final text = item['text'];
       final markup = item['html'];
       Delta? rich;
+      Map<String, dynamic>? finalParagraph;
       if (!plain &&
           copied != null &&
           session() == copied.session &&
@@ -219,6 +263,7 @@ class FolioDocumentController extends q.QuillController {
           item['token'] == copied.token &&
           text == copied.text) {
         rich = copied.selection;
+        finalParagraph = copied.finalParagraph;
       } else if (!plain && markup is String) {
         rich = markup.length > 32000
             ? await compute(decodeDocumentHtml, markup)
@@ -229,7 +274,7 @@ class FolioDocumentController extends q.QuillController {
       if (!selected.current(this)) return false;
       final r = selected.range;
       if (rich != null && rich.isNotEmpty) {
-        _insert(r, rich);
+        _insert(r, rich, finalParagraph);
       } else if (text is String && (plain || rich == null)) {
         final clean = clipboardText(text);
         if (clean.isEmpty) return false;
@@ -254,7 +299,11 @@ class FolioDocumentController extends q.QuillController {
     }
   }
 
-  void _insert(TextSelection r, Delta rich) {
+  void _insert(
+    TextSelection r,
+    Delta rich,
+    Map<String, dynamic>? finalParagraph,
+  ) {
     final ops = rich.toList();
     final first = ops.first.data;
     final source = document.toDelta();
@@ -271,6 +320,15 @@ class FolioDocumentController extends q.QuillController {
     final last = ops.last.data;
     if (last is Map && last['folioNode'] != null) {
       rich = rich.concat(Delta()..insert('\n'));
+    } else if (finalParagraph != null &&
+        (before == null ||
+            before == '\n' ||
+            ops.any(
+              (op) => op.data is String && (op.data as String).contains('\n'),
+            )) &&
+        end < document.length &&
+        source.slice(end, end + 1).toList().first.data == '\n') {
+      rich = rich.concat(Delta()..insert('\n', finalParagraph));
     }
     // Consume a selected paragraph's existing terminator when the copied
     // selection supplies one. Never consume a neighbouring empty paragraph.

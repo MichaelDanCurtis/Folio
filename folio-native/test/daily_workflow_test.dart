@@ -158,9 +158,11 @@ Future<void> _editIntroduction(DesktopWorkflow app) async {
     tester.getRect(divider).top,
     greaterThan(tester.getRect(find.text('received')).bottom),
   );
+  expect(find.text('Cut'), findsNothing);
+  expect(find.text('Copy'), findsNothing);
   expect(
     tester.getRect(divider).bottom,
-    lessThanOrEqualTo(tester.getRect(find.text('Cut')).top),
+    lessThanOrEqualTo(tester.getRect(find.text('Select All')).top),
   );
   final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
   await mouse.down(tester.getCenter(find.text('received')));

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_quill/flutter_quill.dart' as q;
@@ -79,6 +80,81 @@ void main() {
     await t.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
     await t.pumpAndSettle();
   }
+
+  testWidgets(
+    'A caret offers adjacent paste commands and no nonfunctional Cut or Copy',
+    (t) async {
+      final app = await start(t);
+      app.type('April');
+      await app.drive(app.screen.flush);
+      final raw = t.state<q.QuillRawEditorState>(find.byType(q.QuillRawEditor));
+      final rect = raw.renderEditor.getLocalRectForCaret(
+        const TextPosition(offset: 2),
+      );
+      await t.tapAt(
+        raw.renderEditor.localToGlobal(rect.center),
+        buttons: kSecondaryMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await t.pumpAndSettle();
+      expect(app.screen.editor.selection.isCollapsed, isTrue);
+      expect(find.text('Cut'), findsNothing);
+      expect(find.text('Copy'), findsNothing);
+      final paste = find.text('Paste'),
+          plain = find.text('Paste as Plain Text');
+      expect(paste, findsOneWidget);
+      expect(plain, findsOneWidget);
+      final distance = t.getCenter(plain).dy - t.getCenter(paste).dy;
+      expect(distance, inInclusiveRange(12, 36));
+      item = {'text': ' edit', 'html': '<strong>other</strong>'};
+      await t.tap(plain, kind: PointerDeviceKind.mouse);
+      await t.pumpAndSettle();
+      await app.drive(app.screen.flush);
+      expect(calls, ['readDocument']);
+      expect(app.screen.editor.document.toPlainText(), contains(' edit'));
+    },
+    variant: mac,
+  );
+
+  testWidgets(
+    'Copying the last heading carries its style to a whole line only',
+    (t) async {
+      final app = await start(t);
+      final screen = app.screen,
+          editor = screen.editor as FolioDocumentController;
+      app.type('Body\n\nApril');
+      editor.formatText(6, 0, q.Attribute.h2);
+      await app.drive(screen.flush);
+      select(editor, 6, 11);
+      await shortcut(t, LogicalKeyboardKey.keyC);
+      expect(item!['text'], 'April');
+      expect(item!['html'], contains('<h2>April</h2>'));
+      select(editor, 5, 5);
+      await shortcut(t, LogicalKeyboardKey.keyV);
+      await app.drive(screen.flush);
+      final nodes = screen.model.workspace['document']['content'] as List;
+      expect(nodes.map((n) => n['type']), ['paragraph', 'heading', 'heading']);
+      expect(nodes[1]['attrs']['level'], 2);
+      expect(editor.document.toPlainText(), 'Body\nApril\nApril\n');
+      select(editor, 4, 4);
+      await shortcut(t, LogicalKeyboardKey.keyV);
+      await app.drive(screen.flush);
+      expect(editor.document.toPlainText(), 'BodyApril\nApril\nApril\n');
+      expect(
+        screen.model.workspace['document']['content'][0]['type'],
+        'paragraph',
+      );
+      select(editor, 16, 20);
+      await shortcut(t, LogicalKeyboardKey.keyC);
+      expect(item!['text'], 'Apri');
+      expect(item!['html'], isNot(contains('<h2')));
+      select(editor, 17, 21);
+      await shortcut(t, LogicalKeyboardKey.keyC);
+      expect(item!['text'], 'pril');
+      expect(item!['html'], isNot(contains('<h2')));
+    },
+    variant: mac,
+  );
 
   testWidgets(
     'Command X waits for the board, Command V restores rich text, Undo and Redo keep both edits',
