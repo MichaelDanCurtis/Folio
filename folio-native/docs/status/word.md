@@ -164,7 +164,7 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 | W12.02 | Right-click suggestion replaces exactly the word, keeps formatting, one Undo, divider before other commands | M1 | Native verified | 0.4.1 ([VALIDATION](../../VALIDATION.md#041-spelling-menu-correction)) | Tables, headers and footers; keyboard and screen-reader paths |
 | W12.03 | Personal dictionary: add, ignore and learn, persisting across restarts | M1 | Automated verified | Personal dictionary (PARITY W12) | Native check; Undo of learn |
 | W12.04 | Local grammar checking with declared rule categories | M1 | Automated verified | Harper checks | Precision/recall on the held-out corpus |
-| W12.05 | AI grammar review of a selection or document with reviewable proposals | M1 | Automated verified | [Live example with formatting and a protected figure](../ASSISTANT_REVIEW.md) | Human-reviewed protected-fact corpus and broader model evaluation |
+| W12.05 | AI grammar review of a selection or document with reviewable proposals | M1 | Automated verified | [Scoped grammar tools, explanations, individual or grouped acceptance, Undo and protected figures](../ASSISTANT_REVIEW.md#check-grammar-with-ai) | Human-reviewed protected-fact corpus and broader model evaluation |
 | W12.06 | Proofing language per paragraph; spelling in other languages | M4 | Specified | — | English only |
 | W12.07 | Thesaurus | M3 | Specified | — | Not built |
 | W12.08 | Translation of a selection or document | M4 | Specified | — | Not built |

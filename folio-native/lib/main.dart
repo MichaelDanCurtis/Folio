@@ -261,8 +261,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   late CodexAgent agent;
   late AssistantUi assistantUi;
   late ProofreadingController proofreading;
-  WritingReviewSnapshot? writingReview;
-  bool writingPanel = false, reviewEntireDocument = false;
+  bool writingPanel = false;
   bool searchPanel = false;
   bool watchPanel = false;
   final searchKey = GlobalKey<SearchPanelState>();
@@ -280,15 +279,13 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   final _reviews = Map<Map<String, dynamic>, ProposalReview>.identity();
   AssistantRequest? _request, _blocked;
   bool _sending = false, _applying = false, _wasAgentBusy = false;
-  String? _refreshedWholeDocumentPrompt;
+  ({GrammarScope scope, String prompt})? _refreshedGrammar;
 
   void _clearReviews() {
     _reviews.clear();
     proposals.clear();
     _request = _blocked = null;
-    _refreshedWholeDocumentPrompt = null;
-    writingReview = null;
-    reviewEntireDocument = false;
+    _refreshedGrammar = null;
   }
 
   bool _spreadsheet = false, restoring = false;
@@ -894,8 +891,6 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       model.revision,
       model.workspace['id'],
     );
-    reviewEntireDocument = entireDocument;
-    writingReview = null;
     setState(() {
       writingPanel = false;
       searchPanel = false;
@@ -905,9 +900,12 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         'Check spelling and grammar in ${entireDocument ? 'the entire document' : 'the selected text or current paragraph'} using ${proofreadingLanguages[proofreading.language]}. '
         'Read read_workspace.proofreading and use proofreadEdits for small, exact corrections. '
         'Keep my meaning, voice, formatting, names, facts and numbers. Do not rewrite for style unless required for grammar. '
-        'Explain the corrections briefly and stage one proposal for my review; do not apply it. '
+        'Give an explanation for each correction and stage one proposal for review. Do not apply it. '
         'If partial is true, say the review covers only the supplied passages. If no corrections are needed, say so.';
-    await send(preserveAnchor: true);
+    await send(
+      preserveAnchor: true,
+      grammar: entireDocument ? GrammarScope.document : GrammarScope.passage,
+    );
   }
 
   void notice(String message) {
@@ -1122,22 +1120,23 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     );
   }
 
-  AssistantRequest _captureRequest(String text) => AssistantRequest(
-    model: model,
-    passage: spreadsheet
-        ? null
-        : anchor ??
-              DocumentAnchor.capture(
-                editor,
-                model.revision,
-                model.workspace['id'],
-              ),
-    sheetId: sheetId,
-    cell: selectedCell,
-    attachment: attachedRange,
-    prompt: text,
-    entireDocument: reviewEntireDocument,
-  );
+  AssistantRequest _captureRequest(String text, {GrammarScope? grammar}) =>
+      AssistantRequest(
+        model: model,
+        passage: spreadsheet
+            ? null
+            : anchor ??
+                  DocumentAnchor.capture(
+                    editor,
+                    model.revision,
+                    model.workspace['id'],
+                  ),
+        sheetId: sheetId,
+        cell: selectedCell,
+        attachment: grammar == null ? attachedRange : null,
+        prompt: text,
+        grammar: grammar,
+      );
 
   AssistantRequest? get _visibleConflict {
     final request = _blocked ?? _request;
@@ -1186,10 +1185,14 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       throw StateError('The workspace is busy.');
     }
     final args = validateAssistantCall(name, arguments);
+    final active = _request;
     await flush();
-    if (!mounted) throw StateError('The workspace closed.');
+    if (!mounted || !identical(active, _request)) {
+      throw StateError('This assistant request is no longer active.');
+    }
     final request = _request ??= _captureRequest('');
     _checkRequest(request);
+    request.checkTool(name, args);
     if (name == 'present_ui') {
       assistantUi.present(args['messages'] as List);
       return {'status': 'shown', 'surfaces': assistantUi.surfaces};
@@ -1198,20 +1201,19 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       return _readSource(request, args['sheetId'], args['range']);
     }
     if (name == 'read_workspace') {
+      final review = request.captureWriting(editor);
+      if (request.grammar != null) {
+        request.writingReview = review;
+        return review.grammarContext();
+      }
       final result = await model.core.call({
         'op': 'context',
         'selection': request.selection,
       });
       _checkRequest(request, read: result);
+      request.writingReview = review;
       result['attachedRange'] = request.attachment;
-      writingReview = WritingReviewSnapshot.capture(
-        editor,
-        model.revision,
-        model.workspace['id'],
-        start: request.entireDocument ? null : request.passage?.start,
-        end: request.entireDocument ? null : request.passage?.end,
-      );
-      result['proofreading'] = writingReview!.toJson();
+      result['proofreading'] = review.toJson();
       return result;
     }
     if (name == 'propose_changes') {
@@ -1222,6 +1224,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         await _readSource(request, link['sheetId'], link['range']);
       }
       if (args['proofreadEdits'] is List) {
+        final writingReview = request.writingReview;
         if (writingReview == null) {
           throw StateError('Read the workspace before proofreading.');
         }
@@ -1235,17 +1238,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         ].any(args.containsKey)) {
           throw StateError('Submit proofreading as its own proposal.');
         }
-        final edits = writingReview!.resolve(
-          editor,
-          model.revision,
-          model.workspace['id'],
-          args['proofreadEdits'],
-        );
-        args['document'] = applyWritingEdits(editor, edits);
-        args['textEdits'] = _exactDocumentEdits(args['document'], [
-          for (final e in edits)
-            {'start': e['start'], 'end': e['end'], 'text': e['replacement']},
-        ]);
+        _prepareCorrections(args, writingReview);
       }
       if (args['replaceSelection'] is Map) {
         final selection = request.passage;
@@ -1274,7 +1267,19 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       _checkRequest(request);
       p['_status'] = 'pending';
       setState(() {
-        _reviews[p] = ProposalReview(request, model, p);
+        _reviews[p] = ProposalReview(
+          request,
+          model,
+          p,
+          partial: request.writingReview?.partial ?? false,
+        );
+        // The preview can be reconstructed from the frozen request. Do not
+        // retain full document text in completed requests.
+        request.writingReview = null;
+        if (p['proofreadEdits'] != null) {
+          p.remove('document');
+          p.remove('textEdits');
+        }
         proposals.add(p);
         _blocked = null;
         if (!agent.busy) _request = null;
@@ -1286,6 +1291,23 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       };
     }
     throw StateError('Unsupported tool: $name');
+  }
+
+  void _prepareCorrections(
+    Map<String, dynamic> proposal,
+    WritingReviewSnapshot writingReview,
+  ) {
+    final edits = writingReview.resolve(
+      editor,
+      model.revision,
+      model.workspace['id'],
+      proposal['proofreadEdits'],
+    );
+    proposal['document'] = applyWritingEdits(editor, edits);
+    proposal['textEdits'] = _exactDocumentEdits(proposal['document'], [
+      for (final e in edits)
+        {'start': e['start'], 'end': e['end'], 'text': e['replacement']},
+    ]);
   }
 
   Future<void> apply(Map<String, dynamic> p) async {
@@ -1314,6 +1336,12 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       final edit = Map.of(p)
         ..remove('_status')
         ..remove('_selectionBefore');
+      if (review.corrections case final choices?) {
+        // Always rebuild the checked subset against the original request.
+        // An unchecked edit cannot leak in through the full proposal draft.
+        edit['proofreadEdits'] = choices.selected;
+        _prepareCorrections(edit, review.request.captureWriting(editor));
+      }
       await model.mutate({
         'op': 'apply',
         'proposal': edit,
@@ -1348,7 +1376,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     if (!sameFile()) return;
     final previous = attachedRange;
     Map<String, dynamic>? refreshed;
-    if (previous != null) {
+    if (previous != null && request.grammar == null) {
       refreshed = await model.core.call({
         'op': 'readRange',
         'sheetId': previous['sheetId'],
@@ -1375,9 +1403,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       // cell request. Let the user check the current caret before resending.
       if (request.passage != null) spreadsheet = false;
       _request = _blocked = null;
-      attachedRange = refreshed;
-      writingReview = null;
-      reviewEntireDocument = request.entireDocument;
+      if (request.grammar == null) attachedRange = refreshed;
       anchor = spreadsheet
           ? null
           : DocumentAnchor.capture(
@@ -1386,9 +1412,9 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
               model.workspace['id'],
             );
       if (prompt.text.trim().isEmpty) prompt.text = request.prompt;
-      _refreshedWholeDocumentPrompt = request.entireDocument
-          ? request.prompt
-          : null;
+      _refreshedGrammar = request.grammar == null
+          ? null
+          : (scope: request.grammar!, prompt: request.prompt);
       if (proposal != null) proposal['_status'] = 'dismissed';
     });
     notice(
@@ -1470,8 +1496,9 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
           !widget.active ||
           _leavingWorkspace ||
           _applying ||
-          !(ModalRoute.of(context)?.isCurrent ?? true))
+          !(ModalRoute.of(context)?.isCurrent ?? true)) {
         return;
+      }
       if (previous?.context != null &&
           previous!.canRequestFocus &&
           previous.ancestors.contains(_workspaceFocus)) {
@@ -2655,7 +2682,10 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     }
   }
 
-  Future<void> send({bool preserveAnchor = false}) async {
+  Future<void> send({
+    bool preserveAnchor = false,
+    GrammarScope? grammar,
+  }) async {
     final text = prompt.text.trim();
     if (text.isEmpty ||
         agent.busy ||
@@ -2669,7 +2699,9 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       await flush();
       if (!mounted || _leavingWorkspace) return;
       if (!preserveAnchor) {
-        reviewEntireDocument = text == _refreshedWholeDocumentPrompt;
+        if (_refreshedGrammar?.prompt == text) {
+          grammar = _refreshedGrammar!.scope;
+        }
         if (!spreadsheet) {
           anchor = DocumentAnchor.capture(
             editor,
@@ -2678,13 +2710,19 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
           );
         }
       }
-      writingReview = null;
-      final request = _request = _captureRequest(text);
+      final request = _request = _captureRequest(text, grammar: grammar);
       _checkRequest(request);
+      if (grammar != null && request.captureWriting(editor).blocks.isEmpty) {
+        _request = null;
+        notice(
+          'Select some editable text or click in a paragraph to check grammar.',
+        );
+        return;
+      }
       _blocked = null;
-      _refreshedWholeDocumentPrompt = null;
+      _refreshedGrammar = null;
       if (prompt.text.trim() == text) prompt.clear();
-      await agent.send(text);
+      await agent.send(text, proofreadOnly: grammar != null);
     } finally {
       _sending = false;
     }
@@ -5082,6 +5120,12 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     final status = p['_status'];
     final review = _reviews[p]!;
     final conflict = review.request.conflict(model, attachedRange);
+    final canChoose =
+        status == 'pending' &&
+        conflict == null &&
+        !_applying &&
+        !_leavingWorkspace;
+    final choices = review.corrections;
     return Container(
       key: const Key('proposal'),
       margin: const EdgeInsets.symmetric(vertical: 15),
@@ -5111,6 +5155,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
             ),
             const SizedBox(height: 10),
             ExpansionTile(
+              initiallyExpanded: choices != null,
               tilePadding: EdgeInsets.zero,
               childrenPadding: EdgeInsets.zero,
               title: const Text(
@@ -5124,27 +5169,11 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                     model: model,
                     onOpen: openSource,
                   ),
-                for (final edit in p['proofreadEdits'] ?? [])
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          edit['expectedText'],
-                          style: const TextStyle(
-                            color: Color(0xffa4262c),
-                            decoration: TextDecoration.lineThrough,
-                          ),
-                        ),
-                        Text(
-                          edit['replacement'].toString().isEmpty
-                              ? '(Remove)'
-                              : edit['replacement'],
-                          style: const TextStyle(color: Color(0xff107c41)),
-                        ),
-                      ],
-                    ),
+                if (choices != null)
+                  CorrectionReview(
+                    choices: choices,
+                    partial: review.partial,
+                    onChanged: canChoose ? () => setState(() {}) : null,
                   ),
                 if (p['replaceSelection'] != null) ...[
                   const Text(
@@ -5226,8 +5255,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                 children: [
                   FilledButton(
                     key: const Key('apply-proposal'),
-                    onPressed:
-                        conflict == null && !_applying && !_leavingWorkspace
+                    onPressed: canChoose && choices?.count != 0
                         ? () => guard(() => apply(p))
                         : null,
                     style: FilledButton.styleFrom(
@@ -5236,9 +5264,11 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                         borderRadius: BorderRadius.circular(5),
                       ),
                     ),
-                    child: const Text(
-                      'Apply changes',
-                      style: TextStyle(fontSize: 11),
+                    child: Text(
+                      choices == null
+                          ? 'Apply changes'
+                          : 'Apply selected (${choices.count})',
+                      style: const TextStyle(fontSize: 11),
                     ),
                   ),
                   TextButton(
@@ -5255,7 +5285,9 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
             else
               Text(
                 status == 'applied'
-                    ? 'Applied · included in workspace history'
+                    ? choices == null
+                          ? 'Applied · included in workspace history'
+                          : 'Applied ${choices.count} of ${choices.all.length} · one Undo'
                     : 'Dismissed',
                 style: const TextStyle(fontSize: 10, color: Color(0xff7e8b6a)),
               ),

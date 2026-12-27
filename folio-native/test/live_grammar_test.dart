@@ -37,14 +37,12 @@ void main() {
         onTool: (name, args) async {
           validateAssistantCall(name, args);
           if (name == 'read_workspace') {
-            final result = await core.call({'op': 'context'});
             review = WritingReviewSnapshot.capture(
               editor,
               before['workspace']['revision'],
               before['workspace']['id'],
             );
-            result['proofreading'] = review!.toJson();
-            return result;
+            return review!.grammarContext();
           }
           if (name != 'propose_changes' ||
               args['proofreadEdits'] is! List ||
@@ -82,11 +80,18 @@ void main() {
         'Check spelling and grammar in the document using English US. Read read_workspace.proofreading. '
         'Correct the misspelling and the incorrect article in the first sentence using small proofreadEdits, '
         'then submit exactly one propose_changes for review. Keep facts, figures, voice and the other paragraphs unchanged. '
-        'Do not replace whole paragraphs or use replaceDocument. Nothing is applied yet.',
+        'Include a short explanation for each correction. Nothing is applied yet.',
+        proofreadOnly: true,
       );
       await done.future.timeout(const Duration(seconds: 120));
       expect(agent.lastError, isNull);
       expect(proposal, isNotNull);
+      expect(
+        (proposal!['proofreadEdits'] as List).every(
+          (e) => (e['explanation'] as String?)?.trim().isNotEmpty ?? false,
+        ),
+        isTrue,
+      );
       expect(
         (await core.call({'op': 'get'}))['workspace'],
         before['workspace'],

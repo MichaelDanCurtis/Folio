@@ -9,6 +9,14 @@
 5. Choose **Use current context**. From a source sheet this returns to the document for a writing request. Check the selection, figures and prompt before sending again. Refresh does not contact the model. Dismissing a proposal leaves the file alone.
 6. Review a fresh proposal and apply it. Combined paragraph and cell edits share one Undo and Redo step. An attachment to an earlier revision must be refreshed before reuse.
 
+## Check grammar with AI
+
+Choose the current selection, click in a paragraph, or request the entire document. The dedicated grammar action starts a fresh ephemeral Codex thread. It sends the prompt, revision and eligible blocks. Its tool catalog only allows a scoped read and a correction proposal. Workbook reads, workspace samples, A2UI surfaces and unrelated edits are rejected in that thread. The next general chat request starts a new thread. A general chat request for proofreading still uses the general workspace tools.
+
+Links, code, URLs, inline objects and overlong passages can limit coverage. Folio flags partial coverage. Check each proposed change and its reason, then clear individual boxes or use **Clear all** and **Select all**. **Apply selected** recomputes only the checked edits against the original scope. One Undo reverses the group. **Dismiss** leaves the text untouched.
+
+Folio checks the proposed changes and the surrounding paragraphs for changes to numeric expressions, common currency signs, dates, percentages, bracketed citations and common author-year references. It rejects ambiguous text, no-op changes, overlapping edits and stale revisions. This safeguard does not establish that names, verbal amounts or meaning are unchanged. Review those manually. The held-out proofreading evaluation in the roadmap is still required.
+
 ## Review rules
 
 Each turn records the workspace, document session, revision, calculation generation, attachment and selected text or cell. Moving a caret alone cannot retarget a running edit. The source comparison checks the entire requested rectangle, up to 2,000 cells, and shows up to six differences per range. Error status comes from the calculator so a literal "#N/A" remains text. An original passage and the text now at that position are a comparison aid. Folio never guesses the new location of a deleted passage.
@@ -23,7 +31,7 @@ Run from the native project directory with the Rust library built.
 
 ```sh
 cargo test --manifest-path rust/Cargo.toml --locked --lib workspace::assistant
-flutter test --no-pub test/assistant_conflict_test.dart test/contextual_ai_test.dart test/workspace_view_test.dart test/delta_snapshot_test.dart
+flutter test --no-pub test/grammar_review_test.dart test/assistant_conflict_test.dart test/contextual_ai_test.dart test/workspace_view_test.dart test/delta_snapshot_test.dart
 ```
 
 The Flutter tests drive a disposable workspace with the actual editor, calculator and review controls. They call the tool boundary directly. They cover a late reply, source navigation, removal of an attachment, editing, recalculation without a revision change, one-step undo and redo, and opening another file. The delta test compares the result after 120 operations with the full engine state.

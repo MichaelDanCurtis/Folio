@@ -436,6 +436,79 @@ Map<String, dynamic> applyWritingEdits(
   }
 }
 
+enum GrammarScope { passage, document }
+
+// Compare complete numeric expressions, including currency, signs, grouped
+// digits, date/time separators, accounting negatives, percentages and common
+// citation forms. Run this on the containing paragraph too, so editing just
+// the character *beside* a number cannot silently change its value.
+final _protectedWritingText = RegExp(
+  r'\[[^\[\]\r\n]{1,256}\]|\([^()\r\n]{0,100}\b[12]\d{3}[a-z]?\b[^()\r\n]{0,100}\)'
+  r'|(?:\([ \t]*)?(?:[+−-][ \t]*)?(?:(?:\p{Sc}|USD|GBP|EUR|CAD|AUD|JPY|INR)[ \t]*)?'
+  r'(?:[+−-][ \t]*)?(?:[.,]\p{Nd}+|\p{Nd}+(?:[.,:/‐–−\x27-]\p{Nd}+|[ \u00a0\u202f]\p{Nd}{3}(?!\p{Nd}))*)'
+  r'(?:[eE][+−-]?\p{Nd}+)?(?:[ \t]*(?:[%‰]|\p{Sc}|USD|GBP|EUR|CAD|AUD|JPY|INR))?(?:[ \t]*\))?',
+  unicode: true,
+);
+
+bool _sameProtectedText(String left, String right) {
+  final a = _protectedWritingText.allMatches(left).iterator;
+  final b = _protectedWritingText.allMatches(right).iterator;
+  while (a.moveNext()) {
+    if (!b.moveNext() || a.current.group(0) != b.current.group(0)) return false;
+  }
+  return !b.moveNext();
+}
+
+void _guardWritingFacts(String plain, List<Map<String, dynamic>> edits) {
+  final ordered = [...edits]
+    ..sort((a, b) => (a['start'] as int).compareTo(b['start'] as int));
+  var lineStart = 0, lineEnd = -1, cursor = 0;
+  final next = StringBuffer();
+  void finish() {
+    if (lineEnd < 0) return;
+    next.write(plain.substring(cursor, lineEnd));
+    if (!_sameProtectedText(
+      plain.substring(lineStart, lineEnd),
+      next.toString(),
+    )) {
+      throw StateError(
+        'A correction would change a figure or citation. Leave it unchanged.',
+      );
+    }
+    next.clear();
+  }
+
+  for (final edit in ordered) {
+    final start = edit['start'] as int, end = edit['end'] as int;
+    final expected = edit['expectedText'] as String,
+        replacement = edit['replacement'] as String;
+    if (start < cursor ||
+        expected == replacement ||
+        replacement.contains(RegExp(r'[\r\n\uFFFC]')) ||
+        plain.substring(start, end) != expected) {
+      throw StateError(
+        'Use separate corrections on visible text in the reviewed passage.',
+      );
+    }
+    if (!_sameProtectedText(expected, replacement)) {
+      throw StateError(
+        'A correction would change a figure or citation. Leave it unchanged.',
+      );
+    }
+    if (start > lineEnd) {
+      finish();
+      lineStart = start == 0 ? 0 : plain.lastIndexOf('\n', start - 1) + 1;
+      lineEnd = plain.indexOf('\n', start);
+      if (lineEnd < 0) lineEnd = plain.length;
+      cursor = lineStart;
+    }
+    next.write(plain.substring(cursor, start));
+    next.write(replacement);
+    cursor = end;
+  }
+  finish();
+}
+
 class WritingReviewSnapshot {
   final int revision;
   final String workspaceId, plain;
@@ -466,8 +539,14 @@ class WritingReviewSnapshot {
         start ?? 0,
         end ?? plain.length,
       );
-      if (a < b && !plain.substring(a, b).contains('\uFFFC')) {
+      if (a < b) {
+        if (plain.substring(a, b).contains('\uFFFC')) {
+          partial = true;
+          offset += paragraph.length + 1;
+          continue;
+        }
         final text = checkable.substring(a, b);
+        if (text != plain.substring(a, b)) partial = true;
         if (text.trim().isEmpty) {
           offset += paragraph.length + 1;
           continue;
@@ -489,12 +568,17 @@ class WritingReviewSnapshot {
       partial,
     );
   }
+  Map<String, dynamic> grammarContext() => {
+    'revision': revision,
+    'proofreading': toJson(),
+  };
+
   Map<String, dynamic> toJson() => {
     'blocks': blocks,
     'baseRevision': revision,
     'partial': partial,
     'instructions':
-        'Use proofreadEdits with blockId, a unique exact expectedText inside that block, and replacement. Make small corrections; preserve meaning, voice, facts and figures. Embedded objects are excluded.',
+        'Use proofreadEdits with blockId, a unique exact expectedText inside that block, replacement and a brief explanation. Make small corrections. Preserve meaning, voice, names, figures and citations. Embedded objects, code and links are excluded.',
   };
   List<Map<String, dynamic>> resolve(
     q.QuillController editor,
@@ -509,7 +593,10 @@ class WritingReviewSnapshot {
         'The document changed after review. Read the workspace again.',
       );
     }
-    return edits.map((e) {
+    if (edits.isEmpty || edits.length > 200) {
+      throw StateError('Provide between 1 and 200 corrections.');
+    }
+    final resolved = edits.map((e) {
       final block = blocks.where((b) => b['id'] == e['blockId']).firstOrNull;
       final expected = e['expectedText'] as String;
       if (block == null || expected.isEmpty) {
@@ -529,5 +616,7 @@ class WritingReviewSnapshot {
         'replacement': e['replacement'] as String,
       };
     }).toList();
+    _guardWritingFacts(plain, resolved);
+    return resolved;
   }
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' as q;
 import 'core.dart';
 import 'document_anchor.dart';
+import 'proofreading.dart';
 import 'sheet_view.dart' show cellAddress, displayCell;
 import 'workbook_block.dart' show parseCell;
 
@@ -15,7 +16,7 @@ class AssistantRequest {
     required this.cell,
     required this.attachment,
     required this.prompt,
-    required this.entireDocument,
+    this.grammar,
   }) : workspaceId = model.workspace['id'],
        revision = model.revision,
        session = model.documentSession,
@@ -25,7 +26,43 @@ class AssistantRequest {
 
   final String workspaceId, sheetId, cell, prompt;
   final int revision, session, generation;
-  final bool entireDocument;
+  final GrammarScope? grammar;
+  WritingReviewSnapshot? writingReview;
+  bool get entireDocument => grammar == GrammarScope.document;
+
+  void checkTool(String name, Map arguments) {
+    if (grammar == null) return;
+    if (name == 'read_workspace') return;
+    if (name == 'propose_changes' &&
+        arguments['proofreadEdits'] is List &&
+        arguments.keys.every(
+          const {'baseRevision', 'summary', 'proofreadEdits'}.contains,
+        )) {
+      if ((arguments['proofreadEdits'] as List).any(
+        (edit) => (edit['explanation'] as String?)?.trim().isNotEmpty != true,
+      )) {
+        throw StateError('Include a brief explanation for every correction.');
+      }
+      return;
+    }
+    throw StateError(
+      'This review can only read the chosen passages and propose corrections.',
+    );
+  }
+
+  WritingReviewSnapshot captureWriting(q.QuillController editor) {
+    if (grammar == GrammarScope.passage && passage == null) {
+      throw StateError('Select text or click in a paragraph for review.');
+    }
+    return WritingReviewSnapshot.capture(
+      editor,
+      revision,
+      workspaceId,
+      start: entireDocument ? null : passage?.start,
+      end: entireDocument ? null : passage?.end,
+    );
+  }
+
   final DocumentAnchor? passage;
   final Map<String, dynamic>? attachment;
   final _sources = <(String, String), Map<String, dynamic>>{};
@@ -52,7 +89,9 @@ class AssistantRequest {
         session != model.documentSession) {
       return 'A different file is open.';
     }
-    if (!identical(attachment, attached)) return 'The attached range changed.';
+    if (grammar == null && !identical(attachment, attached)) {
+      return 'The attached range changed.';
+    }
     if (passage != null &&
         (passage!.workspaceId != workspaceId ||
             passage!.revision != revision)) {
@@ -71,16 +110,25 @@ class AssistantRequest {
 
 /// Local display metadata must not be sent to the engine as edit instructions.
 class ProposalReview {
-  ProposalReview(this.request, WorkspaceModel model, Map proposal)
-    : sources = List.unmodifiable(request.sources),
-      before = [
-        for (final change in proposal['cells'] ?? const [])
-          rawCell(model, change),
-      ];
+  ProposalReview(
+    this.request,
+    WorkspaceModel model,
+    Map proposal, {
+    this.partial = false,
+  }) : corrections = proposal['proofreadEdits'] is List
+           ? CorrectionChoices(proposal['proofreadEdits'])
+           : null,
+       sources = List.unmodifiable(request.sources),
+       before = [
+         for (final change in proposal['cells'] ?? const [])
+           rawCell(model, change),
+       ];
 
   final AssistantRequest request;
   final List<Map<String, dynamic>> sources;
   final List<String> before;
+  final bool partial;
+  final CorrectionChoices? corrections;
 
   static String rawCell(WorkspaceModel model, Map change) {
     final sheet = model.sheets
@@ -306,6 +354,130 @@ class AssistantConflict extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Keep choices local to this proposal. The model cannot select corrections
+/// or supply the document ultimately sent to the engine.
+class CorrectionChoices {
+  CorrectionChoices(List edits)
+    : all = List.unmodifiable(
+        edits.map((e) => Map<String, dynamic>.unmodifiable(e)),
+      ),
+      _chosen = {for (var i = 0; i < edits.length; ++i) i};
+  final List<Map<String, dynamic>> all;
+  final Set<int> _chosen;
+  int get count => _chosen.length;
+  bool includes(int i) => _chosen.contains(i);
+  void toggle(int i, bool value) {
+    if (value) {
+      _chosen.add(i);
+    } else {
+      _chosen.remove(i);
+    }
+  }
+
+  void selectAll(bool value) {
+    _chosen.clear();
+    if (value) _chosen.addAll(Iterable.generate(all.length));
+  }
+
+  List<Map<String, dynamic>> get selected => [
+    for (final (i, edit) in all.indexed)
+      if (includes(i)) edit,
+  ];
+}
+
+class CorrectionReview extends StatelessWidget {
+  const CorrectionReview({
+    super.key,
+    required this.choices,
+    required this.partial,
+    required this.onChanged,
+  });
+  final CorrectionChoices choices;
+  final bool partial;
+  final VoidCallback? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final change = onChanged;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (partial)
+          const Text(
+            'Partial review · Embedded objects, links, code or long passages were skipped.',
+            style: TextStyle(color: Color(0xff895310), fontSize: 12),
+          ),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              '${choices.count} of ${choices.all.length} selected',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            if (change != null && choices.all.length > 1)
+              TextButton(
+                key: const Key('grammar-select-all'),
+                onPressed: () {
+                  choices.selectAll(choices.count != choices.all.length);
+                  change();
+                },
+                child: Text(
+                  choices.count == choices.all.length
+                      ? 'Clear all'
+                      : 'Select all',
+                ),
+              ),
+          ],
+        ),
+        for (final (i, edit) in choices.all.indexed) _row(i, edit, change),
+      ],
+    );
+  }
+
+  Widget _row(int index, Map<String, dynamic> edit, VoidCallback? change) {
+    final before = edit['expectedText'] as String;
+    final replacement = edit['replacement'] as String;
+    final reason = (edit['explanation'] as String?)?.trim() ?? '';
+    return CheckboxListTile(
+      key: Key('grammar-correction-$index'),
+      contentPadding: EdgeInsets.zero,
+      controlAffinity: ListTileControlAffinity.leading,
+      value: choices.includes(index),
+      onChanged: change == null
+          ? null
+          : (checked) {
+              choices.toggle(index, checked == true);
+              change();
+            },
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            before,
+            semanticsLabel: 'Original, $before',
+            style: const TextStyle(
+              fontSize: 13,
+              color: Color(0xffa4262c),
+              decoration: TextDecoration.lineThrough,
+            ),
+          ),
+          Text(
+            replacement.isEmpty ? 'Remove' : replacement,
+            semanticsLabel: replacement.isEmpty
+                ? 'Remove original text'
+                : 'Correction, $replacement',
+            style: const TextStyle(fontSize: 13, color: Color(0xff107c41)),
+          ),
+        ],
+      ),
+      subtitle: reason.isEmpty
+          ? null
+          : Text(reason, style: const TextStyle(fontSize: 12)),
     );
   }
 }
