@@ -199,6 +199,9 @@ mod sheet_filter_tests;
 mod sheet_geometry;
 #[cfg(test)]
 mod sheet_geometry_tests;
+mod sheet_move;
+#[cfg(test)]
+mod sheet_move_tests;
 #[cfg(test)]
 mod sheet_paste_properties_tests;
 mod sheet_reviews;

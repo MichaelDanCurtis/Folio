@@ -7,7 +7,10 @@ import 'clipboard_table.dart';
 /// goes on the public clipboard; an attached source workbook never does.
 class SheetClipboard {
   static const channel = MethodChannel('folio/clipboard');
-  static Future<void> write(Map<String, dynamic> copied) async {
+  static Future<void> write(
+    Map<String, dynamic> copied, {
+    bool requireToken = false,
+  }) async {
     try {
       await channel.invokeMethod<void>('write', {
         'text': copied['text'],
@@ -15,6 +18,11 @@ class SheetClipboard {
         'html': ?copied['html'],
       });
     } on MissingPluginException {
+      if (requireToken) {
+        throw UnsupportedError(
+          'Cut needs the desktop cell clipboard. Use Copy to transfer values.',
+        );
+      }
       await Clipboard.setData(ClipboardData(text: copied['text'] as String));
     }
   }

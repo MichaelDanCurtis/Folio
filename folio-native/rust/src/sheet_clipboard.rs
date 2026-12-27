@@ -12,6 +12,7 @@ const LIMIT: usize = 100_000;
 
 pub struct Snapshot {
     pub token: String,
+    pub cut: bool,
     pub workbook: Value,
     pub values: Value,
     pub errors: Value,
@@ -219,9 +220,15 @@ impl Snapshot {
         let default_column_width = w["sheets"][sheet]["defaultColumnWidth"]
             .as_f64()
             .or(captured_default_width);
+        let cut = r["op"] == "cutCells";
+        if cut {
+            crate::sheet_move::check_area(&package, &projection[sheet], area)?;
+        }
         Ok(Self {
+            cut,
             token: format!(
-                "folio-cells-{}",
+                "folio-{}-{}",
+                if cut { "cut" } else { "cells" },
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap()
@@ -268,6 +275,65 @@ impl Snapshot {
     }
 }
 
+pub(super) type CellRecords = BTreeMap<usize, BTreeMap<usize, String>>;
+type RowNodes<'a, 'b> = BTreeMap<usize, roxmltree::Node<'a, 'b>>;
+
+pub(super) fn read_rows<'a, 'b>(
+    target_xml: &str,
+    data: roxmltree::Node<'a, 'b>,
+) -> Result<(CellRecords, RowNodes<'a, 'b>), String> {
+    let mut records: BTreeMap<usize, BTreeMap<usize, String>> = BTreeMap::new();
+    let mut original_rows = BTreeMap::new();
+    for row in data.children().filter(|n| n.has_tag_name((S, "row"))) {
+        let row_number = attr(row, "r")
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|r| *r > 0)
+            .ok_or("Invalid worksheet row")?
+            - 1;
+        original_rows.insert(row_number, row);
+        for c in row.children().filter(|n| n.has_tag_name((S, "c"))) {
+            let (_, col) = parse_address(attr(c, "r").ok_or("Cell address missing")?)?;
+            records
+                .entry(row_number)
+                .or_default()
+                .insert(col, scoped_record(target_xml, c));
+        }
+    }
+    Ok((records, original_rows))
+}
+
+pub(super) fn write_rows(
+    target_xml: &str,
+    data: roxmltree::Node,
+    mut records: CellRecords,
+    original_rows: &RowNodes<'_, '_>,
+) -> Result<String, String> {
+    for r in original_rows.keys() {
+        records.entry(*r).or_default();
+    }
+    let mut rows = String::new();
+    for (r, cells) in records {
+        let mut inner = cells.into_values().collect::<String>();
+        if let Some(row) = original_rows.get(&r) {
+            inner += &row
+                .children()
+                .filter(|n| n.is_element() && !n.has_tag_name((S, "c")))
+                .map(|n| raw(target_xml, n))
+                .collect::<String>();
+            rows += &crate::xlsx::fragment_inner(&scoped_record(target_xml, *row), &inner)?;
+        } else {
+            rows += &format!("<row xmlns=\"{S}\" r=\"{}\">{inner}</row>", r + 1);
+        }
+    }
+    Ok(replace_ranges(
+        target_xml,
+        vec![(
+            data.range(),
+            crate::xlsx::fragment_inner(&scoped_record(target_xml, data), &rows)?,
+        )],
+    ))
+}
+
 pub fn paste(
     w: &Value,
     r: &Value,
@@ -309,6 +375,9 @@ pub fn paste(
     } else {
         None
     };
+    if source.is_some_and(|s| s.cut) {
+        return Err("Use Paste to move the cut cells, or copy them to use Paste Special.".into());
+    }
     let text = if source.is_none() {
         if matches!(mode, "formats" | "validation" | "columnWidths" | "comments")
             || number_formats
@@ -467,23 +536,7 @@ pub fn paste(
     let target_xml = pkg.text(path)?.to_string();
     let td = parse(&target_xml)?;
     let data = child(td.root_element(), "sheetData").ok_or("Worksheet data missing")?;
-    let mut records: BTreeMap<usize, BTreeMap<usize, String>> = BTreeMap::new();
-    let mut original_rows = BTreeMap::new();
-    for row in data.children().filter(|n| n.has_tag_name((S, "row"))) {
-        let row_number = attr(row, "r")
-            .and_then(|v| v.parse::<usize>().ok())
-            .filter(|r| *r > 0)
-            .ok_or("Invalid worksheet row")?
-            - 1;
-        original_rows.insert(row_number, row);
-        for c in row.children().filter(|n| n.has_tag_name((S, "c"))) {
-            let (_, col) = parse_address(attr(c, "r").ok_or("Cell address missing")?)?;
-            records
-                .entry(row_number)
-                .or_default()
-                .insert(col, scoped_record(&target_xml, c));
-        }
-    }
+    let (mut records, original_rows) = read_rows(&target_xml, data)?;
     let mut next = w.clone();
     let mut edits = vec![];
     let mut style_map: HashMap<String, String> = HashMap::new();
@@ -664,32 +717,9 @@ pub fn paste(
             }
         }
     }
-    for r in original_rows.keys() {
-        records.entry(*r).or_default();
-    }
-    let mut rows = String::new();
-    for (r, cells) in records {
-        let mut inner = cells.into_values().collect::<String>();
-        if let Some(row) = original_rows.get(&r) {
-            inner += &row
-                .children()
-                .filter(|n| n.is_element() && !n.has_tag_name((S, "c")))
-                .map(|n| raw(&target_xml, n))
-                .collect::<String>();
-            rows += &crate::xlsx::fragment_inner(&scoped_record(&target_xml, *row), &inner)?;
-        } else {
-            rows += &format!("<row xmlns=\"{S}\" r=\"{}\">{inner}</row>", r + 1);
-        }
-    }
     pkg.set(
         path,
-        replace_ranges(
-            &target_xml,
-            vec![(
-                data.range(),
-                crate::xlsx::fragment_inner(&scoped_record(&target_xml, data), &rows)?,
-            )],
-        ),
+        write_rows(&target_xml, data, records, &original_rows)?,
     );
     if !edits.is_empty() {
         crate::tables::after_cells(w, &mut next, &edits)?;

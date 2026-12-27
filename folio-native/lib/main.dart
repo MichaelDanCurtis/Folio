@@ -55,6 +55,7 @@ import 'package:dart_quill_delta/dart_quill_delta.dart';
 import 'src/document_view.dart';
 import 'src/sheet_view.dart';
 import 'src/sheet_formula_point.dart';
+import 'src/sheet_go_to.dart' show parseTarget;
 import 'src/sheet_zoom.dart';
 import 'src/sheet_status.dart';
 import 'src/table_controls.dart' show VisibleRows, VisibleColumns;
@@ -2584,13 +2585,42 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     }
   }
 
+  // A live block belongs to the document and follows a move. An assistant
+  // attachment is a snapshot chosen for a specific request. Never rebind it
+  // silently or offer to refresh a source that was just cleared.
+  void _afterMove(Map<String, dynamic> action) {
+    anchor = null;
+    final source = attachedRange;
+    if (source == null || source['sheetId'] != action['fromSheetId']) return;
+    final old = parseTarget(action['fromRange'] as String);
+    final range = parseTarget(source['range'] as String);
+    if (old == null ||
+        range == null ||
+        old.bottom < range.top ||
+        old.top > range.bottom ||
+        old.right < range.left ||
+        old.left > range.right) {
+      return;
+    }
+    setState(() => attachedRange = null);
+    if (assistantUi.surfaces.contains('workbook')) {
+      assistantUi.close('workbook');
+    }
+    notice(
+      'The attached cells moved. Choose Use workbook to attach their new location.',
+    );
+  }
+
   void openSource(String id, String range) {
     guard(() async {
       await sheetKey.currentState?.flush();
       if (!model.sheets.any((sheet) => sheet['id'] == id)) {
         throw StateError('The source worksheet is unavailable.');
       }
-      final (r, c) = parseCell(range.split(':').first);
+      final target = parseTarget(range);
+      if (target == null || target.sheetName != null) {
+        throw StateError('The source range is unavailable.');
+      }
       if (!mounted) return;
       setState(() {
         sheetId = id;
@@ -2598,7 +2628,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || sheetId != id) return;
-        sheetKey.currentState?.select(r, c);
+        sheetKey.currentState?.selectTarget(target);
       });
     });
   }
@@ -4850,6 +4880,10 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                         ...action,
                       });
                     },
+                    onCutCommand: (action) async {
+                      if (action['op'] == 'cutCells') await flush();
+                      return model.core.call(action);
+                    },
                     onPaste: (action) async {
                       await flush();
                       await model.mutate({
@@ -4857,6 +4891,9 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                         'baseRevision': model.revision,
                         ...action,
                       }, refreshDocument: true);
+                      if (mounted && action['move'] == true) {
+                        _afterMove(action);
+                      }
                     },
                     onGeometry: changeSheetGeometry,
                     onView: (action) async {

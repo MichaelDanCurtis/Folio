@@ -567,15 +567,7 @@ fn sheet_xml(
     }
     format!("{XML_HEAD}<worksheet xmlns=\"{S}\"><sheetData>{body}</sheetData>{merges}</worksheet>")
 }
-fn patch_sheet(
-    xml: &str,
-    sheet: &Value,
-    before: &Value,
-    calc: &Value,
-    errors: &Value,
-    pkg: &Package,
-    dynamic: &crate::xlsx_dynamic::Dynamic,
-) -> Result<String, String> {
+pub(crate) fn expand_shared(xml: &str, before: &Value) -> Result<String, String> {
     // Once any cell in a shared group changes, followers must no longer depend
     // on an old master that may be replaced or deleted. The imported projection
     // already contains each follower's expanded formula.
@@ -594,7 +586,19 @@ fn patch_sheet(
         let tag = raw(xml, f)[1..].split([' ', '/', '>']).next().unwrap();
         expanded.push((f.range(), format!("<{tag}>{}</{tag}>", esc(value))));
     }
-    let normalized = replace_ranges(xml, expanded);
+    Ok(replace_ranges(xml, expanded))
+}
+
+fn patch_sheet(
+    xml: &str,
+    sheet: &Value,
+    before: &Value,
+    calc: &Value,
+    errors: &Value,
+    pkg: &Package,
+    dynamic: &crate::xlsx_dynamic::Dynamic,
+) -> Result<String, String> {
+    let normalized = expand_shared(xml, before)?;
     let xml = normalized.as_str();
     let d = parse(xml)?;
     let data = d

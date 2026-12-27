@@ -113,6 +113,8 @@ class SheetView extends StatefulWidget {
   final Future<void> Function(Map<String, dynamic>)? onBorders;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>)? onCopy;
   final Future<void> Function(Map<String, dynamic>)? onPaste;
+  final Future<Map<String, dynamic>> Function(Map<String, dynamic>)?
+  onCutCommand;
   final Future<void> Function(Map<String, dynamic>)? onTable;
   final Future<void> Function(Map<String, dynamic>)? onSortRange;
   final Future<void> Function(Map<String, dynamic>)? onAutoFilter;
@@ -161,6 +163,7 @@ class SheetView extends StatefulWidget {
     this.onZoom,
     this.onCopy,
     this.onPaste,
+    this.onCutCommand,
     this.onTable,
     this.onSortRange,
     this.onAutoFilter,
@@ -546,6 +549,10 @@ class SheetViewState extends State<SheetView> {
   @override
   void didUpdateWidget(covariant SheetView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.revision != widget.revision ||
+        oldWidget.workspaceId != widget.workspaceId) {
+      _cut = null;
+    }
     if (oldWidget.sheet['id'] != widget.sheet['id'] ||
         oldWidget.workspaceId != widget.workspaceId) {
       extendSelectionMode = false;
@@ -1245,6 +1252,189 @@ class SheetViewState extends State<SheetView> {
   }
 
   bool _clipboardBusy = false;
+  ({String token, String sheet, String label, TableArea area})? _cut;
+
+  Future<void> cut() async {
+    if (_clipboardBusy || widget.onCutCommand == null) return;
+    _clipboardBusy = true;
+    final sheet = widget.sheet['id'] as String;
+    final area = selectionArea, range = selectedRange;
+    final scope = widget.workspaceId;
+    final label = "${widget.sheet['name']}!$range";
+    final command = widget.onCutCommand!;
+    String? captured;
+    try {
+      await flush();
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted ||
+          widget.sheet['id'] != sheet ||
+          widget.workspaceId != scope) {
+        return;
+      }
+      final revision = widget.revision;
+      final result = await command({
+        'op': 'cutCells',
+        'sheetId': sheet,
+        'range': range,
+        'workspaceId': scope,
+        'baseRevision': revision,
+      });
+      captured = result['token'] as String;
+      if (!mounted) return;
+      setState(() {
+        _cut = null;
+        painterToken = null;
+      });
+      if (widget.workspaceId != scope || widget.revision != revision) return;
+      await SheetClipboard.write(result, requireToken: true);
+      if (!mounted ||
+          widget.workspaceId != scope ||
+          widget.revision != revision) {
+        return;
+      }
+      setState(() {
+        _cut = (
+          token: result['token'] as String,
+          sheet: sheet,
+          label: label,
+          area: area,
+        );
+        extendSelectionMode = false;
+      });
+      captured = null;
+      gridFocus.requestFocus();
+    } catch (e) {
+      fail(e);
+    } finally {
+      _clipboardBusy = false;
+      if (captured != null) await _releaseCut(command, captured);
+    }
+  }
+
+  Future<void> _releaseCut(
+    Future<Map<String, dynamic>> Function(Map<String, dynamic>) command,
+    String token,
+  ) async {
+    try {
+      await command({'op': 'cancelCut', 'token': token});
+    } catch (e) {
+      if (mounted) fail(e);
+    }
+  }
+
+  void cancelCut() {
+    final token = _cut?.token;
+    if (token == null) return;
+    setState(() => _cut = null);
+    unawaited(_releaseCut(widget.onCutCommand!, token));
+    gridFocus.requestFocus();
+  }
+
+  BoxDecoration? _cutOutline(int r, int c) {
+    final cut = _cut;
+    if (cut == null ||
+        cut.sheet != widget.sheet['id'] ||
+        !cut.area.contains(r, c)) {
+      return null;
+    }
+    final a = cut.area;
+    const edge = BorderSide(color: Color(0xff126944), width: 2);
+    return BoxDecoration(
+      border: Border(
+        top: r == a.top ? edge : BorderSide.none,
+        bottom: r == a.bottom ? edge : BorderSide.none,
+        left: c == a.left ? edge : BorderSide.none,
+        right: c == a.right ? edge : BorderSide.none,
+      ),
+    );
+  }
+
+  Future<void> _move(Map<String, dynamic> action) async {
+    final token = action['token'];
+    if (_cut == null || _cut?.token != token) {
+      fail('This cut selection is no longer active. Cut the cells again.');
+      return;
+    }
+    bool current() =>
+        mounted &&
+        _cut?.token == token &&
+        widget.workspaceId == action['workspaceId'] &&
+        widget.sheet['id'] == action['sheetId'] &&
+        widget.revision == action['baseRevision'] &&
+        selectedRange == action['range'];
+    if (!current()) return;
+    final plan = await widget.onCutCommand!({'op': 'previewMove', ...action});
+    if (!current()) return;
+    final count = plan['replaceCount'] as int;
+    final destination = plan['range'] as String;
+    final linked = plan['linkedCount'] as int? ?? 0;
+    final confirm = count > 0 || linked > 0;
+    if (confirm && mounted) {
+      final location = "${plan['sheetName']}!$destination";
+      final message = [
+        if (count > 0)
+          "$location contains ${count == 1 ? 'one cell' : '$count cells'} with data, formatting or comments. Moving here will replace ${count == 1 ? 'it' : 'them'}.",
+        if (linked > 0)
+          "Moving to $location will update ${linked == 1 ? 'a linked table or value' : '$linked linked tables or values'} in your document.",
+      ].join('\n\n');
+      final replace = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(
+            count > 0 ? 'Replace existing cells?' : 'Update linked content?',
+          ),
+          content: Text(message),
+          actions: [
+            TextButton(
+              autofocus: true,
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const Key('replace-moved-cells'),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(count > 0 ? 'Replace' : 'Move'),
+            ),
+          ],
+        ),
+      );
+      if (!current()) return;
+      if (replace != true) {
+        gridFocus.requestFocus();
+        return;
+      }
+    }
+    // A clipboard owner can change while the overwrite dialog is open.
+    final last = await SheetClipboard.read();
+    if (!current()) return;
+    if (last?['token'] != token) {
+      cancelCut();
+      fail('The clipboard changed. No cells moved.');
+      return;
+    }
+    final cut = _cut!;
+    final a = cut.area;
+    await widget.onPaste!({
+      ...action,
+      'move': true,
+      'replace': confirm,
+      'fromSheetId': cut.sheet,
+      'fromRange':
+          '${cellAddress(a.top, a.left)}:${cellAddress(a.bottom, a.right)}',
+    });
+    if (!mounted ||
+        widget.sheet['id'] != action['sheetId'] ||
+        widget.workspaceId != action['workspaceId']) {
+      return;
+    }
+    setState(() => _cut = null);
+    if (selectedRange == action['range']) {
+      final target = parseTarget(destination);
+      if (target != null) await selectTarget(target);
+    }
+    if (mounted) gridFocus.requestFocus();
+  }
+
   Future<void> copy() async {
     if (_clipboardBusy || widget.onCopy == null) return;
     _clipboardBusy = true;
@@ -1259,6 +1449,12 @@ class SheetViewState extends State<SheetView> {
             widget.sheet['defaultColumnWidth'] ??
             columnMetrics.fitPixels(columnLayout.defaultExtent),
       });
+      if (mounted) {
+        setState(() {
+          _cut = null;
+          painterToken = null;
+        });
+      }
       await SheetClipboard.write(copied);
       if (mounted) gridFocus.requestFocus();
     } catch (e) {
@@ -1288,6 +1484,7 @@ class SheetViewState extends State<SheetView> {
       });
       if (!mounted) return;
       setState(() {
+        _cut = null;
         painterToken = copied['token'] as String?;
         painterSticky = sticky;
       });
@@ -1339,11 +1536,37 @@ class SheetViewState extends State<SheetView> {
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted || widget.workspaceId != workspaceId) return;
       final revision = widget.revision;
-      final data = await SheetClipboard.read(textOnly: textOnly);
-      if (data == null ||
-          !mounted ||
+      final pending = _cut?.token;
+      final data = await SheetClipboard.read(
+        textOnly: textOnly && pending == null,
+      );
+      if (!mounted ||
           widget.sheet['id'] != id ||
           widget.workspaceId != workspaceId) {
+        return;
+      }
+      if (pending != null && _cut?.token != pending) return;
+      if (pending != null && data?['token'] != pending) {
+        cancelCut();
+        fail(
+          'The clipboard changed. No cells moved. Paste again to use the new clipboard.',
+        );
+        return;
+      }
+      if (data == null) return;
+      if (pending != null ||
+          data['token']?.toString().startsWith('folio-cut-') == true) {
+        if (mode != 'all' || transpose || skipBlanks || textOnly) {
+          fail('Paste moves all cut cells. Use Copy for Paste Special.');
+          return;
+        }
+        await _move({
+          'sheetId': id,
+          'workspaceId': workspaceId,
+          'baseRevision': revision,
+          'range': range,
+          'token': data['token'],
+        });
         return;
       }
       await widget.onPaste!({
@@ -1429,7 +1652,11 @@ class SheetViewState extends State<SheetView> {
 
   Future<void> cellMenu(int r, int c, Offset position) async {
     try {
-      if (!await select(r, c, extend: false) || !mounted) return;
+      // Right-clicking inside a selection acts on the whole selection.
+      if (!selectionArea.contains(r, c) && !await select(r, c, extend: false)) {
+        return;
+      }
+      if (!mounted) return;
       final address = cellAddress(r, c), id = widget.sheet['id'];
       final review = cellReview(widget.sheet, address);
       final result = await showMenu<String>(
@@ -1439,14 +1666,17 @@ class SheetViewState extends State<SheetView> {
           MediaQuery.sizeOf(context),
         ),
         items: [
+          if (widget.onCutCommand != null)
+            const PopupMenuItem(value: 'cut', child: Text('Cut')),
           if (widget.onCopy != null)
             const PopupMenuItem(value: 'copy', child: Text('Copy')),
           if (widget.onPaste != null) ...[
             const PopupMenuItem(value: 'paste', child: Text('Paste')),
-            const PopupMenuItem(
-              value: 'special',
-              child: Text('Paste special…'),
-            ),
+            if (_cut == null)
+              const PopupMenuItem(
+                value: 'special',
+                child: Text('Paste special…'),
+              ),
           ],
           if (widget.onCopy != null || widget.onPaste != null)
             const PopupMenuDivider(),
@@ -1476,7 +1706,9 @@ class SheetViewState extends State<SheetView> {
         ],
       );
       if (!mounted || widget.sheet['id'] != id || result == null) return;
-      if (result == 'copy') {
+      if (result == 'cut') {
+        await cut();
+      } else if (result == 'copy') {
         await copy();
       } else if (result == 'paste') {
         await paste();
@@ -1498,6 +1730,10 @@ class SheetViewState extends State<SheetView> {
   }
 
   Future<void> pasteSpecial() async {
+    if (_cut != null) {
+      fail('Paste moves all cut cells. Use Copy for Paste Special.');
+      return;
+    }
     var mode = 'all', transpose = false, skipBlanks = false;
     final accepted = await showDialog<bool>(
       context: context,
@@ -2233,6 +2469,10 @@ class SheetViewState extends State<SheetView> {
       setExtendSelection(!extendSelectionMode);
       return KeyEventResult.handled;
     }
+    if (k == LogicalKeyboardKey.escape && _cut != null) {
+      cancelCut();
+      return KeyEventResult.handled;
+    }
     if (k == LogicalKeyboardKey.escape && painterToken != null) {
       stopFormatPainter();
       return KeyEventResult.handled;
@@ -2308,6 +2548,10 @@ class SheetViewState extends State<SheetView> {
         } else {
           paste();
         }
+        return KeyEventResult.handled;
+      }
+      if (k == LogicalKeyboardKey.keyX && widget.onCutCommand != null) {
+        cut();
         return KeyEventResult.handled;
       }
       if (k == LogicalKeyboardKey.keyC) {
@@ -3670,6 +3914,19 @@ class SheetViewState extends State<SheetView> {
                       children: [
                         Row(
                           children: [
+                            if (widget.onCutCommand != null)
+                              IconButton(
+                                key: const Key('cut-cells'),
+                                tooltip: 'Cut cells',
+                                constraints: const BoxConstraints(
+                                  minWidth: 32,
+                                  minHeight: 40,
+                                ),
+                                padding: const EdgeInsets.all(4),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: cut,
+                                icon: const Icon(Icons.content_cut, size: 20),
+                              ),
                             IconButton(
                               tooltip: 'Copy cells',
                               constraints: const BoxConstraints(
@@ -3697,6 +3954,7 @@ class SheetViewState extends State<SheetView> {
                               child: PopupMenuButton<String>(
                                 key: const Key('paste-cells-menu'),
                                 tooltip: 'Paste options',
+                                enabled: _cut == null,
                                 icon: const Icon(
                                   Icons.arrow_drop_down,
                                   size: 18,
@@ -4550,6 +4808,46 @@ class SheetViewState extends State<SheetView> {
             ],
           ),
         ),
+        if (_cut case final cut?)
+          Material(
+            key: const Key('cut-cells-status'),
+            color: const Color(0xffe9f5ed),
+            child: Padding(
+              padding: const EdgeInsets.only(left: 14, right: 8),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.content_cut,
+                    size: 16,
+                    color: Color(0xff11633e),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        'Move ${cut.label} · Select a destination and paste',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Color(0xff16462d),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => paste(),
+                    child: const Text('Paste here'),
+                  ),
+                  TextButton(
+                    onPressed: cancelCut,
+                    child: const Text('Cancel (Esc)'),
+                  ),
+                ],
+              ),
+            ),
+          ),
         if (extendSelectionMode)
           Container(
             key: const Key('extend-selection-status'),
@@ -5056,7 +5354,9 @@ class SheetViewState extends State<SheetView> {
                             key: Key('sheet-frame-$a'),
                             foregroundDecoration:
                                 outline ??
-                                (browsing ? null : spillOutline(r, c)),
+                                (browsing
+                                    ? null
+                                    : _cutOutline(r, c) ?? spillOutline(r, c)),
                             decoration: BoxDecoration(
                               color: active || inRange
                                   ? Color.alphaBlend(

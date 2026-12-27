@@ -1831,7 +1831,13 @@ impl Core {
     /// snapshot; see `delta`.
     pub fn dispatch(&mut self, r: Value) -> Result<Value, String> {
         self.want_delta = r.get("delta").and_then(Value::as_u64);
+        let epoch = self.epoch;
         let result = self.dispatch_op(r);
+        // A cut describes exactly one state of this workbook. A staged edit
+        // consumes the cut only when the layout transaction commits here.
+        if epoch != self.epoch && self.clipboard.as_ref().is_some_and(|s| s.cut) {
+            self.clipboard = None;
+        }
         self.want_delta = None;
         result
     }
@@ -1873,7 +1879,7 @@ impl Core {
                 | "documentNotesText"
                 | "documentImage"
                 | "compatibilityReport"
-                | "copyCells"
+                | "previewMove"
                 | "previewNumberFormat"
                 | "validationEntryCheck"
                 | "validationChoices"
@@ -3556,7 +3562,25 @@ impl Core {
                     &self.calculator.display.palette,
                 ))
             }
-            "copyCells" => {
+            "cancelCut" => {
+                if self
+                    .clipboard
+                    .as_ref()
+                    .is_some_and(|s| s.cut && r["token"] == s.token)
+                {
+                    self.clipboard = None;
+                }
+                Ok(json!({}))
+            }
+            "previewMove" => {
+                crate::sheet_move::preview(&self.workspace, &r, self.clipboard.as_deref())
+            }
+            "copyCells" | "cutCells" => {
+                if r.get("workspaceId")
+                    .is_some_and(|id| *id != self.workspace["id"])
+                {
+                    return Err("The active workbook changed. Select the cells again.".into());
+                }
                 if r.get("baseRevision")
                     .is_some_and(|v| *v != self.workspace["revision"])
                 {
@@ -3585,13 +3609,17 @@ impl Core {
                 {
                     return Err("The workbook changed. Paste again.".into());
                 }
-                let pkg = crate::office::Package::from_bytes(self.clipboard_package()?)?;
-                let (next, updated) = crate::sheet_clipboard::paste(
-                    &self.workspace,
-                    &r,
-                    self.clipboard.as_deref(),
-                    pkg,
-                )?;
+                let (next, updated) = if r["move"] == true {
+                    crate::sheet_move::apply(&self.workspace, &r, self.clipboard.as_deref())?
+                } else {
+                    let pkg = crate::office::Package::from_bytes(self.clipboard_package()?)?;
+                    crate::sheet_clipboard::paste(
+                        &self.workspace,
+                        &r,
+                        self.clipboard.as_deref(),
+                        pkg,
+                    )?
+                };
                 self.commit_projected_edit(
                     next,
                     updated,
