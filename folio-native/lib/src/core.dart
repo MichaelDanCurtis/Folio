@@ -339,6 +339,10 @@ class WorkspaceModel extends ChangeNotifier {
       documentSession++;
     }
     if (refreshDocument) documentEpoch++;
+    _scheduleSave();
+  }
+
+  void _scheduleSave() {
     saveStatus = recoveryBlocked
         ? 'Save a copy to keep your changes'
         : 'Saving…';
@@ -350,6 +354,76 @@ class WorkspaceModel extends ChangeNotifier {
         error = e.toString();
         saveStatus = 'Save failed';
         _changed();
+      }),
+    );
+  }
+
+  Map<String, dynamic> get _transferVersion => {
+    'epoch': snapshot['epoch'],
+    'id': workspace['id'],
+    'revision': revision,
+  };
+
+  /// Preview and commit both go through the two tab queues. The engine
+  /// verifies both versions again after acquiring its own ordered locks.
+  Future<Map<String, dynamic>> transferWorksheet(
+    WorkspaceModel target, {
+    required Map<String, dynamic> request,
+    Map<String, dynamic>? preview,
+  }) async {
+    if (core.session == target.core.session) {
+      throw StateError('Select a different workbook.');
+    }
+    final first = (core.session ?? '').compareTo(target.core.session ?? '') < 0;
+    final a = first ? core : target.core, b = first ? target.core : core;
+    return a.transaction(
+      (firstCall) => b.transaction((secondCall) async {
+        for (final model in [this, target]) {
+          if (model._disposed ||
+              model._closedRecovery ||
+              model.recoveryBlocked ||
+              model._documentSaveError != null) {
+            throw StateError(
+              'Save both workbooks and review the transfer again.',
+            );
+          }
+        }
+        final call = first ? firstCall : secondCall;
+        final sourceVersion = preview?['source'] ?? _transferVersion;
+        final targetVersion = preview?['target'] ?? target._transferVersion;
+        final result = await call({
+          ...request,
+          'op': 'transferSheet',
+          'targetSession': target.core.session,
+          'source': sourceVersion,
+          'target': targetVersion,
+          'preview': preview == null,
+          if (preview != null) 'approved': preview['plan'],
+          if (preview != null) 'targetRecovery': target.recoveryPath,
+        });
+        if (preview == null) {
+          return {
+            'plan': result['plan'],
+            'source': sourceVersion,
+            'target': targetVersion,
+          };
+        }
+        // Publish both snapshots before notifying either screen. Moving a
+        // sheet never edits the linked document, so retain its selection.
+        target._adopt(
+          Map<String, dynamic>.from(result['target']),
+          statesCurrent: true,
+        );
+        if (result['source'] case final Map source) {
+          _adopt(Map<String, dynamic>.from(source), statesCurrent: true);
+        }
+        // The engine wrote the destination recovery before publishing the
+        // move, so even a crash during source autosave keeps a complete copy.
+        target._saveTimer?.cancel();
+        target.saveStatus = 'Saved on this Mac';
+        target._changed();
+        if (result['source'] != null) _scheduleSave();
+        return result;
       }),
     );
   }

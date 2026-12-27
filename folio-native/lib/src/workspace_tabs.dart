@@ -352,12 +352,14 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
   /// Records the open tabs so the next launch restores them.
   void _remember({
     Set<WorkspaceTab> discarded = const {},
-    bool quitting = false,
+    bool requiredForRecovery = false,
+    WorkspaceTab? pending,
   }) {
     final file = File('${widget.dataDirectory}/tabs.json');
     final open = [
       for (final tab in tabs)
         if (!discarded.contains(tab)) tab,
+      ?pending,
     ];
     try {
       if (open.isEmpty ||
@@ -383,14 +385,14 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
       );
       temp.renameSync(file.path);
     } on FileSystemException {
-      // The tab list is a convenience; each workspace has its own recovery.
-      // On Quit, keep all editors open if the session cannot be saved.
-      if (quitting) rethrow;
+      // Quitting and moving sheets depend on every recovery file being
+      // reachable after a restart. Fail before removing any user data.
+      if (requiredForRecovery) rethrow;
     }
   }
 
-  String _newId() {
-    if (!tabs.any((t) => t.id == 'main')) return 'main';
+  String _newId({bool reuseMain = true}) {
+    if (reuseMain && !tabs.any((t) => t.id == 'main')) return 'main';
     final random = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
     var id = 't$random';
     while (tabs.any((t) => t.id == id) ||
@@ -415,6 +417,70 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
     if (index < 0 || index >= tabs.length || index == active) return;
     setState(() => active = index);
     _publishActive();
+  }
+
+  /// Make a new tab discoverable on relaunch before the engine writes its
+  /// recovery. Existing targets can also be missing after a prior I/O error.
+  void rememberTransferDestination(WorkspaceTab target) {
+    if (!_busy || _quitPrepared || target == current) {
+      throw StateError('The destination changed. Review the transfer again.');
+    }
+    try {
+      _remember(
+        requiredForRecovery: true,
+        pending: tabs.contains(target) ? null : target,
+      );
+    } on FileSystemException {
+      throw StateError(
+        'Could not save the open file list. Neither workbook changed. Check available storage and try again.',
+      );
+    }
+  }
+
+  /// Keep both sessions open until the engine publishes the transfer.
+  /// A blank destination is opened privately and becomes a tab on success.
+  Future<T?> withTransferDestination<T extends Object>(
+    WorkspaceTab source,
+    WorkspaceTab? destination,
+    Future<T?> Function(WorkspaceTab target) apply,
+  ) async {
+    if (_busy ||
+        _quitPrepared ||
+        source != current ||
+        (destination != null &&
+            (!tabs.contains(destination) || destination == source))) {
+      throw StateError('The open files changed. Review the destination again.');
+    }
+    _busy = true;
+    try {
+      final target = destination ?? await _emptyTransferTab();
+      try {
+        final result = await apply(target);
+        if (destination == null) {
+          if (result == null) {
+            await _release(target);
+          } else if (mounted) {
+            setState(() => tabs.add(target));
+            _remember();
+          }
+        }
+        return result;
+      } catch (_) {
+        if (destination == null) {
+          await _release(target);
+          if (mounted) _remember();
+        }
+        rethrow;
+      }
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<WorkspaceTab> _emptyTransferTab() async {
+    final id = _newId(reuseMain: false);
+    final model = await openWorkspaceTab(widget.dataDirectory, id);
+    return WorkspaceTab(id, model, spreadsheet: true);
   }
 
   /// Opens a blank workspace in a new tab and brings it to the front.
@@ -500,7 +566,7 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
             ? null
             : (discarded) {
                 _select(tabs.indexOf(front));
-                _remember(discarded: discarded, quitting: true);
+                _remember(discarded: discarded, requiredForRecovery: true);
               },
       );
       if (!accepted || !mounted) return false;

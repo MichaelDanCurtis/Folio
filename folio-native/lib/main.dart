@@ -58,6 +58,7 @@ import 'src/sheet_view.dart';
 import 'src/sheet_formula_point.dart';
 import 'src/sheet_go_to.dart' show parseTarget;
 import 'src/sheet_zoom.dart';
+import 'src/sheet_transfer.dart';
 import 'src/sheet_status.dart';
 import 'src/table_controls.dart' show VisibleRows, VisibleColumns;
 import 'src/sheet_reviews.dart';
@@ -981,6 +982,12 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         enabled: model.sheets.length < 30,
         child: const Text('Duplicate sheet'),
       ),
+      if (widget.tab != null)
+        const PopupMenuItem(
+          key: Key('sheet-transfer'),
+          value: 'transfer',
+          child: Text('Move or copy to workbook…'),
+        ),
       const PopupMenuDivider(),
       PopupMenuItem(
         value: 'delete',
@@ -988,6 +995,54 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         child: const Text('Delete sheet'),
       ),
     ];
+  }
+
+  Future<void> transferWorksheet(Map sheet) async {
+    final host = context.findAncestorStateOfType<WorkspaceTabsState>();
+    final tab = widget.tab;
+    if (host == null || tab == null || !widget.active) return;
+    final result = await showSheetTransfer(
+      context,
+      host: host,
+      source: tab,
+      sheet: sheet,
+      prepare: (tab) async {
+        final screen = tab.key.currentState as WorkspaceScreenState?;
+        if (screen == null ||
+            screen._fileCommandBusy ||
+            screen._leavingWorkspace ||
+            screen._closePrepared) {
+          throw StateError('Finish the current file operation and try again.');
+        }
+        await screen.filesReady;
+        await screen.flush();
+      },
+    );
+    if (result == null || !mounted || !host.mounted) return;
+    final dest = result.tab;
+    host.select(host.tabs.indexOf(dest));
+    await WidgetsBinding.instance.endOfFrame;
+    final screen = dest.key.currentState as WorkspaceScreenState?;
+    if (screen == null || !screen.mounted) return;
+    await screen._showTransferredSheet(result.id, result.moved);
+  }
+
+  Future<void> _showTransferredSheet(String id, bool moved) async {
+    if (!model.sheets.any((s) => s['id'] == id)) return;
+    setState(() {
+      sheetId = id;
+      spreadsheet = true;
+      selectedCell = 'A1';
+    });
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || !widget.active || sheetId != id) return;
+    await sheetKey.currentState?.select(0, 0, extend: false);
+    sheetKey.currentState?.gridFocus.requestFocus();
+    notice(
+      moved
+          ? 'Sheet moved. Save both files to keep the change.'
+          : 'Sheet copied. The original is unchanged.',
+    );
   }
 
   Future<void> sheetAction(Map sheet, String action) async {
@@ -1025,6 +1080,8 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
           'name': name,
         }, target: id);
       }
+    } else if (action == 'transfer') {
+      await transferWorksheet(sheet);
     } else if (action == 'duplicate') {
       await flush();
       final before = model.sheets.length;
