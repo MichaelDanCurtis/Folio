@@ -2039,7 +2039,12 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     if (!await confirmExportImpacts(format)) return false;
     final destination = await getSaveLocation(
       initialDirectory: current == null ? null : File(current.path).parent.path,
-      suggestedName: current?.name ?? '${model.workspace['title']}.$format',
+      suggestedName: suggestedSaveName(
+        model.workspace['title'] as String,
+        format,
+        source: current,
+        macOS: Platform.isMacOS,
+      ),
       acceptedTypeGroups: [
         XTypeGroup(
           label: switch (kind) {
@@ -2080,10 +2085,11 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   Future<void> saveCopy() async {
     await flush();
     final destination = await getSaveLocation(
-      // NSSavePanel adds the custom file type's extension itself.
-      suggestedName: Platform.isMacOS
-          ? '${model.workspace['title']}'
-          : '${model.workspace['title']}.folio',
+      suggestedName: suggestedSaveName(
+        model.workspace['title'] as String,
+        'folio',
+        macOS: Platform.isMacOS,
+      ),
       acceptedTypeGroups: const [
         XTypeGroup(label: 'Folio workspace', extensions: ['folio']),
       ],
@@ -2481,7 +2487,12 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     }
     await flush();
     final dest = await getSaveLocation(
-      suggestedName: '${model.workspace['title']}.pdf',
+      suggestedName: suggestedSaveName(
+        model.workspace['title'] as String,
+        'pdf',
+        source: activeWorkingFile,
+        macOS: Platform.isMacOS,
+      ),
       acceptedTypeGroups: const [
         XTypeGroup(label: 'PDF', extensions: ['pdf']),
       ],

@@ -7,6 +7,27 @@ const fileAccessChannel = MethodChannel('folio/file-access');
 
 enum WorkingFileKind { folio, docx, xlsx }
 
+/// A name for the chooser only. Never alter a path selected by the user.
+/// NSSavePanel appends Folio's custom extension even when the suggestion
+/// includes it. Standard Office and PDF types use their complete filenames.
+String suggestedSaveName(
+  String title,
+  String format, {
+  WorkingFile? source,
+  required bool macOS,
+}) {
+  final name = source?.name ?? title;
+  final suffix = '.${source?.format ?? format}';
+  final hasSuffix =
+      name.length > suffix.length && name.toLowerCase().endsWith(suffix);
+  final stem = hasSuffix
+      ? name.substring(0, name.length - suffix.length)
+      : name;
+  if (macOS && format == 'folio') return stem;
+  if (hasSuffix && (source == null || source.format == format)) return name;
+  return '$stem.$format';
+}
+
 WorkingFileKind workingFileKindForPath(String path) =>
     switch (path.split('.').last.toLowerCase()) {
       'folio' => WorkingFileKind.folio,

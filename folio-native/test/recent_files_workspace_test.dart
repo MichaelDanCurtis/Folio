@@ -151,6 +151,10 @@ void main() {
       final doc = '${dir.path}/report.docx';
       choices.add(doc);
       await drive(() => command(WorkspaceFileCommand.saveAs));
+      choices.add(null);
+      await drive(() => command(WorkspaceFileCommand.exportPdf));
+      expect(suggestions.last, 'report.pdf');
+      expect(screen.activeWorkingFile!.path, doc);
       await drive(() => screen.preserveCurrent());
       expect(File(copy.path).readAsBytesSync(), bytes);
 
@@ -208,7 +212,15 @@ void main() {
       final recovered = '${dir.path}/recovered.folio';
       choices.add(recovered);
       await drive(() => command(WorkspaceFileCommand.save));
-      expect(suggestions.last, endsWith('.folio'));
+      final title = model.workspace['title'] as String;
+      expect(suggestions.last, Platform.isMacOS ? title : '$title.folio');
+      expect(screen.activeWorkingFile!.path, recovered);
+      choices.add(null);
+      await drive(() => command(WorkspaceFileCommand.saveAs));
+      expect(
+        suggestions.last,
+        Platform.isMacOS ? 'recovered' : 'recovered.folio',
+      );
       expect(screen.activeWorkingFile!.path, recovered);
       expect(File(copy.path).readAsBytesSync(), bytes);
       await drive(() => command(WorkspaceFileCommand.newWorkspace));

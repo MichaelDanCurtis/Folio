@@ -4,6 +4,42 @@ import 'package:folio_native/src/working_files.dart';
 
 void main() {
   test(
+    'save panel appends the workspace extension once and retains dotted source names',
+    () {
+      String suggest(
+        String name,
+        String format, {
+        bool mac = true,
+        bool saved = false,
+      }) => suggestedSaveName(
+        name,
+        format,
+        macOS: mac,
+        source: saved
+            ? WorkingFile(
+                kind: workingFileKindForPath(name),
+                path: '/saved/$name',
+                fingerprint: 'test',
+                revision: 0,
+              )
+            : null,
+      );
+      expect(suggest('Q3.1', 'folio'), 'Q3.1');
+      expect(suggest('Q3.1', 'folio', mac: false), 'Q3.1.folio');
+      expect(suggest('Q3.1.folio', 'folio'), 'Q3.1');
+      expect(suggest('Q3.1.FOLIO', 'folio', saved: true), 'Q3.1');
+      expect(
+        suggest('Q3.1.folio', 'folio', mac: false, saved: true),
+        'Q3.1.folio',
+      );
+      expect(suggest('Q3.1.DOCX', 'docx', saved: true), 'Q3.1.DOCX');
+      expect(suggest('Q3.1.xlsx', 'xlsx', saved: true), 'Q3.1.xlsx');
+      expect(suggest('Q3.1.docx', 'pdf', saved: true), 'Q3.1.pdf');
+      expect(suggest('Q3.1.dotx', 'pdf', saved: true), 'Q3.1.pdf');
+      expect(suggest('Q3.1.folio', 'pdf', saved: true), 'Q3.1.pdf');
+    },
+  );
+  test(
     'first-save tracking persists, distinguishes parts, and treats unknown recovery as unsaved',
     () async {
       final dir = await Directory.systemTemp.createTemp('folio-untitled-');
