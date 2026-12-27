@@ -125,6 +125,67 @@ fn bind_rules(sheets: &mut Value, projection: &Value) {
         }
     }
 }
+// Used both when an existing native sheet first gains an XLSX package and
+// when an older recovery is reopened. A relaunch must not look like an edit.
+fn hydrate_sheet_metadata(w: &mut Value, pkg: &crate::office::Package) -> Result<(), String> {
+    for key in ["sheets", "baseline"] {
+        let sheets = if key == "sheets" {
+            &mut w["sheets"]
+        } else {
+            &mut w["officeWorkbook"]["baseline"]
+        };
+        if let Some(sheets) = sheets.as_array_mut() {
+            for sheet in sheets {
+                if let Some(path) = sheet["officePath"].as_str().map(String::from) {
+                    if sheet.get(crate::sheet_reviews::KEY).is_none() {
+                        crate::xlsx_reviews::read(pkg, &path, sheet)?;
+                    }
+                    crate::xlsx_pivots::read(pkg, &path, sheet);
+                    crate::conditional_format::hydrate(pkg, &path, sheet)?;
+                    if sheet.get(crate::cell_watches::KEY).is_none() {
+                        crate::cell_watches::read(pkg, &path, sheet)?;
+                    }
+                    if sheet.get(crate::scenarios::KEY).is_none() {
+                        crate::scenarios::read(pkg, &path, sheet)?;
+                    }
+                    crate::sheet_geometry::read_merges(pkg, &path, sheet)?;
+                }
+                if sheet.get("dataValidations").is_none() {
+                    if let Some(path) = sheet["officePath"].as_str().map(String::from) {
+                        crate::data_validation::read(pkg, &path, sheet)?;
+                    }
+                }
+                if sheet.get("frozenPane").is_none() {
+                    if let Some(path) = sheet["officePath"].as_str().map(String::from) {
+                        crate::sheet_view::read(pkg, &path, sheet)?;
+                    }
+                }
+                if sheet.get("tables").is_none() {
+                    if let Some(path) = sheet["officePath"].as_str() {
+                        let (tables, hidden) = crate::xlsx_tables::read(pkg, path)?;
+                        sheet["tables"] = json!(tables);
+                        sheet["hiddenRows"] = json!(hidden);
+                    }
+                }
+                if sheet.get("autoFilter").is_none() {
+                    if let Some(path) = sheet["officePath"].as_str().map(String::from) {
+                        crate::sheet_filter::read(pkg, &path, sheet)?;
+                    }
+                }
+                if sheet.get("rowHeights").is_none() && sheet.get("columnWidths").is_none() {
+                    if let Some(path) = sheet["officePath"].as_str().map(String::from) {
+                        crate::sheet_geometry::read(pkg, &path, sheet)?;
+                    }
+                }
+                if let Some(path) = sheet["officePath"].as_str().map(String::from) {
+                    crate::sheet_geometry::hydrate_modes(pkg, &path, sheet)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str, String> {
     v[key].as_str().ok_or(format!("Missing {key}"))
 }
@@ -968,6 +1029,8 @@ impl Core {
         );
         crate::file_state::replace_package(&mut next, "officeWorkbook", &id);
         next["officeWorkbook"]["baseline"] = next["sheets"].clone();
+        crate::xlsx_styles::hydrate_from_projection(&mut next, &updated, &projection)?;
+        hydrate_sheet_metadata(&mut next, &updated)?;
         validate(&next)?;
         self.packages.insert(id, Arc::new(updated));
         self.commit(next)
@@ -2373,71 +2436,7 @@ impl Core {
                 {
                     crate::iteration::hydrate(&mut w["officeWorkbook"], pkg);
                     crate::xlsx_styles::hydrate(&mut w, pkg)?;
-                    for key in ["sheets", "baseline"] {
-                        let sheets = if key == "sheets" {
-                            &mut w["sheets"]
-                        } else {
-                            &mut w["officeWorkbook"]["baseline"]
-                        };
-                        if let Some(sheets) = sheets.as_array_mut() {
-                            for sheet in sheets {
-                                if let Some(path) = sheet["officePath"].as_str().map(String::from) {
-                                    if sheet.get(crate::sheet_reviews::KEY).is_none() {
-                                        crate::xlsx_reviews::read(pkg, &path, sheet)?;
-                                    }
-                                    crate::xlsx_pivots::read(pkg, &path, sheet);
-                                    crate::conditional_format::hydrate(pkg, &path, sheet)?;
-                                    if sheet.get(crate::cell_watches::KEY).is_none() {
-                                        crate::cell_watches::read(pkg, &path, sheet)?;
-                                    }
-                                    if sheet.get(crate::scenarios::KEY).is_none() {
-                                        crate::scenarios::read(pkg, &path, sheet)?;
-                                    }
-                                    crate::sheet_geometry::read_merges(pkg, &path, sheet)?;
-                                }
-                                if sheet.get("dataValidations").is_none() {
-                                    if let Some(path) =
-                                        sheet["officePath"].as_str().map(String::from)
-                                    {
-                                        crate::data_validation::read(pkg, &path, sheet)?;
-                                    }
-                                }
-                                if sheet.get("frozenPane").is_none() {
-                                    if let Some(path) =
-                                        sheet["officePath"].as_str().map(String::from)
-                                    {
-                                        crate::sheet_view::read(pkg, &path, sheet)?;
-                                    }
-                                }
-                                if sheet.get("tables").is_none() {
-                                    if let Some(path) = sheet["officePath"].as_str() {
-                                        let (tables, hidden) = crate::xlsx_tables::read(pkg, path)?;
-                                        sheet["tables"] = json!(tables);
-                                        sheet["hiddenRows"] = json!(hidden);
-                                    }
-                                }
-                                if sheet.get("autoFilter").is_none() {
-                                    if let Some(path) =
-                                        sheet["officePath"].as_str().map(String::from)
-                                    {
-                                        crate::sheet_filter::read(pkg, &path, sheet)?;
-                                    }
-                                }
-                                if sheet.get("rowHeights").is_none()
-                                    && sheet.get("columnWidths").is_none()
-                                {
-                                    if let Some(path) =
-                                        sheet["officePath"].as_str().map(String::from)
-                                    {
-                                        crate::sheet_geometry::read(pkg, &path, sheet)?;
-                                    }
-                                }
-                                if let Some(path) = sheet["officePath"].as_str().map(String::from) {
-                                    crate::sheet_geometry::hydrate_modes(pkg, &path, sheet)?;
-                                }
-                            }
-                        }
-                    }
+                    hydrate_sheet_metadata(&mut w, pkg)?;
                 }
                 if let Some(pkg) = w["officeDocument"]["packageId"]
                     .as_str()

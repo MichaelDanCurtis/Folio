@@ -478,7 +478,12 @@ fn legacy_string_values(
 /// Upgrade only unchanged projected fields in older workspaces. Source XML is
 /// authoritative for omitted metadata; actual user edits remain overrides.
 pub fn hydrate(workspace: &mut Value, pkg: &Package) -> Result<(), String> {
-    if let Some(warnings) = workspace["officeWorkbook"]["report"]["warnings"].as_array_mut() {
+    if let Some(warnings) = workspace
+        .get_mut("officeWorkbook")
+        .and_then(|w| w.get_mut("report"))
+        .and_then(|r| r.get_mut("warnings"))
+        .and_then(Value::as_array_mut)
+    {
         for warning in warnings {
             if warning.as_str() == Some(crate::xlsx::DATE1904_LEGACY_WARNING) {
                 *warning = json!(crate::xlsx::DATE1904_NOTICE);
@@ -487,6 +492,14 @@ pub fn hydrate(workspace: &mut Value, pkg: &Package) -> Result<(), String> {
     }
 
     let projected = crate::xlsx::import(pkg)?.0;
+    hydrate_from_projection(workspace, pkg, &projected)
+}
+
+pub(crate) fn hydrate_from_projection(
+    workspace: &mut Value,
+    pkg: &Package,
+    projected: &Value,
+) -> Result<(), String> {
     let before = workspace["officeWorkbook"]["baseline"].clone();
     let Some(old_sheets) = before.as_array() else {
         return Ok(());

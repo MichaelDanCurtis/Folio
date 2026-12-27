@@ -152,6 +152,24 @@ void main() {
       expect(source.model.sheets, hasLength(1));
       await app.drive(original.flush);
       await app.drive(source.flush);
+      app.picked = '${app.root.path}/Receiving.xlsx';
+      await app.command(WorkspaceFileCommand.save);
+      expect(app.host.current.hasChanges, isFalse);
+      await app.select(1);
+      app.picked = '${app.root.path}/Sending.xlsx';
+      await app.command(WorkspaceFileCommand.save);
+      expect(app.host.current.hasChanges, isFalse);
+      await app.stop();
+      await app.launch();
+      expect(app.host.tabs, hasLength(2));
+      for (final tab in app.host.tabs) {
+        expect(tab.hasChanges, isFalse, reason: tab.title);
+      }
+      await app.select(0);
+      expect(app.host.current.title, 'Receiving.xlsx');
+      await app.cell('A1', '42');
+      await app.drive(app.screen.flush);
+      expect(app.host.current.hasChanges, isTrue);
     },
     variant: mac,
   );

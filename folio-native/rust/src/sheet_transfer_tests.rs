@@ -708,3 +708,50 @@ fn inserting_a_new_sheet_cannot_silently_change_three_dimensional_totals() {
     let result = from.transfer_sheet(&mut to, &r).unwrap();
     assert_eq!(result["target"]["calculated"][&total]["A1"], 25.0);
 }
+
+#[test]
+fn saving_and_relaunching_a_transfer_keeps_each_working_file_clean() {
+    let mut from = blank();
+    let mut to = blank();
+    for c in [&mut from, &mut to] {
+        add(c);
+        rename(c, 0, "April");
+        rename(c, 1, "Rates");
+    }
+    cells(
+        &mut from,
+        0,
+        &[
+            ("B2", "125"),
+            ("B3", "173"),
+            ("B4", "110"),
+            ("B6", "=SUM(B2:B4)"),
+            ("C6", "=B6+Rates!B2"),
+            ("D6", "=April!B6"),
+        ],
+    );
+    cells(&mut from, 1, &[("B2", "10")]);
+    cells(&mut to, 1, &[("B2", "50")]);
+    cells(&mut to, 0, &[("A1", "Existing April"), ("B1", "201")]);
+    to.dispatch(json!({"op":"formatCells","sheetId":id(&to,0),"addresses":["B1"],"style":{"bold":true,"fill":"#FFCC00"}})).unwrap();
+    let request = request(&mut from, &mut to, 0, "move");
+    let r = approve(&mut from, &mut to, request);
+    from.transfer_sheet(&mut to, &r).unwrap();
+    for (name, c) in [("sent", &mut from), ("received", &mut to)] {
+        c.dispatch(json!({"op":"undo"})).unwrap();
+        c.dispatch(json!({"op":"redo"})).unwrap();
+        let path = output(&format!("relaunch-{name}.folio"));
+        let before = c.snapshot();
+        let written = c
+            .dispatch(json!({"op":"exportOffice","format":"xlsx",
+            "path":output(&format!("relaunch-{name}.xlsx"))}))
+            .unwrap();
+        assert_eq!(written["contentSignature"], before["fileStates"]["xlsx"]);
+        c.dispatch(json!({"op":"save","path":path})).unwrap();
+        let mut other = blank();
+        let after = other.dispatch(json!({"op":"load","path":path})).unwrap();
+        assert_eq!(after["calculated"], before["calculated"]);
+        assert_eq!(after["workspace"], before["workspace"], "{name}");
+        assert_eq!(after["fileStates"], before["fileStates"], "{name}");
+    }
+}
