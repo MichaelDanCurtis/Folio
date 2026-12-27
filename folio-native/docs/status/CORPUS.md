@@ -73,8 +73,8 @@ All 387 hashes matched the pinned list. The before column was measured on the st
 | DOCX with at least 99% word overlap | 78 of 92 | 88 of 94 |
 | XLSX opened | 282 of 291 | 282 of 291 |
 | XLSX with unchanged projected data after export and reimport | 282 of 282 | 282 of 282 |
-| Excel cached results matched | 23,090 of 23,120 | 23,099 of 23,120 |
-| Files with one or more formula differences | 6 | 4 |
+| Excel cached results matched | 23,090 of 23,120 | 23,102 of 23,120 |
+| Files with one or more formula differences | 6 | 2 |
 
 The projection covers what Folio reads. Stability does not establish identical layout, preserved behavior of every object, or successful opening in the current desktop Office applications. Word overlap counts the common words with duplicates and divides by the larger word count. It does not measure word order or typography.
 
@@ -84,12 +84,14 @@ Six documents fall below 99%. Tracked changes affect `58067.docx`, `Tika-792.doc
 
 **Excel.** The engine supports union and intersection reference operators, including multi-area arguments, disjoint ranges and audits of literal references. It also handles the tested legacy cases for T, MODE and SUMPRODUCT. [Engine tests](../../rust/src/legacy_formula_tests.rs) and [audit tests](../../rust/src/formula_audit_tests.rs) record the boundaries.
 
+The next run improved the match count from 23,099 to 23,102 with unchanged import and round-trip outcomes. `FormulaEvalTestData_Copy.xlsx` now matches on the two [SUMIF](https://support.microsoft.com/en-us/excel/functions/sumif-function) and [LOOKUP](https://support.microsoft.com/en-us/excel/functions/lookup-function) examples. The latter has an exact match on an unsorted row. Other approximate searches still require sorted input.
+
+[GETPIVOTDATA](https://support.microsoft.com/en-us/excel/functions/getpivotdata-function) reads saved worksheet values in `54436.xlsx` and both tables in `ExcelPivotTableSample.xlsx`. The [tests](../../rust/src/xlsx_pivots_tests.rs) cover typed labels, grand totals, aliases, sheet references, ambiguous items, write protection and retained OOXML parts. To run the additional real-file check use `cargo test --release xlsx_pivots_tests -- --include-ignored` in `rust/` after fetching the files. One measure and at most one row and column field are supported. Source edits need a refresh in Excel. Grouped fields, extra measures and queries by report filter are outside this scope.
+
 | Workbook | Differences | Remaining investigation |
 |---|---:|---|
-| `clone_sheet.xlsx` | 16 | Formulas such as `L10-(-4,3)` use a comma where the file format expects a decimal point. Do not silently reinterpret them. |
+| `clone_sheet.xlsx` | 16 | Formulas such as `L10-(-4,3)` use a comma where the file format expects a decimal point. Formulas → Error Checking offers corrections for review. [The Flutter test](../../test/formula_problems_workspace_test.dart) applied all 16 to a copy and verified the saved results. The original stays in the strict count. |
 | `57535.xlsx` | 2 | Iterative calculations on circular references |
-| `FormulaEvalTestData_Copy.xlsx` | 2 | SUMIF with a range criterion and LOOKUP on an unsorted row |
-| `54436.xlsx` | 1 | GETPIVOTDATA |
 
 **Refusals.** Three files contain a DTD, three have a bad checksum, and five exceed the 32 MB workspace limit. The first two categories each contain one Word file and two Excel files. All five large workspaces are Excel files. No reader protections were relaxed.
 

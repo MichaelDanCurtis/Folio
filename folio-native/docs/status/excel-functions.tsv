@@ -205,7 +205,7 @@ GAUSS	Statistical	implemented
 GCD	Math and trigonometry	implemented
 GEOMEAN	Statistical	implemented
 GESTEP	Engineering	implemented
-GETPIVOTDATA	Lookup and reference	unknown
+GETPIVOTDATA	Lookup and reference	implemented
 GROUPBY	Lookup and reference	implemented
 GROWTH	Statistical	implemented
 HARMEAN	Statistical	implemented

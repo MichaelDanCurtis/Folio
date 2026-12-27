@@ -115,11 +115,11 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 
 ## X08 Functions and calculation semantics
 
-Coverage of Excel's catalog of 514 worksheet functions, measured by `formula_catalog_tests.rs` ([excel-functions.tsv](excel-functions.tsv)): **498 evaluate and 16 are unknown to the engine** (CUBE functions, RTD, WEBSERVICE, STOCKHISTORY, TRANSLATE, DETECTLANGUAGE, CALL, REGISTER.ID, IMAGE and GETPIVOTDATA). "Evaluate" means the engine computes a result. It does not mean the results match Excel; that needs X08.02.
+Coverage of Excel's catalog of 514 worksheet functions, measured by `formula_catalog_tests.rs` ([excel-functions.tsv](excel-functions.tsv)): **499 evaluate and 15 are unknown to the engine** (CUBE functions, RTD, WEBSERVICE, STOCKHISTORY, TRANSLATE, DETECTLANGUAGE, CALL, REGISTER.ID and IMAGE). "Evaluate" means the engine computes a result. It does not mean the results match Excel; that needs X08.02.
 
 | ID | Requirement | M | State | Evidence | Gap / next step |
 |---|---|---|---|---|---|
-| X08.01 | The 498 catalog functions the engine evaluates | M3 | Automated verified | IronCalc suite (2,248 passing tests) and catalog test | Differential corpus against Excel (X08.02) |
+| X08.01 | The 499 catalog functions the engine evaluates | M3 | Automated verified | IronCalc suite (2,248 passing tests) and catalog test | Differential corpus against Excel (X08.02) |
 | X08.02 | Differential function corpus: recorded Excel results for every function, including edge cases | M3 | Specified | — | Needs the Office baseline |
 | X08.03 | Missing functions: AGGREGATE, BAHTTEXT, DBCS, JIS, PHONETIC, HYPERLINK, GROUPBY, PIVOTBY, FORECAST.ETS family | M3 | Automated verified | Rank 17 ([plan](../../../docs/superpowers/plans/2026-09-26-missing-functions.md)); `test_folio_functions.rs` | Excel comparison (X08.02). FORECAST.ETS fits its parameters by least squares; Excel's fitting is unpublished, so results are close, not equal. PIVOTBY: one value column, no relative_to, no column subtotals. HYPERLINK cells are not clickable yet |
 | X08.04 | Service functions: WEBSERVICE, STOCKHISTORY, TRANSLATE, DETECTLANGUAGE, CUBE* (7), CALL, REGISTER.ID | M4 | Specified | [excel-functions.tsv](excel-functions.tsv) | Need network/data-model decisions (X13) |
@@ -135,7 +135,7 @@ Coverage of Excel's catalog of 514 worksheet functions, measured by `formula_cat
 | X08.14 | Legacy formulas passing a range to a scalar function use implicit intersection, as Excel does for pre-dynamic-array files | M1 | Automated verified | Imported formulas get Excel 365's automatic `@` ([legacy formula tests](../../rust/src/legacy_formula_tests.rs)); range-taking arguments (WORKDAY holidays, IF/CHOOSE values, reference arguments) keep their ranges; corpus rerun | Excel comparison of the corpus cells still differing |
 | X08.15 | 3-D references (`Sheet1:Sheet3!A1`) in SUM, MIN, MAX and the other aggregates | M2 | Automated verified | Spans calculate over the current sheet order; rename and delete adjust them; text kept and round-tripped (`sheet_spans.rs`); the corpus cells match | Inserting rows across grouped sheets; native check |
 | X08.16 | Whole-column lookups (VLOOKUP, HLOOKUP, MATCH, LOOKUP) read only populated rows, and sorted searches end at the last value not greater than the target | M1 | Automated verified | Corpus finding; [formula limits](../../rust/src/formula_limits_tests.rs) | Excel comparison of blank-cell edge cases |
-| X08.17 | IMAGE, GETPIVOTDATA and RTD | M3 | Specified | [excel-functions.tsv](excel-functions.tsv) | IMAGE needs pictures in cells; GETPIVOTDATA needs X12; RTD needs a data server |
+| X08.17 | IMAGE, GETPIVOTDATA and RTD | M3 | Specified | [GETPIVOTDATA reads simple saved PivotTables](../../rust/src/xlsx_pivots_tests.rs) | Additional layouts, IMAGE and RTD remain open |
 | X08.18 | Offline service functions: FILTERXML (XPath subset), ENCODEURL, EUROCONVERT | M4 | Automated verified | Rank 17; `test_folio_functions.rs` | Excel comparison; FILTERXML has no namespaces or axes beyond child, descendant, parent and attribute |
 | X08.19 | Function names as values (`BYROW(A1:C3, SUM)`), stored as `_xleta.` | M3 | Automated verified | Rank 17; `test_folio_functions.rs`, `legacy_formula_tests.rs` | Excel comparison |
 
@@ -180,7 +180,7 @@ Coverage of Excel's catalog of 514 worksheet functions, measured by `formula_cat
 
 | ID | Requirement | M | State | Evidence | Gap / next step |
 |---|---|---|---|---|---|
-| X12.01 | Imported PivotTables display their cached values and stay intact | M3 | Specified | — | Not qualified |
+| X12.01 | Imported PivotTables display their cached values and stay intact | M3 | Automated verified | [Saved values, read-only areas and retained parts](../../rust/src/xlsx_pivots_tests.rs), [real samples](CORPUS.md#office-created-corpus-real-files) | Native and Office checks. Query support is limited to rectangular views with one measure and at most one field on each axis. |
 | X12.02 | Create a PivotTable: rows, columns, values, filters | M3 | Specified | — | Not built |
 | X12.03 | Refresh; value summaries and Show Values As | M3 | Specified | — | Not built |
 | X12.04 | Grouping (dates, numbers), calculated fields and items | M3 | Specified | — | Not built |
@@ -241,7 +241,7 @@ Coverage of Excel's catalog of 514 worksheet functions, measured by `formula_cat
 | X17.07 | CSV export with correct encoding and quoting | M1 | Native verified | [UTF-8, BOM, separators, escaping and spill results](../WORKBOOK_EXPORTS.md#export-a-single-sheet). [Mac 0.82 check, December 2026](../NATIVE_CHECKS_2026-12.md) | Check locale-specific numbers and import into Excel. |
 | X17.08 | ODS open and save | M4 | Specified | — | Not built |
 | X17.09 | Per-feature compatibility matrix for workbooks | M1 | Automated verified | Rank 10: [COMPATIBILITY](COMPATIBILITY.md), generated from the engine table and checked by `compatibility_tests.rs`; the Compatibility Report lists the open file by state | Excel comparison of the Verified rows; Print waits for printing (rank 15) |
-| X17.10 | Excel-created workbooks from the corpus open, round-trip and recalculate like Excel | M1 | Automated verified | [282 of 291 opened and reopened, 23,099 of 23,120 formula results matched](CORPUS.md#office-created-corpus-real-files) | Four invalid files and five large workspaces refused. Resolve 21 differences in four files. |
+| X17.10 | Excel-created workbooks from the corpus open, round-trip and recalculate like Excel | M1 | Automated verified | [282 of 291 opened and reopened, 23,102 of 23,120 formula results matched](CORPUS.md#office-created-corpus-real-files) | Four invalid files and five large workspaces refused. Compare 18 differences in two files. |
 | X17.11 | Strict Open XML workbooks | M2 | Automated verified | Strict (and Excel 2007 beta) namespaces read as Transitional and saved as Transitional, with a notice (`xlsx_repair.rs`); the 3 corpus files open | Strict-only content such as ISO dates in cells; native check |
 | X17.12 | Tolerant XLSX reading: cells without `r`, unusual shared strings, dimensions and relationship targets | M1 | Automated verified | Missing addresses filled in, padded shared-string indices, empty shared-string cells, the Excel 2007 beta `sstItem`, sizes past Excel's limits read at the limit, sheet entries without a part skipped (`xlsx_repair.rs`); a main part typed by its extension's Default exports with an Override; all corpus workbooks under the size limit open | — |
 | X17.13 | Formulas entered or changed in Folio are written in worksheet form: `_xlfn.` prefixes for newer functions, and `@` resolved or written as `_xlfn.SINGLE` | M1 | Automated verified | [legacy formula tests](../../rust/src/legacy_formula_tests.rs) | Excel opening a Folio-edited file (corpus round trip through Excel) |

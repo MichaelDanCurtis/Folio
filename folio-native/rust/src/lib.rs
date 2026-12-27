@@ -216,6 +216,9 @@ mod table_refs;
 mod tables;
 mod xlsx_colors;
 mod xlsx_names;
+mod xlsx_pivots;
+#[cfg(test)]
+mod xlsx_pivots_tests;
 #[cfg(test)]
 mod xlsx_names_tests;
 mod xlsx_repair;

@@ -381,3 +381,11 @@ vector before using the sorted approximation. This also resolves an exact
 label in an unsorted row from the Office corpus. Sorted input is still needed
 for reliable approximate results. MATCH, VLOOKUP and HLOOKUP are unchanged.
 See `legacy_formula_tests.rs` and `formula_audit_tests.rs`.
+
+### Reading saved PivotTables
+
+Folio supplies bounded PivotView metadata to each engine instance.
+GETPIVOTDATA resolves one measure against visible labels and saved totals in a
+rectangular view, records its worksheet dependencies, and returns #REF! for
+unsupported or ambiguous requests. Metadata stays outside IronCalc's workbook
+schema. Folio tests cover both new sheets and original Excel packages.

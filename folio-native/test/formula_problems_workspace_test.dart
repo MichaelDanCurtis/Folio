@@ -145,7 +145,12 @@ void main() {
       app.picked = output.path;
       await app.command(WorkspaceFileCommand.saveAs);
       expect(output.existsSync(), isTrue);
+      // A different path forces an import even if the saved tab is still open.
+      final copy = output.copySync('${app.root.path}/Reopened.xlsx');
+      app.picked = copy.path;
+      final savedModel = app.screen.model;
       await app.command(WorkspaceFileCommand.openInNewTab);
+      expect(app.screen.model, isNot(same(savedModel)));
       final sheet = app.screen.model.sheets.first;
       final results = app.screen.model.snapshot['calculated'][sheet['id']];
       for (var i = 6; i <= 21; i++) {

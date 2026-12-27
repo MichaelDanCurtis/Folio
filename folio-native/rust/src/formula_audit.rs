@@ -274,6 +274,9 @@ impl FormulaLinks {
                         self.warnings
                             .insert("A calculated SUMIF range cannot yet be fully traced.".into());
                     }
+                    if name == "GETPIVOTDATA" {
+                        self.warnings.insert("GETPIVOTDATA reads a saved PivotTable. Only the explicit formula references are traced. Refresh source changes in Excel.".into());
+                    }
                     if matches!(name.as_str(), "INDIRECT" | "OFFSET") {
                         self.warnings.insert(format!(
                             "{name} calculates a reference; its target cells are not yet traced."

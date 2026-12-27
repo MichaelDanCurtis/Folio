@@ -35,6 +35,7 @@ pub mod colors;
 pub mod expressions;
 pub mod formatter;
 pub mod language;
+pub mod pivot;
 pub mod locale;
 pub mod new_empty;
 pub mod number_format;

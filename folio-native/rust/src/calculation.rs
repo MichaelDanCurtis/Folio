@@ -128,6 +128,7 @@ impl WorkbookCalculator {
                     .collect(),
             )?;
         }
+        crate::xlsx_pivots::install(&mut model, sheets.as_array().ok_or("Invalid sheets")?);
         Ok(model)
     }
 
@@ -257,7 +258,7 @@ impl WorkbookCalculator {
             .collect();
         let table_state: Vec<_> = sheets
             .iter()
-            .map(|s| json!({"tables":s.get("tables"),"hiddenRows":s.get("hiddenRows"),"autoFilter":s.get("autoFilter"),"arrayFormulas":s.get("arrayFormulas")}))
+            .map(|s| json!({"tables":s.get("tables"),"pivotViews":s.get("pivotViews"),"hiddenRows":s.get("hiddenRows"),"autoFilter":s.get("autoFilter"),"arrayFormulas":s.get("arrayFormulas")}))
             .collect();
         // Array (CSE) formulas: anchor -> the range they fill, as (top,
         // left, rows, columns).
@@ -348,6 +349,7 @@ impl WorkbookCalculator {
             }
             model.workbook.tables = crate::tables::iron_tables(sheets)?;
             model = Model::from_workbook(model.workbook, "en")?;
+            crate::xlsx_pivots::install(&mut model, sheets);
             model.set_date1904(date1904);
             // Names come before any cell input, so formulas parse against them.
             self.name_errors.clear();

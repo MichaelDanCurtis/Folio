@@ -1048,6 +1048,9 @@ impl Core {
         mut next: Value,
         document: Option<crate::document_history::Journal>,
     ) -> Result<Value, String> {
+        if self.workspace["officeWorkbook"]["sourceId"] == next["officeWorkbook"]["sourceId"] {
+            crate::xlsx_pivots::check_changes(&self.workspace["sheets"], &next["sheets"])?;
+        }
         let size = stage("validate", || validate_sized(&next))?;
         let revision = json!(self.workspace["revision"].as_u64().unwrap() + 1);
         let size = size + revision.to_string().len() - next["revision"].to_string().len();
@@ -1114,6 +1117,7 @@ impl Core {
                 .iter()
                 .position(|s| s["id"] == id)
                 .ok_or("Sheet does not exist")?;
+            crate::xlsx_pivots::check_cell(&sheets[i], &a, value)?;
             edits.push((i, a, value.to_string()));
         }
         // `proposed` re-normalizes the document on every edit; if that would
@@ -1473,7 +1477,9 @@ impl Core {
                 if value.len() > 10000 {
                     return Err("Cell too long".into());
                 }
-                Self::sheet_mut(&mut n, text(c, "sheetId")?)?["cells"][&a] = json!(value);
+                let sheet = Self::sheet_mut(&mut n, text(c, "sheetId")?)?;
+                crate::xlsx_pivots::check_cell(sheet, &a, value)?;
+                sheet["cells"][&a] = json!(value);
             }
             crate::tables::after_cells(&self.workspace, &mut n, changes)?;
         }
@@ -2325,6 +2331,7 @@ impl Core {
                                     if sheet.get(crate::sheet_reviews::KEY).is_none() {
                                         crate::xlsx_reviews::read(pkg, &path, sheet)?;
                                     }
+                                    crate::xlsx_pivots::read(pkg, &path, sheet);
                                     crate::conditional_format::hydrate(pkg, &path, sheet)?;
                                     if sheet.get(crate::cell_watches::KEY).is_none() {
                                         crate::cell_watches::read(pkg, &path, sheet)?;

@@ -258,6 +258,12 @@ pub fn import(pkg: &Package) -> Result<(Value, Value), String> {
         sheets.last_mut().unwrap()["styleDefaults"]["normalFont"] = normal_font.clone();
         let (tables, hidden) = crate::xlsx_tables::read(pkg, &path)?;
         let sheet = sheets.last_mut().unwrap();
+        if crate::xlsx_pivots::read(pkg, &path, sheet) {
+            warnings.push(format!("{} includes a saved PivotTable layout that GETPIVOTDATA cannot read yet.",sheet["name"].as_str().unwrap_or("Worksheet")));
+        }
+        if sheet.get("pivotRanges").is_some() {
+            warnings.push("Saved PivotTable cells are read-only. Changes to source data require a refresh in Excel.".into());
+        }
         sheet["tables"] = json!(tables);
         sheet["hiddenRows"] = json!(hidden);
         crate::sheet_filter::read(pkg, &path, sheet)?;

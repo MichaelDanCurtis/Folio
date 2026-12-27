@@ -550,6 +550,7 @@ pub enum Function {
     Filterxml,
     Groupby,
     Pivotby,
+    Getpivotdata,
 
     // Database
     Daverage,
@@ -1136,6 +1137,7 @@ impl Function {
             "FILTERXML" => Function::Filterxml,
             "GROUPBY" => Function::Groupby,
             "PIVOTBY" => Function::Pivotby,
+            "GETPIVOTDATA" => Function::Getpivotdata,
             _ => return None,
         })
     }
@@ -1608,6 +1610,7 @@ impl Function {
             Function::Filterxml => "FILTERXML".to_string(),
             Function::Groupby => "GROUPBY".to_string(),
             Function::Pivotby => "PIVOTBY".to_string(),
+            Function::Getpivotdata => "GETPIVOTDATA".to_string(),
             Function::Daverage => functions.daverage.clone(),
             Function::Dcount => functions.dcount.clone(),
             Function::Dget => functions.dget.clone(),
@@ -1651,7 +1654,7 @@ impl Function {
         }
     }
 
-    pub fn into_iter() -> IntoIter<Function, 505> {
+    pub fn into_iter() -> IntoIter<Function, 506> {
         [
             Function::And,
             Function::False,
@@ -1996,6 +1999,7 @@ impl Function {
             Function::Filterxml,
             Function::Groupby,
             Function::Pivotby,
+            Function::Getpivotdata,
             Function::Roman,
             Function::Arabic,
             Function::Combin,
@@ -2791,6 +2795,7 @@ impl<'a> Model<'a> {
             Function::Filterxml => self.fn_filterxml(args, cell),
             Function::Groupby => self.fn_groupby(args, cell),
             Function::Pivotby => self.fn_pivotby(args, cell),
+            Function::Getpivotdata => self.fn_getpivotdata(args, cell),
             Function::Acot => self.fn_acot(args, cell),
             Function::Acoth => self.fn_acoth(args, cell),
             Function::Cot => self.fn_cot(args, cell),

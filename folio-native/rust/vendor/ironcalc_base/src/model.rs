@@ -199,6 +199,7 @@ pub struct Model<'a> {
     pub(crate) calculation_clock: Option<(i64, i32)>,
     /// Explicit, ephemeral filter results supplied by the host. Reinstall after sheet structure changes.
     pub(crate) filtered_rows: HashMap<u32, std::collections::HashSet<i32>>,
+    pub(crate) pivot_views: Vec<crate::pivot::PivotView>,
     /// A Rust internal representation of an Excel workbook
     pub workbook: Workbook,
     /// A list of parsed formulas
@@ -1985,6 +1986,7 @@ impl<'a> Model<'a> {
             date1904: false,
             calculation_clock: None,
             filtered_rows: HashMap::new(),
+            pivot_views: Vec::new(),
             workbook,
             parsed_formulas,
             shared_strings,

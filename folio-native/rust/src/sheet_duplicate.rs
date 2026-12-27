@@ -58,7 +58,13 @@ pub fn append_copy(workspace: &Value, r: &Value) -> Result<(Value, usize), Strin
     let mut copy = sheets[index].clone();
     let object = copy.as_object_mut().ok_or("Invalid worksheet")?;
     // Package identity belongs to the source; the export writes new parts.
-    for key in ["officePath", "cellWatches", "scenarios"] {
+    for key in [
+        "officePath",
+        "cellWatches",
+        "scenarios",
+        "pivotRanges",
+        "pivotViews",
+    ] {
         object.remove(key);
     }
     let stamp = std::time::SystemTime::now()

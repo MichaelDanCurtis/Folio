@@ -50,7 +50,7 @@ States are defined in [status/README](status/README.md). `test/status_register_t
 | X09 | [Arrays, spill, names and external references](status/excel.md#x09-arrays-spill-names-and-external-references) | 2 | 0 | 4 | 2 | 0 | 0 | 8 |
 | X10 | [Auditing](status/excel.md#x10-auditing) | 4 | 0 | 0 | 2 | 0 | 0 | 6 |
 | X11 | [Charts, sparklines and drawings](status/excel.md#x11-charts-sparklines-and-drawings) | 6 | 1 | 1 | 0 | 0 | 0 | 8 |
-| X12 | [PivotTables](status/excel.md#x12-pivottables) | 6 | 0 | 0 | 0 | 0 | 0 | 6 |
+| X12 | [PivotTables](status/excel.md#x12-pivottables) | 5 | 0 | 1 | 0 | 0 | 0 | 6 |
 | X13 | [Data import, Power Query and Power Pivot](status/excel.md#x13-data-import-power-query-and-power-pivot) | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
 | X14 | [What-if analysis](status/excel.md#x14-what-if-analysis) | 4 | 0 | 0 | 3 | 0 | 0 | 7 |
 | X15 | [Notes, comments, protection and sharing](status/excel.md#x15-notes-comments-protection-and-sharing) | 4 | 0 | 1 | 0 | 0 | 0 | 5 |
@@ -58,7 +58,7 @@ States are defined in [status/README](status/README.md). `test/status_register_t
 | X17 | [Workbook format fidelity](status/excel.md#x17-workbook-format-fidelity) | 4 | 0 | 7 | 2 | 0 | 0 | 13 |
 | X18 | [Page setup, printing and PDF for workbooks](status/excel.md#x18-page-setup-printing-and-pdf-for-workbooks) | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
 | X19 | [Scale and resource limits](status/excel.md#x19-scale-and-resource-limits) | 4 | 0 | 1 | 1 | 0 | 0 | 6 |
-| **All** | | **203** | **3** | **100** | **100** | **0** | **0** | **406** |
+| **All** | | **202** | **3** | **101** | **100** | **0** | **0** | **406** |
 
 ### M1 daily report and budget
 
@@ -82,7 +82,7 @@ Ordered by what blocks the M1 daily-workflow scenario (ROADMAP §6) first, then 
 | Rank | Gap | Children | Effort | Confidence | Needs |
 |---:|---|---|---|---|---|
 | 1 | Capture reference Office builds, exchange the [report and budget](DAILY_WORKFLOW.md) in Word and Excel, and compare layout and interaction. The SDK-edited copies now reopen and recalculate in Folio. | [Office baseline](status/OFFICE_BASELINE.md), [corpus](status/CORPUS.md) | S | High | Licensed Office installations |
-| 2 | [21 of 23,120 formulas differ across four workbooks](status/CORPUS.md#office-created-corpus-real-files). Isolate the 16 malformed expressions, then investigate circular references, GETPIVOTDATA and the two lookup and criterion cases. | X08.08, X08.11, X08.03 | M | Medium | Excel baseline for ambiguous cases |
+| 2 | [18 of 23,120 formulas differ across two workbooks](status/CORPUS.md#office-created-corpus-real-files). Review 16 malformed expressions in Formulas → Error Checking. Compare the two circular results in Excel. | X08.08, X08.11, X08.03 | M | Medium | Excel baseline for ambiguous cases |
 | 3 | Extend the [Mac checks](NATIVE_CHECKS_2026-12.md) to rich clipboard operations, fill, formatting and comments. Repeat the Phase 2 Linux save cases separately. | D03.04, X01.12, X04.01–X04.04, W13.01, X15.01 and others | M | High | The packaged Mac build and a Linux runner |
 | 4 | Workbook editing essentials: built and automated-verified ([plan](../../docs/superpowers/plans/2026-09-25-m1-workbook-editing-essentials.md)). Left: copying charts, pictures and sheet-scoped names with a duplicated sheet, pointing from another sheet's tab, borders on whole rows/columns, native checks | X03.06, X01.06, X04.07 | S | High | The Mac for native checks |
 | 5 | [HTML and TSV cell exchange](CLIPBOARD_EXCHANGE.md) tested with a private Mac pasteboard. Finish rich document transfer, RTF and cut/move. | D03.05, X01.10, X01.11 | L | Medium | Office comparison |
@@ -97,7 +97,7 @@ Ordered by what blocks the M1 daily-workflow scenario (ROADMAP §6) first, then 
 | 14 | References: built and automated-verified ([plan](../../docs/superpowers/plans/2026-09-26-references.md)): footnotes and endnotes, captions, cross-references, tables of contents and Update Fields. Left: notes placed on pages (W11.05), TOC hyperlinks, native checks | W10.03–W10.05, W10.08, W11.01 | S | Medium | Page-aware layout (rank 13) for notes on pages |
 | 15 | [PDF recheck](NATIVE_CHECKS_2026-12.md) passed for the report and contents page. Add the system print dialog, tagged tables and lists, and workbook output. | D05.02, D05.06–D05.07, X18 | L | Medium | The Mac for printing |
 | 16 | [Recovery and independent tab state](WORKING_FILES.md) cover tab switching, dirty prompts, canceling a multi-file quit and reopening. Verify additional windows (D01.08) separately. | D01.07, D01.09 | L | Medium | Native windows |
-| 17 | Missing functions: built and automated-verified ([plan](../../docs/superpowers/plans/2026-09-26-missing-functions.md)): 498 of 514 catalog functions evaluate. Left: the differential corpus against Excel, IMAGE, GETPIVOTDATA, RTD and the online service functions | X08.02, X08.04, X08.17 | M | Medium | Office baseline |
+| 17 | Missing functions: built and automated-verified ([plan](../../docs/superpowers/plans/2026-09-26-missing-functions.md)): 499 of 514 catalog functions evaluate. Remaining work includes Excel comparisons, complex PivotTable layouts, IMAGE, RTD and online services | X08.02, X08.04, X08.17 | M | Medium | Office baseline |
 | 18 | Dynamic-array spill in the grid, Name Manager and named LAMBDAs: built and automated-verified ([plan](../../docs/superpowers/plans/2026-09-26-spill-and-names.md)). Left: cached spill values in exported files, native checks | X09.02, X09.04–X09.05 | S | High | The Mac for native checks |
 | 19 | Charts: render imported charts, insert and edit, save as Office charts | X11.01–X11.04 | XL | Low | Risk R3 |
 | 20 | PivotTables | X12.01–X12.04 | XL | Low | — |
@@ -122,7 +122,7 @@ ROADMAP §7 asks for the highest-risk dependencies to be evaluated early. "Evalu
 | ID | Risk | What is known | Measured here | Decision or proof still needed |
 |---|---|---|---|---|
 | R1 | Rich-text layout ceiling | The Word editor is a continuous flutter_quill editor, and pages exist only in preview (0.68). Floating objects, footnotes on pages, print-layout editing and complex scripts all need a page-aware layout engine. | — | A prototype: page-canvas editing with one floating picture and one footnote, compared with Word's page breaks. Its outcome decides whether to extend Quill or build a layout engine (XL). |
-| R2 | Formula-engine coverage | Vendored IronCalc supports incremental calculation and bounded ranges. Folio evaluates 498 of the 514 catalog functions. | [Catalog](status/excel-functions.tsv), 2,248 IronCalc tests passed, [21 differences in 23,120 checked results](status/CORPUS.md#office-created-corpus-real-files) | Check the remaining cases in the recorded Excel build and expand the reference corpus. |
+| R2 | Formula-engine coverage | Vendored IronCalc supports incremental calculation and bounded ranges. Folio evaluates 499 of the 514 catalog functions. | [Catalog](status/excel-functions.tsv), 2,248 IronCalc tests passed, [18 differences in 23,120 checked results](status/CORPUS.md#office-created-corpus-real-files) | Check the remaining cases in the recorded Excel build and expand the reference corpus. |
 | R3 | Editable OOXML objects | Folio renders supported inline pictures and projects text from some shapes. Floating objects, SmartArt and equation editing remain open. | [44 of 56 inline pictures appeared as readable, editable pictures](status/CORPUS.md#office-created-corpus-real-files) | Verify one imported chart and one picture in both editors against Office. |
 | R4 | VBA, add-ins and Office Scripts | No runtime. Macro-bearing files are rejected (0.56). | — | Decide the M4 stance: at minimum, open with macros preserved and disabled (D06.03, X16.01). Running VBA needs an interpreter; no mature embeddable one is known. Office.js needs a web host. Both may carry licence costs (program plan dependency 3). |
 | R5 | Data connectors and Power Query | None built. The M language, credentials and refresh are each large. | — | A scope decision for M4: which sources, and whether queries are refreshable or preserved only. |
@@ -135,6 +135,7 @@ ROADMAP §7 asks for the highest-risk dependencies to be evaluated early. "Evalu
 
 | Date | Change |
 |---|---|
+| 2026-12-27 | [Saved PivotTable tests](../rust/src/xlsx_pivots_tests.rs) moved X12.01 to Automated verified. SUMIF, LOOKUP and GETPIVOTDATA closed three differences in the [file collection](status/CORPUS.md). [Error Checking](../test/formula_problems_workspace_test.dart) offers an explicit, undoable correction for each eligible decimal formula. |
 | 2026-12-27 | [Packaged Mac checks](NATIVE_CHECKS_2026-12.md) moved D01.06, D02.03–D02.06, D02.08–D02.09, D05.04, W12.03, X03.11 and X17.07 to Native verified. The report retains all 24 list markers and the three-level contents page retains its leaders. The [corpus](status/CORPUS.md) now has 376 stable imports, with 21 cached formula differences. |
 | 2026-12-27 | X03.11 and X17.07 moved to Automated verified after [sheet tab, workbook reopen and text export tests](WORKBOOK_EXPORTS.md). The [connected report](ASSISTANT_REVIEW.md) now includes formula previews and validation. |
 | 2026-12-27 | D10.05 moved to Automated verified. [Source review](ASSISTANT_REVIEW.md) freezes the selection, verifies source calculations before Apply, and offers an explicit refresh. The M1 counts now use the same rows as the family totals. |
