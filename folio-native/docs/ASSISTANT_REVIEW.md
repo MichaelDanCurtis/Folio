@@ -25,9 +25,17 @@ The tool schema restricts calls to the four advertised operations and rejects ex
 
 An open proposal belongs to one tab and one file session. It expires when that file is replaced or the app closes. The edits you explicitly apply participate in normal history and recovery. The proposal itself is transient. Source reads are evidence of the data the assistant saw. They cannot guarantee that every claim in generated prose follows from those values.
 
+## When the connection drops
+
+Stop releases the pending request immediately. Folio rejects late stream events and tool calls unless both the thread and turn IDs match an active request. Acknowledged turns get an interrupt. Before acknowledgement or after a missed interrupt, Folio closes that connection. A new request starts a fresh conversation after Stop. Existing proposals still require explicit review.
+
+A request has 45 seconds to receive its protocol reply. A running turn has a two-minute idle limit. On disconnection, Folio leaves local editing available and restores an unsent draft for review if there is no newer draft or pending proposal. The grammar action keeps its scope for a retry of the original prompt. Check the current paragraph and attached numbers before resending. Reconnection never resends a request on its own. Diagnostic messages omit the server response and sign-in URL.
+
+The scripted stdio peer exercises event order, double connection, wrong IDs, refused tools, dropped connections, stalled and malformed replies, interruption before and after acknowledgement, account sign-out and retries. The live Stop check uses two synthetic prompts and an existing signed-in session. It requires the interrupt to be acknowledged, closes the peer, reconnects and verifies streamed text from a fresh turn. First-time interactive sign-in and account switching remain separate checks.
+
 ## Verification
 
-Run from the native project directory with the Rust library built.
+Run from the native project directory with the Rust library built. The additional offline command is `flutter test --no-pub test/assistant_transport_test.dart` on macOS or Linux with Python 3.
 
 ```sh
 cargo test --manifest-path rust/Cargo.toml --locked --lib workspace::assistant
@@ -47,5 +55,5 @@ The two synthetic provider tests passed after the change. The budget sample call
 ```sh
 FOLIO_CODEX_PATH="$PWD/runtime/package/vendor/aarch64-apple-darwin/bin/codex" \
   flutter test --no-pub --dart-define=FOLIO_LIVE_TEST=true --concurrency=1 \
-  test/live_agent_test.dart test/live_grammar_test.dart
+  test/live_agent_test.dart test/live_grammar_test.dart test/live_stop_test.dart
 ```

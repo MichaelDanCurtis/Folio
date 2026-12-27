@@ -666,6 +666,18 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
           !_reviews.values.any((review) => review.request == request)) {
         _blocked = request;
       }
+      if (request != null &&
+          agent.lastError != null &&
+          prompt.text.trim().isEmpty &&
+          request.session == model.documentSession &&
+          !_reviews.values.any((review) => review.request == request)) {
+        // Let the user decide whether to retry. Never send a failed request
+        // automatically or overwrite text already typed for the next turn.
+        prompt.text = request.prompt;
+        _refreshedGrammar = request.grammar == null
+            ? null
+            : (scope: request.grammar!, prompt: request.prompt);
+      }
       _request = null;
     }
     _wasAgentBusy = agent.busy;
@@ -2720,6 +2732,10 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         _sending ||
         _leavingWorkspace ||
         _applying) {
+      return;
+    }
+    if (text.length > 20000) {
+      notice('Shorten the request to 20,000 characters before sending.');
       return;
     }
     _sending = true;
@@ -4845,7 +4861,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
               ),
               TextButton(
                 key: const Key('connect'),
-                onPressed: () => guard(agent.login),
+                onPressed: agent.busy ? null : () => guard(agent.login),
                 child: Text(
                   agent.signedIn ? 'Reconnect' : 'Connect',
                   style: const TextStyle(fontSize: 10, color: accent),
@@ -5038,6 +5054,9 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                           height: 30,
                           child: IconButton(
                             key: const Key('send'),
+                            tooltip: agent.busy
+                                ? 'Stop assistant'
+                                : 'Send request',
                             onPressed: () =>
                                 guard(agent.busy ? agent.stop : send),
                             style: IconButton.styleFrom(

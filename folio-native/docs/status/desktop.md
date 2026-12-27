@@ -138,7 +138,7 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 
 | ID | Requirement | M | State | Evidence | Gap / next step |
 |---|---|---|---|---|---|
-| D10.01 | Codex App Server sign-in, streaming, cancel and reconnect for the assistant | M1 | Automated verified | [VALIDATION](../../VALIDATION.md#live-codex-app-server) | Qualify auth/stream/cancel/timeout separately (ROADMAP §6.8) |
+| D10.01 | Codex App Server sign-in, streaming, cancel and reconnect for the assistant | M1 | Automated verified | [Live streaming, Stop and reconnect with a signed-in account, scripted failure checks](../ASSISTANT_REVIEW.md#when-the-connection-drops) | First sign-in, account switch and packaged UI |
 | D10.02 | Assistant proposals applied through typed commands and normal history, with one-step Undo | M1 | Automated verified | [Disposable workspace and live Codex budget](../ASSISTANT_REVIEW.md) | Native Apply/Undo |
 | D10.03 | Native A2UI forms with allowlisted controls, keyboard access and deterministic actions | M1 | Automated verified | PARITY AI section | Accessibility and real-model qualification |
 | D10.04 | Selected-context chips: passage, cell/range, attached workbook, with revision and scope | M1 | Automated verified | PARITY AI section | Chart/table/multi-source context |
