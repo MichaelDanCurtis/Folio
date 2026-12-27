@@ -174,10 +174,8 @@ pub fn overlay(source: &str, before: &str, after: &str, root: &str) -> Result<St
     Ok(result)
 }
 
-pub fn set(source: &str, root: &str, tag: &str, replacement: &str) -> Result<String, String> {
-    if root == "pPr" {
-        return Ok(crate::docx::set_prop(source, "", tag, replacement.into()));
-    }
+/// Shared by generated runs and edits to imported run properties.
+pub(crate) fn run_rank(tag: &str) -> usize {
     let order = [
         "rStyle",
         "rFonts",
@@ -224,7 +222,14 @@ pub fn set(source: &str, root: &str, tag: &str, replacement: &str) -> Result<Str
         "moveTo",
         "rPrChange",
     ];
-    let rank = |tag: &str| order.iter().position(|x| *x == tag).unwrap_or(usize::MAX);
+    order.iter().position(|x| *x == tag).unwrap_or(usize::MAX)
+}
+
+pub fn set(source: &str, root: &str, tag: &str, replacement: &str) -> Result<String, String> {
+    if root == "pPr" {
+        return Ok(crate::docx::set_prop(source, "", tag, replacement.into()));
+    }
+    let rank = run_rank;
     let d = parse(source)?;
     let n = d.root_element();
     let mut contents = String::new();

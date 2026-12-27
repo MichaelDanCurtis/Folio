@@ -816,7 +816,12 @@ pub(crate) fn paragraph(text: &str, props: &str) -> String {
     )
 }
 fn write_inline(n: &Value, links: &HashMap<String, String>) -> String {
-    let mut marks = String::new();
+    // Editor marks arrive in arbitrary order, and pasted text often has
+    // several at once. Each generated property occurs once in schema order.
+    let mut props = std::collections::BTreeMap::new();
+    let mut add = |tag: &str, value: String| {
+        props.insert(crate::docx_track_properties::run_rank(tag), value);
+    };
     if let Some(a) = n["marks"].as_array() {
         for m in a {
             match m["type"].as_str().unwrap_or("") {
@@ -838,42 +843,48 @@ fn write_inline(n: &Value, links: &HashMap<String, String>) -> String {
                     } else {
                         "1"
                     };
-                    marks.push_str(&format!("<w:{tag} w:val=\"{val}\"/>"));
+                    add(tag, format!("<w:{tag} w:val=\"{val}\"/>"));
                 }
                 "highlight" => {
                     if let Some(c) = m["attrs"]["color"].as_str() {
-                        marks.push_str(&format!(
-                            "<w:shd w:val=\"clear\" w:fill=\"{}\"/>",
-                            esc(c.trim_start_matches('#'))
-                        ));
+                        add(
+                            "shd",
+                            format!(
+                                "<w:shd w:val=\"clear\" w:fill=\"{}\"/>",
+                                esc(c.trim_start_matches('#'))
+                            ),
+                        );
                     }
                 }
                 "textStyle" => {
                     if let Some(c) = m["attrs"]["color"].as_str() {
-                        marks.push_str(&format!(
-                            "<w:color w:val=\"{}\"/>",
-                            esc(c.trim_start_matches('#'))
-                        ));
+                        add(
+                            "color",
+                            format!("<w:color w:val=\"{}\"/>", esc(c.trim_start_matches('#'))),
+                        );
                     }
                     if let Some(s) = m["attrs"]["fontSize"].as_f64().or_else(|| {
                         m["attrs"]["fontSize"]
                             .as_str()
                             .and_then(|s| s.parse::<f64>().ok())
                     }) {
-                        marks.push_str(&format!("<w:sz w:val=\"{}\"/>", (s * 2.0).round() as u32));
+                        add(
+                            "sz",
+                            format!("<w:sz w:val=\"{}\"/>", (s * 2.0).round() as u32),
+                        );
                     }
                     if let Some(f) = m["attrs"]["fontFamily"].as_str() {
-                        marks.push_str(&format!(
-                            "<w:rFonts w:ascii=\"{}\" w:hAnsi=\"{}\"/>",
-                            esc(f),
-                            esc(f)
-                        ));
+                        add(
+                            "rFonts",
+                            format!("<w:rFonts w:ascii=\"{}\" w:hAnsi=\"{}\"/>", esc(f), esc(f)),
+                        );
                     }
                 }
                 _ => {}
             }
         }
     }
+    let marks = props.into_values().collect::<String>();
     if n["type"] == "pageField" {
         return crate::docx_fields::write(n, &marks);
     }
@@ -1048,6 +1059,37 @@ pub(crate) fn set_prop(props: &str, namespaces: &str, name: &str, value: String)
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn generated_text_styles_follow_word_run_order_independent_of_paste_order() {
+        let doc = json!({"type":"doc","content":[{"type":"paragraph","content":[
+            {"type":"text","text":"Budget","marks":[
+              {"type":"highlight","attrs":{"color":"#FEEDAA"}},
+              {"type":"underline"},{"type":"italic"},{"type":"bold"},{"type":"strike"},
+              {"type":"bold","attrs":{"value":false}},
+              {"type":"textStyle","attrs":{"fontFamily":"Georgia","fontSize":13.5,"color":"#123456"}}
+            ]}
+        ]}]});
+        let pkg = Package::from_bytes(export(&doc, None, None).unwrap()).unwrap();
+        let xml = parse(pkg.text("word/document.xml").unwrap()).unwrap();
+        let props = xml
+            .descendants()
+            .find(|n| n.has_tag_name((W, "rPr")))
+            .unwrap();
+        let children = props
+            .children()
+            .filter(|n| n.is_element())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            children
+                .iter()
+                .map(|n| n.tag_name().name())
+                .collect::<Vec<_>>(),
+            ["rFonts", "b", "i", "strike", "color", "sz", "u", "shd"]
+        );
+        assert_eq!(attr(children[1], "val"), Some("0"));
+        assert_eq!(attr(children[5], "val"), Some("27"));
+    }
+
     #[test]
     fn formatted_tabs_are_word_elements_and_round_trip_with_marks() {
         let doc = json!({"type":"doc","content":[{"type":"paragraph","content":[
