@@ -43,6 +43,17 @@ pub fn read(pr: Option<roxmltree::Node>) -> Map<String, Value> {
                     } else if key.ends_with("Autospacing") {
                         result.insert((*key).into(), json!(matches!(v, "1" | "true" | "on")));
                     } else if let Ok(n) = v.parse::<i64>() {
+                        // Some Word producers pair automatic spacing with a -1
+                        // sentinel. It is not a negative distance in twips.
+                        if n == -1
+                            && matches!(*key, "before" | "after")
+                            && matches!(
+                                node.attribute((W, format!("{key}Autospacing").as_str())),
+                                Some("1" | "true" | "on")
+                            )
+                        {
+                            continue;
+                        }
                         result.insert((*key).into(), json!(n));
                     }
                 }

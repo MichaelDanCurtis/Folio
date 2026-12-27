@@ -307,3 +307,26 @@ fn editing_plain_imported_comment_keeps_attribution_style_and_unknown_attributes
     );
     assert_eq!(c::entries(&round)[0]["messages"][0]["author"], "Reviewer");
 }
+
+#[test]
+fn paragraph_tab_stops_do_not_move_comment_anchors() {
+    let d = add(&doc("before target after"), 7, 13);
+    let mut p = Package::from_bytes(docx::export(&d, None, None).unwrap()).unwrap();
+    let xml = p.text("word/document.xml").unwrap();
+    let dom = parse(xml).unwrap();
+    let paragraph = dom
+        .descendants()
+        .find(|n| n.has_tag_name((W, "p")))
+        .unwrap();
+    let start = paragraph.first_child().unwrap().range().start;
+    let mut modified = xml.to_owned();
+    modified.insert_str(
+        start,
+        r#"<w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr>"#,
+    );
+    p.set("word/document.xml", modified);
+    let imported = docx::import(&p).unwrap().0;
+    let entry = &c::entries(&imported)[0];
+    assert_eq!(entry["start"], 7);
+    assert_eq!(entry["end"], 13);
+}

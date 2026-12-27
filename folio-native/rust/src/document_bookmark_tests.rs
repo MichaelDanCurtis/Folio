@@ -461,3 +461,25 @@ fn a_link_to_a_hidden_heading_bookmark_round_trips() {
         "#_Intro"
     );
 }
+
+#[test]
+fn tab_stops_are_not_run_characters_in_bookmark_offsets() {
+    let pkg = package(
+        r#"<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr>
+        <w:bookmarkStart w:id="1" w:name="Empty"/><w:bookmarkEnd w:id="1"/></w:p>
+        <w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="1440"/></w:tabs></w:pPr>
+        <w:r><w:t>A😀</w:t><w:tab/></w:r>
+        <w:bookmarkStart w:id="2" w:name="Target"/><w:r><w:t>word</w:t></w:r>
+        <w:bookmarkEnd w:id="2"/></w:p>"#,
+    );
+    let d = docx::import(&pkg).unwrap().0;
+    assert_eq!(range(&d, "Empty"), (0, 0));
+    assert_eq!(range(&d, "Target"), (5, 9));
+    let mut edited = d.clone();
+    edited["content"][1]["content"][0]["text"] = json!("XA😀");
+    bm::rebase(&d, &mut edited, None).unwrap();
+    let copy = Package::from_bytes(docx::export(&edited, Some(&pkg), Some(&d)).unwrap()).unwrap();
+    let reopened = docx::import(&copy).unwrap().0;
+    assert_eq!(range(&reopened, "Empty"), (0, 0));
+    assert_eq!(range(&reopened, "Target"), (6, 10));
+}

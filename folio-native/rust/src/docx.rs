@@ -4,6 +4,69 @@ use std::collections::HashMap;
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
+/// Tab stops in paragraph formatting also use <w:tab>. Count only characters
+/// that the editable run projection actually emits.
+pub(crate) fn run_separator(node: roxmltree::Node) -> Option<&'static str> {
+    if !node.parent().is_some_and(|p| p.has_tag_name((W, "r"))) {
+        return None;
+    }
+    if node.has_tag_name((W, "tab")) {
+        Some("\t")
+    } else if node.has_tag_name((W, "br")) || node.has_tag_name((W, "cr")) {
+        Some("\n")
+    } else {
+        None
+    }
+}
+
+/// Some producers append whole bodies instead of appending paragraphs.
+/// Join only plain adjacent wrappers with a shared namespace. Keep the
+/// archived bytes for unedited exports and repeat on workspace recovery.
+pub(crate) fn join_plain_bodies(package: &mut Package) -> Result<bool, String> {
+    let xml = package.text("word/document.xml")?;
+    let dom = parse(xml)?;
+    let root = dom.root_element();
+    let mut bodies = root.children().filter(|n| n.has_tag_name((W, "body")));
+    let Some(first) = bodies.next() else {
+        return Ok(false);
+    };
+    let Some(last) = bodies.last() else {
+        return Ok(false);
+    };
+    let ambiguous = "Word file has multiple bodies with conflicting layout or namespace settings. Repair it in Word before editing.";
+    if !root.has_tag_name((W, "document")) {
+        return Err(ambiguous.into());
+    }
+    let mut content = String::new();
+    for body in root.children() {
+        if body.is_text() && body.text().unwrap_or("").trim().is_empty() {
+            continue;
+        }
+        let fragment = raw(xml, body);
+        if !body.has_tag_name((W, "body"))
+            || !fragment.starts_with("<w:body>")
+            || !fragment.ends_with("</w:body>")
+        {
+            return Err(ambiguous.into());
+        }
+        for section in body.children().filter(|n| n.has_tag_name((W, "sectPr"))) {
+            if body != last || section.next_sibling_element().is_some() {
+                return Err(ambiguous.into());
+            }
+        }
+        content.push_str(&fragment["<w:body>".len()..fragment.len() - "</w:body>".len()]);
+    }
+    let joined = replace_ranges(
+        xml,
+        vec![(
+            first.range().start..last.range().end,
+            format!("<w:body>{content}</w:body>"),
+        )],
+    );
+    package.set("word/document.xml", joined);
+    Ok(true)
+}
+
 pub fn import(pkg: &Package) -> Result<(Value, Value), String> {
     let xml = pkg.text("word/document.xml")?;
     let dom = parse(xml)?;

@@ -73,6 +73,9 @@ pub fn import(document: &mut Value, xml: &str) -> Result<bool, String> {
         let mut offset = p.start;
         for n in paragraph.descendants().filter(|n| n.is_element()) {
             if marker(n) {
+                if offset > p.end || !index.boundary(offset) {
+                    continue;
+                }
                 let Some(id) = n.attribute((W, "id")).filter(|s| s.parse::<u64>().is_ok()) else {
                     continue;
                 };
@@ -90,7 +93,7 @@ pub fn import(document: &mut Value, xml: &str) -> Result<bool, String> {
                 }
             } else if n.has_tag_name((W, "t")) {
                 offset += n.text().unwrap_or("").encode_utf16().count();
-            } else if ["tab", "br", "cr"].iter().any(|t| n.has_tag_name((W, *t))) {
+            } else if crate::docx::run_separator(n).is_some() {
                 offset += 1;
             }
         }

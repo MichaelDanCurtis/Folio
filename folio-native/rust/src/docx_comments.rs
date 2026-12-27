@@ -95,12 +95,8 @@ fn text(n: roxmltree::Node) -> String {
                 .map(|n| {
                     if n.has_tag_name((W, "t")) {
                         n.text().unwrap_or("")
-                    } else if n.has_tag_name((W, "tab")) {
-                        "\t"
-                    } else if n.has_tag_name((W, "br")) || n.has_tag_name((W, "cr")) {
-                        "\n"
                     } else {
-                        ""
+                        crate::docx::run_separator(n).unwrap_or("")
                     }
                 })
                 .collect::<String>()
@@ -205,10 +201,7 @@ fn anchors(document: &Value, xml: &str) -> Result<HashMap<String, (usize, usize)
                 }
             } else if n.has_tag_name((W, "t")) {
                 offset += n.text().unwrap_or("").encode_utf16().count();
-            } else if ["tab", "br", "cr"]
-                .iter()
-                .any(|tag| n.has_tag_name((W, *tag)))
-            {
+            } else if crate::docx::run_separator(n).is_some() {
                 offset += 1;
             }
         }

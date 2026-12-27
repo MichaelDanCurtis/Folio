@@ -17,12 +17,8 @@ fn xml_text_current(p: Node) -> String {
         .filter_map(|n| {
             if n.has_tag_name((W, "t")) {
                 Some(n.text().unwrap_or("").to_string())
-            } else if n.has_tag_name((W, "tab")) {
-                Some("\t".into())
-            } else if n.has_tag_name((W, "br")) || n.has_tag_name((W, "cr")) {
-                Some("\n".into())
             } else {
-                None
+                crate::docx::run_separator(n).map(String::from)
             }
         })
         .collect()

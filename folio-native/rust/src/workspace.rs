@@ -394,7 +394,10 @@ impl Core {
         format: &str,
     ) -> Result<Value, String> {
         let mut strict = false;
+        let mut joined_bodies = false;
         let package = if format == "docx" {
+            let mut package = package;
+            joined_bodies = crate::docx::join_plain_bodies(&mut package)?;
             package
         } else {
             let (package, converted) = crate::xlsx_repair::as_transitional(package);
@@ -410,7 +413,12 @@ impl Core {
                 .as_nanos()
         );
         if format == "docx" {
-            let (doc, report) = crate::docx::import(&package)?;
+            let (doc, mut report) = crate::docx::import(&package)?;
+            if joined_bodies {
+                if let Some(warnings) = report["warnings"].as_array_mut() {
+                    warnings.push(json!("This file contains multiple Word document bodies. Folio joined them in order. An edited copy will contain one body."));
+                }
+            }
             n["document"] = doc.clone();
             n["officeDocument"] =
                 json!({"packageId":id,"sourceId":id,"baseline":doc,"report":report});
@@ -2281,12 +2289,13 @@ impl Core {
                     .remove("officePackages")
                 {
                     for (id, data) in encoded.as_object().ok_or("Invalid Office packages")? {
-                        packages.insert(
-                            id.clone(),
-                            Arc::new(crate::office::Package::decode(
-                                data.as_str().ok_or("Invalid Office package")?,
-                            )?),
-                        );
+                        let mut package = crate::office::Package::decode(
+                            data.as_str().ok_or("Invalid Office package")?,
+                        )?;
+                        if w["officeDocument"]["packageId"].as_str() == Some(id.as_str()) {
+                            crate::docx::join_plain_bodies(&mut package)?;
+                        }
+                        packages.insert(id.clone(), Arc::new(package));
                     }
                 }
                 if let Some(pkg) = w["officeWorkbook"]["packageId"]

@@ -243,3 +243,68 @@ fn paragraph_numbering_defaults_style_cycles_and_native_direct_format() {
         direct
     );
 }
+
+#[test]
+fn automatic_spacing_sentinel_requires_the_corresponding_flag() {
+    let xml = format!(
+        r#"<w:pPr xmlns:w="{W}"><w:spacing w:before="-1" w:beforeAutospacing="1" w:after="-1" w:afterAutospacing="0"/></w:pPr>"#
+    );
+    let dom = parse(&xml).unwrap();
+    let settings = crate::docx_paragraph::read(Some(dom.root_element()));
+    assert!(!settings.contains_key("before"));
+    assert_eq!(settings["beforeAutospacing"], true);
+    assert_eq!(settings["after"], -1);
+}
+#[test]
+fn multiple_plain_word_bodies_survive_recovery_and_edits() {
+    let mut pkg = Package::read(&source()).unwrap();
+    let mut xml = format!(r#"<w:document xmlns:w="{W}">"#);
+    for text in ["First", "Second", "Third"] {
+        xml.push_str(&format!(
+            "<w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body>\n"
+        ));
+    }
+    xml.push_str("</w:document>");
+    pkg.set("word/document.xml", xml.clone());
+    let original = pkg.bytes().unwrap();
+    let input = output("many-bodies.docx");
+    std::fs::write(&input, &original).unwrap();
+    let mut c = Core::new();
+    c.dispatch(json!({"op":"importOffice","path":input}))
+        .unwrap();
+    assert!(c.workspace["officeDocument"]["report"]["warnings"]
+        .to_string()
+        .contains("multiple Word document bodies"));
+    let path = output("multiple-bodies.folio");
+    c.dispatch(json!({"op":"save","path":path})).unwrap();
+    let mut reopened = Core::new();
+    reopened.dispatch(json!({"op":"load","path":path})).unwrap();
+    assert_eq!(export(&mut reopened, "many-no-op.docx").original, original);
+    let mut doc = reopened.workspace["document"].clone();
+    let paragraphs = doc["content"].as_array().unwrap();
+    assert_eq!(paragraphs.len(), 3);
+    assert_eq!(paragraphs[1]["content"][0]["text"], "Second");
+    doc["content"][1]["content"][0]["text"] = json!("Edited");
+    change(&mut reopened, doc);
+    let out = export(&mut reopened, "many-edited.docx");
+    assert_eq!(
+        out.text("word/document.xml")
+            .unwrap()
+            .matches("<w:body>")
+            .count(),
+        1
+    );
+    let imported = docx::import(&out).unwrap().0;
+    let result: Vec<_> = imported["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(crate::workspace::document_text)
+        .collect();
+    assert_eq!(result, ["First", "Edited", "Third"]);
+    assert_eq!(std::fs::read(input).unwrap(), original);
+    for opening in [r#"<w:body xmlns:x="urn:conflict">"#, "<w:body><w:sectPr/>"] {
+        pkg.set("word/document.xml", xml.replacen("<w:body>", opening, 1));
+        assert!(docx::join_plain_bodies(&mut pkg).is_err());
+    }
+}
