@@ -1,5 +1,22 @@
 # Folio Native validation
 
+## Workbook review and pasted formula results, 2026-12-27
+
+The [packaged Mac session](docs/NATIVE_CHECKS_2026-12.md#worksheet-editing-and-review)
+covered cross-sheet pointing, fill, paste, sheet duplication, notes, comments,
+a formula correction and circular calculation. The local samples, screenshots
+and file hashes are in `release/workbook-verification`.
+
+A separate regression isolated a save immediately after paste. The grid
+showed 270 but the exported XLSX cached `#NAME?`. The paste, fill,
+structure, table and workbook metadata paths now use one recalculation
+step with defined names, a consistent calculation clock and dynamic arrays.
+[The regression](rust/src/sheet_clipboard_tests.rs) checks that a global
+name returns 270, the local override returns 21 and the last spilled value
+is 4 after paste, a Folio save and reopen, and a worksheet rename.
+Independent openpyxl reads confirmed the three values in all three XLSX
+exports. Each passed Open XML SDK validation.
+
 ## Daily report and budget on macOS, 2026-12-27
 
 The [daily workflow](docs/DAILY_WORKFLOW.md) starts with a spelling correction

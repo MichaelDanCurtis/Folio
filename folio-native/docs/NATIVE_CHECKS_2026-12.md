@@ -24,12 +24,36 @@ The tab strip keeps the Mac window controls clear. With seven tabs open, the men
 - **Five-sheet budget (D01.06, X06.02, X07.01).** The Summary sheet showed a plan of 60,000, actual net of 44,400 and variance of −15,600. Sales showed three filtered rows. Entering zero in B2 raised the validation dialog. Cancel kept 20,000. Selecting C2:C4 showed an average of 20,200, a count of three and a sum of 60,600. The status menu added the maximum of 20,300.
 - **PDF (D05.04).** The 12-page report preview and native PDF both included two items per month. An independent reader checked all 24 markers beside their tasks and all table values. A separate three-level contents page showed three dot leaders ending at aligned page numbers in the preview and rendered PDF. This rechecks the [September failure](NATIVE_CHECKS_2026-09.md). Exact hanging indents, footnote layout, complex scripts and physical printing are still open.
 
+## Worksheet editing and review
+
+The second packaged build used the same machine and version, application commit
+`cf2ceb4d07b6041532996a7f0aa812785fea4faf`. Its ZIP had SHA-256
+`17f9d45b54ac4329d36dac4b01016b6066a92e7d5ea5c1b40eaabe6ed34dfe15`.
+The synthetic December budget used a private AppKit pasteboard for cells
+and an isolated workspace. One preview ran. It exited normally and the
+process check returned zero.
+
+| Requirement | Exercise and result |
+|---|---|
+| X01.06 | F2 opened D4 for caret movement. Arrow keys and Shift selected E5:E6 from F6 in Point mode. Escape cancelled. Starting B8 on Sheet 1, selecting B1 on O'Neill, pressing F4 and returning produced `='O''Neill'!$B$1` and 21. |
+| X01.12, X01.07 | Ctrl+D returned 25, 23 and −10 in D2:D4. Copy to E2 adjusted the formulas to −100, −150 and −120 with a thick box, centred bold text and currency. Undo followed by Values Only gave 25, 23 and −10 without formatting. Ctrl+R from D2 through G2 gave −100, −125 and −25. Fill Up and Left from G2 changed B2 to B1 and A2 respectively. Both pointed at text and correctly showed #VALUE! until Undo. |
+| X03.06 | Duplicating O'Neill next to its source created O'Neill (3). Name Manager showed the original and copied local UnitCost definitions. Changing only the new A1 to 12 left the three B1 results at 21, 36 and 15. |
+| X15.01 | Added a note at D2 and a comment and reply at D4. Resolved, reopened and resolved the thread. Go to cell navigated from the review dialog. Red and purple markers, note, reply and resolved state remained after opening the saved XLSX through Recent files. |
+| X08.03, X08.11 | Error Checking proposed 104.3 for the malformed decimal in G2. Apply, Undo and Redo switched between the result and the error. Enabling iteration on `=(D11+10)/2` took 14 steps with a 0.001 tolerance. The link in Calculation Options selected D11. |
+
+The Open XML SDK returned zero validation errors on December budget.xlsx.
+The read-only script checks both file formats, including the actual XML
+reply relationship, the formula caches and the original input hashes.
+The separately tested single-paste regression in [validation](../VALIDATION.md)
+was fixed after this Mac run.
+
 ## Recheck the saved results
 
 Use the [daily workflow](DAILY_WORKFLOW.md) reader environment. From the native project directory, with the local evidence folder present, run the following read-only checks.
 
 ```sh
 python3 scripts/verification/verify_daily_desktop.py release/verification/Desktop
+python3 scripts/verification/verify_workbook_review.py release/workbook-verification
 python3 scripts/verification/verify_daily_workflow.py release/verification/Daily
 python3 scripts/verification/verify_connected_report.py release/verification/Connected
 (cd release/verification && shasum -a 256 -c SHA256SUMS)
