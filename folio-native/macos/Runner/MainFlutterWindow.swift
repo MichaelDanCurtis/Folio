@@ -25,6 +25,9 @@ enum FolioCellPasteboard {
     if let html = args?["html"] as? String, html.utf8.count <= htmlLimit {
       item.setData(Data(html.utf8), forType: .html)
     }
+    if let data = FolioRichClipboard.rtf(text) {
+      item.setData(data, forType: .rtf)
+    }
     board.clearContents()
     guard board.writeObjects([item]) else {
       throw Failure("The cells could not be copied. Try again.")
@@ -53,6 +56,13 @@ enum FolioCellPasteboard {
       } else if data["text"] == nil {
         throw Failure("Paste a UTF-8 table up to 2 MB or copy as tab-separated text.")
       }
+    }
+    // Prefer a real TSV or HTML table. For RTF-only inputs return a
+    // separate field so the sheet can keep displayed formulas literal.
+    if tsv == nil, data["token"] == nil, data["html"] == nil,
+       let bytes = item.data(forType: .rtf) {
+      let decoded = try FolioRichClipboard.decodeRTF(bytes)
+      data["rtfText"] = decoded.text
     }
     guard change == board.changeCount else {
       throw Failure("The clipboard changed. Paste again.")
@@ -432,6 +442,11 @@ class MainFlutterWindow: NSWindow {
           try FolioCellPasteboard.write(call.arguments as? [String: Any], to: cells.board)
           result(nil)
         case "read": result(try FolioCellPasteboard.read(from: cells.board))
+        case "writeDocument":
+          result(try FolioRichClipboard.write(call.arguments as? [String: Any], to: cells.board))
+        case "readDocument":
+          let args = call.arguments as? [String: Any]
+          result(try FolioRichClipboard.read(from: cells.board, plain: args?["plain"] as? Bool == true))
         default: result(FlutterMethodNotImplemented)
         }
       } catch {

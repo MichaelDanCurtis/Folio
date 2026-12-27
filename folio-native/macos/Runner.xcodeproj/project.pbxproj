@@ -22,6 +22,7 @@
 
 /* Begin PBXBuildFile section */
 		FA0123400000000000000005 /* FolioTextSort.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0123400000000000000006 /* FolioTextSort.swift */; };
+		F012ABCDEF10584300000001 /* FolioRichClipboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F012ABCDEF10584300000002 /* FolioRichClipboard.swift */; };
 		FA0123400000000000000003 /* FolioTermination.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0123400000000000000004 /* FolioTermination.swift */; };
 		FA0123400000000000000007 /* FolioWindowFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0123400000000000000008 /* FolioWindowFrame.swift */; };
 		FA0123400000000000000001 /* FolioActivationRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0123400000000000000002 /* FolioActivationRecovery.swift */; };
@@ -66,6 +67,7 @@
 
 /* Begin PBXFileReference section */
 		FA0123400000000000000006 /* FolioTextSort.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolioTextSort.swift; sourceTree = "<group>"; };
+		F012ABCDEF10584300000002 /* FolioRichClipboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolioRichClipboard.swift; sourceTree = "<group>"; };
 		FA0123400000000000000004 /* FolioTermination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolioTermination.swift; sourceTree = "<group>"; };
 		FA0123400000000000000008 /* FolioWindowFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolioWindowFrame.swift; sourceTree = "<group>"; };
 		FA0123400000000000000002 /* FolioActivationRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolioActivationRecovery.swift; sourceTree = "<group>"; };
@@ -177,6 +179,7 @@
 				33CC10F02044A3C60003C045 /* AppDelegate.swift */,
 				33CC11122044BFA00003C045 /* MainFlutterWindow.swift */,
 				FA0123400000000000000006 /* FolioTextSort.swift */,
+				F012ABCDEF10584300000002 /* FolioRichClipboard.swift */,
 				FA0123400000000000000002 /* FolioActivationRecovery.swift */,
 				FA0123400000000000000004 /* FolioTermination.swift */,
 				FA0123400000000000000008 /* FolioWindowFrame.swift */,
@@ -368,6 +371,7 @@
 			files = (
 				33CC11132044BFA00003C045 /* MainFlutterWindow.swift in Sources */,
 				FA0123400000000000000005 /* FolioTextSort.swift in Sources */,
+				F012ABCDEF10584300000001 /* FolioRichClipboard.swift in Sources */,
 				FA0123400000000000000001 /* FolioActivationRecovery.swift in Sources */,
 				FA0123400000000000000003 /* FolioTermination.swift in Sources */,
 				FA0123400000000000000007 /* FolioWindowFrame.swift in Sources */,

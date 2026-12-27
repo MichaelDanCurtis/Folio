@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:folio_native/main.dart';
+import 'package:folio_native/src/document_clipboard.dart';
 import 'package:folio_native/src/working_files.dart';
 import 'package:folio_native/src/workspace_file_commands.dart';
 import 'package:folio_native/src/workspace_tabs.dart';
@@ -12,7 +13,8 @@ import 'package:folio_native/src/workspace_tabs.dart';
 /// Only system panels and sandbox grants are substituted. Each test file that
 /// uses this harness initializes the native library once in setUpAll.
 class DesktopWorkflow {
-  DesktopWorkflow(this.tester);
+  DesktopWorkflow(this.tester, {this.documentClipboard});
+  final DocumentClipboard? documentClipboard;
   final WidgetTester tester;
   late final Directory root;
   String? picked;
@@ -61,7 +63,11 @@ class DesktopWorkflow {
   Future<void> launch() async {
     final model = await drive(() => openWorkspaceTab(root.path, 'main'));
     await tester.pumpWidget(
-      FolioApp(model: model, agentDirectory: '${root.path}/agent'),
+      FolioApp(
+        model: model,
+        agentDirectory: '${root.path}/agent',
+        documentClipboard: documentClipboard,
+      ),
     );
     final expected = readOpenTabs(root.path);
     await until(

@@ -41,6 +41,7 @@ import 'src/calendar_refresh.dart';
 import 'src/core.dart';
 import 'src/agent.dart';
 import 'src/document_codec.dart';
+import 'src/document_clipboard.dart';
 import 'src/document_bookmarks.dart';
 import 'src/document_comments.dart';
 import 'src/document_revisions.dart';
@@ -86,7 +87,13 @@ Future<void> main() async {
         Platform.environment['FOLIO_TEST_DATA'] ??
         '${(await getApplicationSupportDirectory()).path}/FolioNative';
     final model = await openWorkspaceTab(dir, 'main');
-    runApp(FolioApp(model: model, agentDirectory: '$dir/agent'));
+    runApp(
+      FolioApp(
+        model: model,
+        agentDirectory: '$dir/agent',
+        documentClipboard: Platform.isMacOS ? DocumentClipboard() : null,
+      ),
+    );
   } catch (error) {
     runApp(StartupFailure(engineReady: engineReady, error: error));
   }
@@ -194,7 +201,9 @@ class _StartupFailureState extends State<StartupFailure> {
 class FolioApp extends StatefulWidget {
   final WorkspaceModel model;
   final String agentDirectory;
+  final DocumentClipboard? documentClipboard;
   const FolioApp({
+    this.documentClipboard,
     super.key,
     required this.model,
     required this.agentDirectory,
@@ -284,6 +293,7 @@ class _FolioAppState extends State<FolioApp> {
       open: (tab) async =>
           await _screen(tab)?.fileCommand(WorkspaceFileCommand.open),
       buildTab: (context, tab, active, host) => WorkspaceScreen(
+        documentClipboard: widget.documentClipboard,
         key: tab.key,
         model: tab.model,
         tab: tab,
@@ -333,7 +343,9 @@ class WorkspaceScreen extends StatefulWidget {
 
   /// Handles New Tab, Open in New Tab and Close Tab (D01.07).
   final Future<void> Function(WorkspaceFileCommand command)? onTabCommand;
+  final DocumentClipboard? documentClipboard;
   const WorkspaceScreen({
+    this.documentClipboard,
     super.key,
     required this.model,
     required this.agentDirectory,
@@ -503,13 +515,54 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
             model.sheets.any((s) => s['id'] == restoredSheet)
         ? restoredSheet
         : model.sheets.first['id'];
-    editor = q.QuillController(
-      document: q.Document.fromDelta(
-        documentToDelta(model.workspace['document']),
-      ),
-      selection: const TextSelection.collapsed(offset: 0),
-      readOnly: recordingNeedsAuthor,
+    final document = q.Document.fromDelta(
+      documentToDelta(model.workspace['document']),
     );
+    const initial = TextSelection.collapsed(offset: 0);
+    final clipboard = widget.documentClipboard;
+    editor = clipboard == null
+        ? q.QuillController(
+            document: document,
+            selection: initial,
+            readOnly: recordingNeedsAuthor,
+          )
+        : FolioDocumentController(
+            document: document,
+            selection: initial,
+            readOnly: recordingNeedsAuthor,
+            clipboard: clipboard,
+            notice: notice,
+            session: () => model.documentSession,
+            active: () =>
+                mounted &&
+                widget.active &&
+                !spreadsheet &&
+                !_discardingDocumentEdits &&
+                (ModalRoute.of(context)?.isCurrent ?? true),
+            displayWorkbook: (attrs) {
+              final id = attrs['sheetId'];
+              final range = attrs['range'] as String;
+              if (range == '#REF!' || !model.sheets.any((s) => s['id'] == id)) {
+                return '[Missing source]';
+              }
+              final rows = rangeValues(
+                model.snapshot['calculated']?[id] ?? {},
+                range,
+              );
+              final labels = rangeValues({
+                for (final e
+                    in (model.snapshot['formatted']?[id] as Map? ?? {}).entries)
+                  e.key: e.value['text'],
+              }, range);
+              return [
+                for (int r = 0; r < rows.length; r++)
+                  [
+                    for (int c = 0; c < rows[r].length; c++)
+                      labels[r][c] ?? displayCell(rows[r][c]),
+                  ].join('\t'),
+              ].join('\n');
+            },
+          );
     _attachDocumentCapture();
     _lastDocument = jsonEncode(
       deltaToDocument(editor.document.toDelta())['content'],
@@ -1076,6 +1129,9 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   Future<void> flush() async {
+    if (editor case final FolioDocumentController controller) {
+      await controller.clipboardReady;
+    }
     await proofreading.flushSettings();
     await sheetKey.currentState?.flush();
     await _documentPending;

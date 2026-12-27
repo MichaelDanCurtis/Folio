@@ -7,6 +7,7 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 source = (root / "macos/Runner/MainFlutterWindow.swift").read_text()
 swift = source[source.index("enum FolioCellPasteboard {"):source.index("enum FolioKeyboardEvent {")]
+swift += (root / "macos/Runner/FolioRichClipboard.swift").read_text() + "\n"
 checks = r'''
 let test = ["FOLIO_PRIVATE_CLIPBOARD":"1", "FOLIO_TEST_DATA":"/tmp/folio-test"]
 let session = FolioCellClipboardSession(environment: test)
@@ -28,6 +29,9 @@ precondition(board.pasteboardItems?.count == 1)
 precondition(board.string(forType: .string) == text)
 precondition(board.string(forType: .tabularText) == text)
 precondition(board.data(forType: .html) == Data(html.utf8))
+typealias Rich = FolioRichClipboard
+let transferred = try Rich.decodeRTF(board.data(forType:.rtf)!)
+precondition(transferred.text == text)
 let snapshot = try Cells.read(from: board)
 precondition(snapshot == ["token": input["token"]!, "text": text])
 do {
@@ -64,7 +68,62 @@ board.clearContents()
 precondition(board.writeObjects([first,second]))
 let separate = try Cells.read(from:board)
 precondition(separate == ["text":"unrelated"])
-print("Cell transfer verified on a private macOS pasteboard.")
+let richText = "Résumé 🧭\t123\nApril"
+let markup = "<strong>Résumé 🧭</strong>\t123<br>April"
+let rich: [String:Any] = ["token":"opaque-id","text":richText,"html":markup,
+    "runs":[["text":"Résumé 🧭","bold":true,"font":"Helvetica","size":14,
+             "underline":true,"color":"#112233","background":"#FEEDAA"],
+            ["text":"\t123\n","italic":true],["text":"April","strike":true,
+             "link":"https://example.com/report"]]]
+let count = try Rich.write(rich,to:board)
+let item = try Rich.read(from:board,plain:false)!
+precondition(item["html"] as? String == markup && item["token"] as? String == "opaque-id")
+precondition(item["text"] as? String == richText && item["generation"] as? Int == count)
+precondition(board.string(forType:Cells.cellType) == nil && board.pasteboardItems?.count == 1)
+let flat = try Rich.read(from:board,plain:true)!
+precondition(flat.count == 2 && flat["text"] as? String == richText)
+let richBytes = board.data(forType:.rtf)!
+func rtfOnly(_ data:Data) {
+  let item=NSPasteboardItem()
+  item.setData(data,forType:.rtf)
+  board.clearContents()
+  precondition(board.writeObjects([item]))
+}
+rtfOnly(richBytes)
+let decoded=try Rich.read(from:board,plain:false)!
+let decodedRuns=decoded["runs"] as! [[String:Any]]
+precondition(decoded["text"] as? String == richText)
+precondition(decodedRuns.first!["bold"] as? Bool == true)
+precondition(decodedRuns.first!["underline"] as? Bool == true)
+precondition(decodedRuns.first!["size"] as? Double == 14)
+precondition(decodedRuns.first!["color"] as? String == "#112233")
+precondition(decodedRuns.first!["background"] as? String == "#FEEDAA")
+precondition(decodedRuns.contains { $0["italic"] as? Bool == true })
+precondition(decodedRuns.last!["strike"] as? Bool == true)
+precondition(decodedRuns.last!["link"] as? String == "https://example.com/report")
+let tsvFromRich=try Cells.read(from:board)
+precondition(tsvFromRich?["rtfText"]==richText)
+let plainRTF=try Rich.read(from:board,plain:true)
+precondition(plainRTF?["text"] as? String==richText && plainRTF?["runs"]==nil)
+let rawRTF=Data("{\\rtf1\\ansi\\b First\\b0\\tab Second\\par Last\\tab =2+3}".utf8)
+rtfOnly(rawRTF)
+let fromOutside=try Cells.read(from:board)
+precondition(fromOutside?["rtfText"] == "First\tSecond\nLast\t=2+3")
+let oldCount=board.changeCount
+do {
+  _=try Rich.write(["token":"invalid","text":"not a complete item"],to:board)
+  fatalError("Incomplete copy must not clear the pasteboard")
+} catch is Cells.Failure {}
+precondition(oldCount==board.changeCount)
+for bad in [Data("plain".utf8), Data("{\\rtf1\\ansi\\object bad}".utf8),
+            Data("{\\rtf1\\ansi\\pict bad}".utf8),Data(repeating:0,count:2_000_001)] {
+  rtfOnly(bad)
+  do {
+    _=try Rich.read(from:board,plain:false)
+    fatalError("Rejected RTF should not replace a selection")
+  } catch is Cells.Failure {}
+}
+print("Cell and document transfer verified on a private macOS pasteboard.")
 '''
 with tempfile.TemporaryDirectory(prefix="folio-private-board-") as directory:
     script = Path(directory) / "main.swift"

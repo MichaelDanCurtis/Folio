@@ -16,7 +16,7 @@ final _hiddenStyle = RegExp(
   caseSensitive: false,
 );
 
-bool _ignored(Element e) =>
+bool ignoredClipboardElement(Element e) =>
     const {
       'script',
       'style',
@@ -50,7 +50,7 @@ String? clipboardTableToTsv(String source) {
   void findTable(Node parent, int depth) {
     if (depth > 64) throw _unsupported;
     for (final child in parent.nodes.whereType<Element>()) {
-      if (_ignored(child)) continue;
+      if (ignoredClipboardElement(child)) continue;
       if (child.localName == 'table') {
         if (table != null) throw _unsupported;
         table = child;
@@ -65,7 +65,7 @@ String? clipboardTableToTsv(String source) {
   int? width;
   var count = 0;
   void addRow(Element row) {
-    if (_ignored(row)) throw _unsupported;
+    if (ignoredClipboardElement(row)) throw _unsupported;
     final cells = <String>[];
     for (final cell in row.children) {
       if (cell.localName != 'td' && cell.localName != 'th') continue;
@@ -85,7 +85,7 @@ String? clipboardTableToTsv(String source) {
     if (group.localName == 'tr') {
       addRow(group);
     } else if (const {'thead', 'tbody', 'tfoot'}.contains(group.localName)) {
-      if (_ignored(group)) throw _unsupported;
+      if (ignoredClipboardElement(group)) throw _unsupported;
       for (final row in group.children) {
         if (row.localName == 'tr') addRow(row);
       }
@@ -105,7 +105,7 @@ String _cellText(Element cell) {
         if (lineBreak && text.isNotEmpty) text.write('\n');
         lineBreak = false;
         text.write(node.data);
-      } else if (node is Element && !_ignored(node)) {
+      } else if (node is Element && !ignoredClipboardElement(node)) {
         if (node.localName == 'br') {
           text.write('\n');
           lineBreak = false;
@@ -119,7 +119,7 @@ String _cellText(Element cell) {
     }
   }
 
-  if (_ignored(cell)) throw _unsupported;
+  if (ignoredClipboardElement(cell)) throw _unsupported;
   collect(cell);
   var value = text.toString();
   // HTML represents displayed values, never executable spreadsheet formulas.

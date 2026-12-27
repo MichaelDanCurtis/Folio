@@ -32,6 +32,28 @@ class SheetClipboard {
       final value = await channel.invokeMapMethod<String, dynamic>('read');
       if (value == null) return null;
       final markup = value['html'];
+      if (value['rtfText'] case final String rich) {
+        // Displayed RTF values are never formulas. Quote each cell so
+        // embedded double quotes stay literal in the core TSV decoder.
+        if (textOnly) return {'text': value['text'] ?? rich};
+        final lines = rich
+            .replaceAll('\r\n', '\n')
+            .replaceAll('\r', '\n')
+            .split('\n');
+        if (lines.length > 1 && lines.last.isEmpty) lines.removeLast();
+        String literal(String cell) {
+          if (cell.trimLeft().startsWith('=') || cell.startsWith("'")) {
+            cell = "'$cell";
+          }
+          return '"${cell.replaceAll('"', '""')}"';
+        }
+
+        return {
+          'text': lines
+              .map((line) => line.split('\t').map(literal).join('\t'))
+              .join('\r\n'),
+        };
+      }
       if (!textOnly && value['token'] == null && markup is String) {
         final table = markup.length > 32000
             ? await compute(clipboardTableToTsv, markup)

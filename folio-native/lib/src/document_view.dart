@@ -23,6 +23,7 @@ import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart' as q;
 import 'document_codec.dart';
+import 'document_clipboard.dart';
 import 'document_bookmarks.dart';
 import 'document_edit_tracking.dart';
 import 'document_tabs.dart';
@@ -907,6 +908,9 @@ class DocumentViewState extends State<DocumentView> {
         );
     final actions = <ContextMenuButtonItem>[
       ...raw.contextMenuButtonItems,
+      if (controller case final FolioDocumentController rich
+          when !rich.readOnly)
+        run('Paste as Plain Text', () => unawaited(rich.paste(plain: true))),
       if (link != null) ...[
         run('Open link', () => followLink(link)),
         run('Edit link…', editLink),
@@ -1246,6 +1250,22 @@ class DocumentViewState extends State<DocumentView> {
               controller: controller,
               config: q.QuillEditorConfig(
                 editorKey: _editorKey,
+                // Our vendored Quill forwards custom shortcuts before its editor bindings.
+                // ignore: experimental_member_use
+                onKeyPressed: (event, _) {
+                  final keyboard = HardwareKeyboard.instance;
+                  if (controller case final FolioDocumentController rich
+                      when event.logicalKey == LogicalKeyboardKey.keyV &&
+                          (keyboard.isControlPressed ||
+                              keyboard.isMetaPressed) &&
+                          keyboard.isShiftPressed) {
+                    if (event is KeyDownEvent) {
+                      unawaited(rich.paste(plain: true));
+                    }
+                    return KeyEventResult.handled;
+                  }
+                  return null;
+                },
                 contextMenuBuilder: _contextMenu,
                 scrollable: false,
                 textSpanBuilder:
