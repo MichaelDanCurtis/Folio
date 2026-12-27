@@ -1,6 +1,6 @@
 # Folio status register
 
-Current state of Word and Excel parity, as of 2026-09-26 (after the Excel-correct results and document editing essentials plans). The detailed register is in [status/](status/README.md): 46 families, each split into bounded child requirements with a state and evidence. [PARITY.md](../PARITY.md) keeps the family map and release history; [VALIDATION.md](../VALIDATION.md) keeps the evidence.
+The latest implementation evidence is from 2026-12-27. Older entries retain their original test dates. The detailed register is in [status/](status/README.md): 46 families, each split into bounded child requirements with a state and evidence. [PARITY.md](../PARITY.md) keeps the family map and release history; [VALIDATION.md](../VALIDATION.md) keeps the evidence.
 
 **Outcome so far: 0 of 46 families accepted, and 0 of 20 additional AI features accepted.** No child requirement is "Office compared" yet, because the Office reference baseline has not been recorded ([OFFICE_BASELINE](status/OFFICE_BASELINE.md)).
 
@@ -19,7 +19,7 @@ States are defined in [status/README](status/README.md). `test/status_register_t
 | D07 | [Collaboration, sharing and conflict recovery](status/desktop.md#d07-collaboration-sharing-and-conflict-recovery) | 3 | 0 | 2 | 0 | 0 | 0 | 5 |
 | D08 | [Packaging, updates and distribution](status/desktop.md#d08-packaging-updates-and-distribution) | 4 | 1 | 1 | 1 | 0 | 0 | 7 |
 | D09 | [Performance, resources, lifecycle and cancellation](status/desktop.md#d09-performance-resources-lifecycle-and-cancellation) | 5 | 0 | 3 | 2 | 0 | 0 | 10 |
-| D10 | [Extensibility, automation and assistant integration](status/desktop.md#d10-extensibility-automation-and-assistant-integration) | 4 | 0 | 4 | 0 | 0 | 0 | 8 |
+| D10 | [Extensibility, automation and assistant integration](status/desktop.md#d10-extensibility-automation-and-assistant-integration) | 3 | 0 | 5 | 0 | 0 | 0 | 8 |
 | W01 | [Rich text, fonts, symbols and paragraph formatting](status/word.md#w01-rich-text-fonts-symbols-and-paragraph-formatting) | 8 | 0 | 3 | 4 | 0 | 0 | 15 |
 | W02 | [Styles, themes and templates](status/word.md#w02-styles-themes-and-templates) | 5 | 0 | 1 | 4 | 0 | 0 | 10 |
 | W03 | [Lists and outline numbering](status/word.md#w03-lists-and-outline-numbering) | 3 | 0 | 1 | 3 | 0 | 0 | 7 |
@@ -56,14 +56,19 @@ States are defined in [status/README](status/README.md). `test/status_register_t
 | X17 | [Workbook format fidelity](status/excel.md#x17-workbook-format-fidelity) | 4 | 1 | 7 | 1 | 0 | 0 | 13 |
 | X18 | [Page setup, printing and PDF for workbooks](status/excel.md#x18-page-setup-printing-and-pdf-for-workbooks) | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
 | X19 | [Scale and resource limits](status/excel.md#x19-scale-and-resource-limits) | 4 | 0 | 1 | 1 | 0 | 0 | 6 |
-| **All** | | **204** | **5** | **108** | **89** | **0** | **0** | **406** |
+| **All** | | **203** | **5** | **109** | **89** | **0** | **0** | **406** |
 
-By milestone, the M1 (daily report and budget) children are:
-- 136 in total;
-- 52 native verified;
-- 70 automated verified only;
-- 4 implemented without dedicated tests;
-- 10 not built.
+### M1 daily report and budget
+
+| State | Requirements |
+|---|---:|
+| Specified | 7 |
+| Implemented | 3 |
+| Automated verified | 74 |
+| Native verified | 52 |
+| Office compared | 0 |
+| Accepted | 0 |
+| **Total** | **136** |
 
 ## Ranked gap list
 
@@ -76,16 +81,16 @@ Ordered by what blocks the M1 daily-workflow scenario (ROADMAP §6) first, then 
 |---:|---|---|---|---|---|
 | 1 | Record the Office baseline and create the daily-workflow comparison files in Word/Excel. The real-world corpus (387 Office-saved files) now covers much of the file-compatibility evidence; the baseline is still needed for interaction and layout comparisons. | [OFFICE_BASELINE](status/OFFICE_BASELINE.md), [CORPUS](status/CORPUS.md) | S | High | Owner, with Office installs |
 | 2 | Excel-correct results: 31 of 23,120 corpus formulas differ ([part 1](../../docs/superpowers/plans/2026-09-26-excel-correct-results.md), [part 2](../../docs/superpowers/plans/2026-09-26-excel-correct-results-2.md)). Left: the intersection and union operators, iterative calculation, GETPIVOTDATA and HYPERLINK | X08.08, X08.11, X08.03 | S | Medium | — |
-| 3 | Native qualification sweep: raise the 70 M1 children that are only automated-verified; resolve the 7 Flutter tests that fail on Linux (Save/Save As, external writes, leave-file prompts, native menus) | D02.03–D02.09, D03.04, X01.12, X04.01–X04.04, W13.01, X15.01 and others | M | High | The Mac (packaged build) |
+| 3 | Complete native checks for the M1 automated rows. [Working-file tests](WORKING_FILES.md) now cover tab restoration, shared pins, independent Save As, cancelled quit and recovery failures. Verify the packaged application and recheck Linux separately. | D02.03–D02.09, D03.04, X01.12, X04.01–X04.04, W13.01, X15.01 and others | M | High | The Mac (packaged build) |
 | 4 | Workbook editing essentials: built and automated-verified ([plan](../../docs/superpowers/plans/2026-09-25-m1-workbook-editing-essentials.md)). Left: copying charts, pictures and sheet-scoped names with a duplicated sheet, pointing from another sheet's tab, borders on whole rows/columns, native checks | X03.06, X01.06, X04.07 | S | High | The Mac for native checks |
 | 5 | Clipboard exchange with Office and other apps, and cut/move | D03.05, X01.10, X01.11 | L | Medium | Mac clipboard testing |
 | 6 | Document editing essentials: built and automated-verified ([plan](../../docs/superpowers/plans/2026-09-26-document-editing-essentials.md)). Left: the rest of the Home-tab text commands, a Draft view, native checks | W01.13, W01.14, W12.09, W17.02, W17.07, W07.06, D03.10, X04.12 | S | High | The Mac for native checks |
 | 7 | Pictures in documents: inline pictures render and insert ([plan](../../docs/superpowers/plans/2026-09-26-document-pictures.md)). Left: floating pictures (risk R1), pictures in tables and headers, paste and drag, native checks | W08.01–W08.02 | S | Medium | Risk R1 for floating pictures |
-| 8 | Measure the ROADMAP §7 budgets on the reference Mac: launch, typing latency, app-level open/save, memory | D09.01–D09.03, D09.05–D09.07 | S | High | The Mac |
+| 8 | [Edit and calculation measurements](PERFORMANCE_BASELINE.md) are recorded on Apple silicon. Measure first paint, keystroke to screen, application open/save and memory on the reference configuration. | D09.01–D09.03, D09.05–D09.07 | S | High | The Mac |
 | 9 | Keyboard and VoiceOver audit of the daily workflow | D04.01–D04.03 | M | Medium | The Mac |
 | 10 | Compatibility matrix and the pre-save impact report: built and automated-verified ([plan](../../docs/superpowers/plans/2026-09-26-compatibility-report.md), [matrix](status/COMPATIBILITY.md)). Left: Office comparison of the Verified rows, native checks | W16.09, X17.09, D02.17 | S | High | Office baseline (rank 1) |
 | 11 | Proofing accuracy corpus and measurement (ROADMAP §5) | W12.01, W12.04 | L | Medium | Human-reviewed corpus |
-| 12 | Assistant: stale-context conflicts and real-model qualification | D10.01–D10.05 | M | Medium | Live provider runs |
+| 12 | [Stale-context review](ASSISTANT_REVIEW.md) is automated. The live budget and grammar samples pass. Verify reconnection, cancellation and native review with the connected report. | D10.01–D10.05 | M | Medium | Live provider runs |
 | 13 | Print-layout editing and page-aware layout: widow/orphan, keep rules, floating objects | W05.07–W05.08, W08.04, W01.08 | XL | Low | Risk R1 decision |
 | 14 | References: built and automated-verified ([plan](../../docs/superpowers/plans/2026-09-26-references.md)): footnotes and endnotes, captions, cross-references, tables of contents and Update Fields. Left: notes placed on pages (W11.05), TOC hyperlinks, native checks | W10.03–W10.05, W10.08, W11.01 | S | Medium | Page-aware layout (rank 13) for notes on pages |
 | 15 | Printing and PDF: document PDF export built and automated-verified ([plan](../../docs/superpowers/plans/2026-09-26-pdf-export.md)). Left: the system print dialog (D05.02), tagged tables and lists (D05.07), workbooks (X18) | D05.02, D05.06–D05.07, X18 | L | Medium | The Mac for printing |
@@ -128,6 +133,7 @@ ROADMAP §7 asks for the highest-risk dependencies to be evaluated early. "Evalu
 
 | Date | Change |
 |---|---|
+| 2026-12-27 | D10.05 moved to Automated verified. [Source review](ASSISTANT_REVIEW.md) freezes the selection, verifies source calculations before Apply, and offers an explicit refresh. The M1 counts now use the same rows as the family totals. |
 | 2026-10-30 | Window frame (D01.09): the window reopens where it was left. It was centred after the autosaved frame was restored, and AppKit moved a frame saved on a display without focus onto the focused one; the saved frame is now applied directly while it is on a screen, and the title-bar style no longer shortens it by 32 pt each launch. D01.09 to Native verified. |
 | 2026-09-26 | Native checks on the owner's Mac ([NATIVE_CHECKS_2026-09](NATIVE_CHECKS_2026-09.md)), packaged 0.82 build on macOS 27.0 with Xcode 27.0: D01.07, D05.05, W10.03, W10.04, W10.05, W10.08, X09.02 and X09.05 to Native verified. D01.09 failed (the window frame is not restored) and D05.04 failed (the PDF drops the TOC dot leaders). Word and Excel are not installed on that Mac, so the Office baseline and comparisons are still open. The build now targets arm64 with macOS 12.0 as the minimum, because Xcode 27 rejects 10.15 and Flutter 3.44.7's universal build check. |
 | 2026-09-26 | PDF export (rank 15): File → Export PDF… writes the page preview as a PDF with text as text (fragments placed and width-matched to the layout), embedded TrueType subsets chosen from the system's fonts with per-character fallback, pictures, links, a heading outline and tags (headings, paragraphs, figures with alt text; headers and footers as artifacts). D05.04 and D05.05 to Automated verified; new D05.07 for tagged tables and lists. |

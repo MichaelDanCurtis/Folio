@@ -58,6 +58,7 @@ import 'src/table_controls.dart' show VisibleRows, VisibleColumns;
 import 'src/sheet_reviews.dart';
 import 'src/document_anchor.dart';
 import 'src/assistant_ui.dart';
+import 'src/assistant_review.dart';
 import 'src/workbook_block.dart';
 import 'src/proofreading.dart';
 import 'src/writing_panel.dart';
@@ -276,6 +277,20 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   final _workspaceFocus = FocusScopeNode(debugLabel: 'Folio workspace');
   final sheetKey = GlobalKey<SheetViewState>();
   final proposals = <Map<String, dynamic>>[];
+  final _reviews = Map<Map<String, dynamic>, ProposalReview>.identity();
+  AssistantRequest? _request, _blocked;
+  bool _sending = false, _applying = false, _wasAgentBusy = false;
+  String? _refreshedWholeDocumentPrompt;
+
+  void _clearReviews() {
+    _reviews.clear();
+    proposals.clear();
+    _request = _blocked = null;
+    _refreshedWholeDocumentPrompt = null;
+    writingReview = null;
+    reviewEntireDocument = false;
+  }
+
   bool _spreadsheet = false, restoring = false;
   bool get spreadsheet => _spreadsheet;
   set spreadsheet(bool value) {
@@ -633,6 +648,16 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
 
   void _agentChanged() {
     if (!mounted) return;
+    if (_wasAgentBusy && !agent.busy) {
+      final request = _request;
+      if (request != null &&
+          request.conflict(model, attachedRange) != null &&
+          !_reviews.values.any((review) => review.request == request)) {
+        _blocked = request;
+      }
+      _request = null;
+    }
+    _wasAgentBusy = agent.busy;
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (chatScroll.hasClients) {
@@ -1091,42 +1116,105 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     );
   }
 
+  AssistantRequest _captureRequest(String text) => AssistantRequest(
+    model: model,
+    passage: spreadsheet
+        ? null
+        : anchor ??
+              DocumentAnchor.capture(
+                editor,
+                model.revision,
+                model.workspace['id'],
+              ),
+    sheetId: sheetId,
+    cell: selectedCell,
+    attachment: attachedRange,
+    prompt: text,
+    entireDocument: reviewEntireDocument,
+  );
+
+  AssistantRequest? get _visibleConflict {
+    final request = _blocked ?? _request;
+    if (request == null ||
+        _reviews.values.any((review) => review.request == request)) {
+      return null;
+    }
+    return _blocked != null || request.conflict(model, attachedRange) != null
+        ? request
+        : null;
+  }
+
+  void _checkRequest(AssistantRequest request, {Map? read}) {
+    if (!mounted || _leavingWorkspace || !identical(request, _request)) {
+      throw StateError('This assistant request is no longer active.');
+    }
+    final reason = request.conflict(model, attachedRange);
+    if (reason != null || (read != null && !request.matches(read))) {
+      setState(() => _blocked = request);
+      throw StateError(
+        '${reason ?? 'The workspace changed.'} Wait for the user to review the current context. No edits were applied.',
+      );
+    }
+  }
+
+  Future<Map<String, dynamic>> _readSource(
+    AssistantRequest request,
+    String sheet,
+    String range,
+  ) async {
+    final data = await model.core.call({
+      'op': 'readRange',
+      'sheetId': sheet,
+      'range': range.toUpperCase(),
+    });
+    _checkRequest(request, read: data);
+    request.remember(data);
+    return data;
+  }
+
   Future<Map<String, dynamic>> _tool(
     String name,
-    Map<String, dynamic> args,
+    Map<String, dynamic> arguments,
   ) async {
+    if (_leavingWorkspace || _applying || !mounted) {
+      throw StateError('The workspace is busy.');
+    }
+    final args = validateAssistantCall(name, arguments);
     await flush();
+    if (!mounted) throw StateError('The workspace closed.');
+    final request = _request ??= _captureRequest('');
+    _checkRequest(request);
     if (name == 'present_ui') {
       assistantUi.present(args['messages'] as List);
       return {'status': 'shown', 'surfaces': assistantUi.surfaces};
     }
     if (name == 'read_range') {
-      return model.core.call({'op': 'readRange', ...args});
+      return _readSource(request, args['sheetId'], args['range']);
     }
     if (name == 'read_workspace') {
       final result = await model.core.call({
         'op': 'context',
-        'selection': spreadsheet
-            ? {'sheetId': sheetId, 'cell': selectedCell}
-            : anchor?.toJson() ??
-                  DocumentAnchor.capture(
-                    editor,
-                    model.revision,
-                    model.workspace['id'],
-                  ).toJson(),
+        'selection': request.selection,
       });
-      result['attachedRange'] = attachedRange;
+      _checkRequest(request, read: result);
+      result['attachedRange'] = request.attachment;
       writingReview = WritingReviewSnapshot.capture(
         editor,
         model.revision,
         model.workspace['id'],
-        start: reviewEntireDocument ? null : anchor?.start,
-        end: reviewEntireDocument ? null : anchor?.end,
+        start: request.entireDocument ? null : request.passage?.start,
+        end: request.entireDocument ? null : request.passage?.end,
       );
       result['proofreading'] = writingReview!.toJson();
       return result;
     }
     if (name == 'propose_changes') {
+      if (args['baseRevision'] != request.revision) {
+        throw StateError('Use the revision returned by read_workspace.');
+      }
+      if (args['linkedBlock'] case final Map link) {
+        await _readSource(request, link['sheetId'], link['range']);
+      }
       if (args['proofreadEdits'] is List) {
         if (writingReview == null) {
           throw StateError('Read the workspace before proofreading.');
@@ -1154,7 +1242,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         ]);
       }
       if (args['replaceSelection'] is Map) {
-        final selection = anchor;
+        final selection = request.passage;
         if (selection == null) {
           throw StateError('Select a passage before requesting a replacement.');
         }
@@ -1174,10 +1262,17 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
           },
         ]);
       }
+      args['_calculationGeneration'] = request.generation;
+      args['_workspaceId'] = request.workspaceId;
       final p = await model.core.call({'op': 'propose', 'proposal': args});
-      p['_before'] = jsonDecode(jsonEncode(model.workspace));
+      _checkRequest(request);
       p['_status'] = 'pending';
-      setState(() => proposals.add(p));
+      setState(() {
+        _reviews[p] = ProposalReview(request, model, p);
+        proposals.add(p);
+        _blocked = null;
+        if (!agent.busy) _request = null;
+      });
       return {
         'status': 'proposed',
         'message':
@@ -1188,14 +1283,117 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   Future<void> apply(Map<String, dynamic> p) async {
+    final review = _reviews[p];
+    if (review == null ||
+        p['_status'] != 'pending' ||
+        _applying ||
+        _leavingWorkspace) {
+      throw StateError('This proposal is no longer available.');
+    }
+    final focus = FocusManager.instance.primaryFocus;
+    setState(() => _applying = true);
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      await flush();
+      if (!mounted ||
+          _leavingWorkspace ||
+          _reviews[p] != review ||
+          p['_status'] != 'pending') {
+        throw StateError('This proposal is no longer available.');
+      }
+      final reason = review.request.conflict(model, attachedRange);
+      if (reason != null) {
+        throw StateError('$reason Review the current context first.');
+      }
+      final edit = Map.of(p)
+        ..remove('_status')
+        ..remove('_selectionBefore');
+      await model.mutate({
+        'op': 'apply',
+        'proposal': edit,
+      }, refreshDocument: true);
+      if (mounted) {
+        setState(() {
+          p['_status'] = 'applied';
+          if (anchor == review.request.passage) anchor = null;
+          if (_request == review.request && !agent.busy) _request = null;
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _applying = false);
+        _restoreFileFocus(focus);
+      }
+    }
+  }
+
+  Future<void> refreshAssistantContext(
+    AssistantRequest request, {
+    Map? proposal,
+  }) async {
+    if (agent.busy || _leavingWorkspace || _applying || _sending) return;
+    bool sameFile() =>
+        mounted &&
+        !_leavingWorkspace &&
+        request.session == model.documentSession &&
+        request.workspaceId == model.workspace['id'];
+    if (!sameFile()) return;
     await flush();
-    await model.mutate({'op': 'apply', 'proposal': p}, refreshDocument: true);
-    setState(() => p['_status'] = 'applied');
+    if (!sameFile()) return;
+    final previous = attachedRange;
+    Map<String, dynamic>? refreshed;
+    if (previous != null) {
+      refreshed = await model.core.call({
+        'op': 'readRange',
+        'sheetId': previous['sheetId'],
+        'range': previous['range'],
+      });
+      if (refreshed['workspaceId'] != model.workspace['id'] ||
+          refreshed['revision'] != model.revision ||
+          refreshed['calculationGeneration'] !=
+              model.snapshot['evaluatedCells']) {
+        throw StateError(
+          'The source changed again. Review it before refreshing.',
+        );
+      }
+    }
+    if (!sameFile() ||
+        agent.busy ||
+        _sending ||
+        _applying ||
+        !identical(previous, attachedRange)) {
+      return;
+    }
+    setState(() {
+      // Inspecting a cited sheet must not change a writing request into a
+      // cell request. Let the user check the current caret before resending.
+      if (request.passage != null) spreadsheet = false;
+      _request = _blocked = null;
+      attachedRange = refreshed;
+      writingReview = null;
+      reviewEntireDocument = request.entireDocument;
+      anchor = spreadsheet
+          ? null
+          : DocumentAnchor.capture(
+              editor,
+              model.revision,
+              model.workspace['id'],
+            );
+      if (prompt.text.trim().isEmpty) prompt.text = request.prompt;
+      _refreshedWholeDocumentPrompt = request.entireDocument
+          ? request.prompt
+          : null;
+      if (proposal != null) proposal['_status'] = 'dismissed';
+    });
+    notice(
+      'Context refreshed. Check the selection and request before sending.',
+    );
   }
 
   bool fileCommandEnabled(WorkspaceFileCommand command) =>
       mounted &&
       !_fileCommandBusy &&
+      !_applying &&
       (ModalRoute.of(context)?.isCurrent ?? true) &&
       (!(command == WorkspaceFileCommand.open ||
               command == WorkspaceFileCommand.fromTemplate ||
@@ -1360,7 +1558,9 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   Future<PendingWorkspaceClose?> stageClose({bool removing = false}) async {
-    if (_fileCommandBusy || !(ModalRoute.of(context)?.isCurrent ?? true)) {
+    if (_fileCommandBusy ||
+        _applying ||
+        !(ModalRoute.of(context)?.isCurrent ?? true)) {
       return null;
     }
     final previousFocus = FocusManager.instance.primaryFocus;
@@ -1772,7 +1972,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     attachedRange = null;
     assistantUi.clear();
     agent.reset();
-    setState(proposals.clear);
+    setState(_clearReviews);
     return true;
   }
 
@@ -1894,7 +2094,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     attachedRange = null;
     assistantUi.clear();
     agent.reset();
-    setState(proposals.clear);
+    setState(_clearReviews);
     notice('Recovered a copy. Save chooses a new workspace file.');
     return true;
   }
@@ -1920,7 +2120,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     attachedRange = null;
     assistantUi.clear();
     agent.reset();
-    setState(proposals.clear);
+    setState(_clearReviews);
   }
 
   Future<Map<String, dynamic>> previewTemplate(OfficeTemplate template) async {
@@ -1997,7 +2197,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       attachedRange = null;
       assistantUi.clear();
       agent.reset();
-      setState(proposals.clear);
+      setState(_clearReviews);
       if (choice.template.file != null) {
         try {
           await templates.remember(
@@ -2114,12 +2314,17 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   void openSource(String id, String range) {
     guard(() async {
       await sheetKey.currentState?.flush();
+      if (!model.sheets.any((sheet) => sheet['id'] == id)) {
+        throw StateError('The source worksheet is unavailable.');
+      }
+      final (r, c) = parseCell(range.split(':').first);
+      if (!mounted) return;
       setState(() {
         sheetId = id;
         spreadsheet = true;
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        final (r, c) = parseCell(range.split(':').first);
+        if (!mounted || sheetId != id) return;
         sheetKey.currentState?.select(r, c);
       });
     });
@@ -2300,6 +2505,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       await flush();
       final source = attachedRange;
       if (source == null) throw StateError('Attach a workbook range first.');
+      _request = _captureRequest('');
       await _tool('propose_changes', {
         'baseRevision': model.revision,
         'summary':
@@ -2424,19 +2630,38 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   Future<void> send({bool preserveAnchor = false}) async {
-    if (!preserveAnchor) reviewEntireDocument = false;
     final text = prompt.text.trim();
-    if (text.isEmpty || agent.busy) return;
-    await flush();
-    if (!spreadsheet && !preserveAnchor) {
-      anchor = DocumentAnchor.capture(
-        editor,
-        model.revision,
-        model.workspace['id'],
-      );
+    if (text.isEmpty ||
+        agent.busy ||
+        _sending ||
+        _leavingWorkspace ||
+        _applying) {
+      return;
     }
-    prompt.clear();
-    await agent.send(text);
+    _sending = true;
+    try {
+      await flush();
+      if (!mounted || _leavingWorkspace) return;
+      if (!preserveAnchor) {
+        reviewEntireDocument = text == _refreshedWholeDocumentPrompt;
+        if (!spreadsheet) {
+          anchor = DocumentAnchor.capture(
+            editor,
+            model.revision,
+            model.workspace['id'],
+          );
+        }
+      }
+      writingReview = null;
+      final request = _request = _captureRequest(text);
+      _checkRequest(request);
+      _blocked = null;
+      _refreshedWholeDocumentPrompt = null;
+      if (prompt.text.trim() == text) prompt.clear();
+      await agent.send(text);
+    } finally {
+      _sending = false;
+    }
   }
 
   Future<void> switchMode(bool value) async {
@@ -3343,10 +3568,10 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         child: FocusScope(
           node: _workspaceFocus,
           autofocus: true,
-          canRequestFocus: !_leavingWorkspace,
-          descendantsAreFocusable: !_leavingWorkspace,
+          canRequestFocus: !_leavingWorkspace && !_applying,
+          descendantsAreFocusable: !_leavingWorkspace && !_applying,
           child: AbsorbPointer(
-            absorbing: _leavingWorkspace,
+            absorbing: _leavingWorkspace || _applying,
             child: Scaffold(
               body: Column(
                 children: [
@@ -4510,11 +4735,17 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                 color: agent.signedIn ? const Color(0xff7b9570) : muted,
               ),
               const SizedBox(width: 6),
-              Text(
-                agent.signedIn ? 'Connected to Codex' : 'Codex disconnected',
-                style: const TextStyle(fontSize: 10, color: muted),
+              Expanded(
+                child: Text(
+                  !agent.signedIn
+                      ? 'Codex disconnected'
+                      : agent.activeModel == null
+                      ? 'Connected to Codex'
+                      : 'Codex · ${agent.activeModel}',
+                  style: const TextStyle(fontSize: 10, color: muted),
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              const Spacer(),
               TextButton(
                 key: const Key('connect'),
                 onPressed: () => guard(agent.login),
@@ -4541,7 +4772,8 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                   padding: const EdgeInsets.only(top: 10),
                   child: InputChip(
                     label: Text(
-                      '${attachedRange!['sheetName']}!${attachedRange!['range']}',
+                      '${attachedRange!['sheetName']}!${attachedRange!['range']} · r${attachedRange!['revision']}',
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 11),
                     ),
                     avatar: const Icon(Icons.grid_on, size: 15),
@@ -4602,7 +4834,21 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                     ],
                   ),
                 ),
-              for (final p in proposals) _proposal(p),
+              for (final p in proposals)
+                KeyedSubtree(key: ObjectKey(p), child: _proposal(p)),
+              if (_visibleConflict case final request?)
+                AssistantConflict(
+                  request: request,
+                  reason:
+                      request.conflict(model, attachedRange) ??
+                      'The workspace changed.',
+                  model: model,
+                  editor: editor,
+                  onOpen: openSource,
+                  onRefresh: agent.busy || _applying
+                      ? null
+                      : () => guard(() => refreshAssistantContext(request)),
+                ),
               if (agent.lastError != null)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 14),
@@ -4806,6 +5052,8 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   );
   Widget _proposal(Map<String, dynamic> p) {
     final status = p['_status'];
+    final review = _reviews[p]!;
+    final conflict = review.request.conflict(model, attachedRange);
     return Container(
       key: const Key('proposal'),
       margin: const EdgeInsets.symmetric(vertical: 15),
@@ -4842,6 +5090,12 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                 style: TextStyle(fontSize: 11),
               ),
               children: [
+                for (final source in review.sources)
+                  SourceReview(
+                    source: source,
+                    model: model,
+                    onOpen: openSource,
+                  ),
                 for (final edit in p['proofreadEdits'] ?? [])
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
@@ -4880,7 +5134,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                     style: const TextStyle(fontSize: 12, height: 1.5),
                   ),
                 ],
-                if (p['linkedBlock'] != null)
+                if (p['linkedBlock'] != null && conflict == null)
                   WorkbookBlock(
                     model: model,
                     attributes: p['linkedBlock'],
@@ -4906,13 +5160,14 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                     style: const TextStyle(fontSize: 12, height: 1.6),
                   ),
                 ],
-                for (final c in p['cells'] ?? [])
+                for (final (i, c)
+                    in ((p['cells'] as List?) ?? const []).indexed)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 5),
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        '${c['sheetId']}!${c['address']}\n${_beforeCell(p, c)} → ${c['value']}',
+                        '${c['sheetId']}!${c['address']}\n${review.before[i]} → ${c['value']}',
                         style: const TextStyle(fontSize: 11, height: 1.6),
                       ),
                     ),
@@ -4920,17 +5175,31 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
               ],
             ),
             const SizedBox(height: 8),
-            if (status == 'pending' && p['baseRevision'] != model.revision)
-              const Text(
-                'The workspace has changed. Ask for an updated proposal.',
-                style: TextStyle(fontSize: 11, color: Colors.orange),
+            if (status == 'pending' && conflict != null)
+              AssistantConflict(
+                request: review.request,
+                reason: conflict,
+                review: review,
+                proposal: p,
+                model: model,
+                editor: editor,
+                onOpen: openSource,
+                onRefresh: agent.busy || _applying
+                    ? null
+                    : () => guard(
+                        () => refreshAssistantContext(
+                          review.request,
+                          proposal: p,
+                        ),
+                      ),
               ),
             if (status == 'pending')
               Wrap(
                 children: [
                   FilledButton(
                     key: const Key('apply-proposal'),
-                    onPressed: p['baseRevision'] == model.revision
+                    onPressed:
+                        conflict == null && !_applying && !_leavingWorkspace
                         ? () => guard(() => apply(p))
                         : null,
                     style: FilledButton.styleFrom(
@@ -4945,7 +5214,9 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () => setState(() => p['_status'] = 'dismissed'),
+                    onPressed: _applying
+                        ? null
+                        : () => setState(() => p['_status'] = 'dismissed'),
                     child: const Text(
                       'Dismiss',
                       style: TextStyle(fontSize: 10),
@@ -4964,15 +5235,6 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         ),
       ),
     );
-  }
-
-  String _beforeCell(Map p, Map c) {
-    final s = (p['_before']['sheets'] as List).where(
-      (s) => s['id'] == c['sheetId'],
-    );
-    return s.isEmpty
-        ? ''
-        : s.first['cells'][c['address']]?.toString() ?? '(empty)';
   }
 
   @override

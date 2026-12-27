@@ -139,10 +139,10 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 | ID | Requirement | M | State | Evidence | Gap / next step |
 |---|---|---|---|---|---|
 | D10.01 | Codex App Server sign-in, streaming, cancel and reconnect for the assistant | M1 | Automated verified | [VALIDATION](../../VALIDATION.md#live-codex-app-server) | Qualify auth/stream/cancel/timeout separately (ROADMAP §6.8) |
-| D10.02 | Assistant proposals applied through typed commands and normal history, with one-step Undo | M1 | Automated verified | Assistant tests in disposable workspaces (PARITY AI section) | Real-model runs; native Apply/Undo |
+| D10.02 | Assistant proposals applied through typed commands and normal history, with one-step Undo | M1 | Automated verified | [Disposable workspace and live Codex budget](../ASSISTANT_REVIEW.md) | Native Apply/Undo |
 | D10.03 | Native A2UI forms with allowlisted controls, keyboard access and deterministic actions | M1 | Automated verified | PARITY AI section | Accessibility and real-model qualification |
 | D10.04 | Selected-context chips: passage, cell/range, attached workbook, with revision and scope | M1 | Automated verified | PARITY AI section | Chart/table/multi-source context |
-| D10.05 | Stale-context conflict preview when the source changes during a request | M1 | Specified | — | ROADMAP §6.6 |
+| D10.05 | Stale-context conflict preview when the source changes during a request | M1 | Automated verified | [Conflict and source review](../ASSISTANT_REVIEW.md) | Native source navigation, reconnection and assistive technology |
 | D10.06 | Office add-in (Office.js) compatibility | M4 | Specified | — | Architecture decision (STATUS risks) |
 | D10.07 | Folio's own extension/automation interface, documented and tested | M4 | Specified | — | Not designed |
 | D10.08 | macOS Services, AppleScript/Shortcuts automation | M5 | Specified | — | Not built |

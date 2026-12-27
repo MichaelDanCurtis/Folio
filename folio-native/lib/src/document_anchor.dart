@@ -7,14 +7,12 @@ import 'document_codec.dart';
 class DocumentAnchor {
   final int start, end, revision;
   final String workspaceId, text;
-  final List<dynamic> delta;
   DocumentAnchor._(
     this.start,
     this.end,
     this.revision,
     this.workspaceId,
     this.text,
-    this.delta,
   );
   factory DocumentAnchor.capture(
     q.QuillController editor,
@@ -35,9 +33,19 @@ class DocumentAnchor {
       revision,
       workspaceId,
       plain.substring(start, end),
-      editor.document.toDelta().toJson(),
     );
   }
+
+  /// An explanation of a conflict only. Never use this range for replacement.
+  String previewAtOffset(q.QuillController editor) {
+    final plain = editor.document.toPlainText();
+    if (start >= plain.length - 1) return '(passage removed)';
+    final from = start == 0 ? 0 : plain.lastIndexOf('\n', start - 1) + 1;
+    final last = plain.indexOf('\n', start);
+    final paragraph = plain.substring(from, last < 0 ? plain.length : last);
+    return paragraph.isEmpty ? '(empty paragraph)' : paragraph;
+  }
+
   Map<String, dynamic> toJson() => {
     'kind': 'document',
     'start': start,
@@ -56,6 +64,7 @@ class DocumentAnchor {
     if (currentRevision != revision ||
         currentWorkspaceId != workspaceId ||
         expectedText != text ||
+        end > editor.document.toPlainText().length ||
         editor.document.toPlainText().substring(start, end) != text) {
       throw StateError(
         'The selected passage changed. Select it again and request an updated proposal.',

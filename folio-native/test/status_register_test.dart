@@ -145,6 +145,7 @@ void main() {
     final files = [
       ...areaFiles,
       'docs/STATUS.md',
+      'docs/ASSISTANT_REVIEW.md',
       'docs/status/README.md',
       'docs/status/CORPUS.md',
       'docs/status/OFFICE_BASELINE.md',
@@ -202,5 +203,30 @@ void main() {
       );
     }
     expect(rows['All'], count(register.children), reason: 'All counts');
+    final m1 = File('docs/STATUS.md')
+        .readAsStringSync()
+        .split('### M1 daily report and budget')
+        .last
+        .split('## Ranked gap list')
+        .first;
+    final summary = <String, int>{};
+    for (final line in m1.split('\n').where((line) => line.startsWith('|'))) {
+      final cells = cellsOf(line.replaceAll('*', ''));
+      final n = int.tryParse(cells.last);
+      if (n != null) summary[cells.first] = n;
+    }
+    expect(
+      [
+        for (final state in [...states, 'Total']) summary[state],
+      ],
+      count(register.children.where((c) => c.milestone == 'M1')),
+      reason: 'M1 counts',
+    );
+    expect(
+      File('ROADMAP.md').readAsStringSync(),
+      contains(
+        '${count(register.children).last} child requirements across ${families.length} families',
+      ),
+    );
   });
 }

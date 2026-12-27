@@ -35,6 +35,7 @@ void main() {
       final agent = CodexAgent(
         workingDirectory: dir.path,
         onTool: (name, args) async {
+          validateAssistantCall(name, args);
           if (name == 'read_workspace') {
             final result = await core.call({'op': 'context'});
             review = WritingReviewSnapshot.capture(

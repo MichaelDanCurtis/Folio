@@ -22,10 +22,15 @@ void main() {
       final agent = CodexAgent(
         workingDirectory: dir.path,
         onTool: (name, args) async {
+          validateAssistantCall(name, args);
           calls.add(name);
           if (name == 'read_workspace') return core.call({'op': 'context'});
           if (name == 'read_range') {
-            return core.call({'op': 'readRange', ...args});
+            return core.call({
+              'op': 'readRange',
+              'sheetId': args['sheetId'],
+              'range': args['range'],
+            });
           }
           if (name == 'present_ui') {
             ui.present(args['messages'] as List);

@@ -1,3 +1,4 @@
+mod assistant;
 use crate::change_set::ChangeSet;
 use crate::formula::{address, parse_address, COLS, ROWS};
 use crate::json_patch::{Key, Op};
@@ -4051,12 +4052,15 @@ impl Core {
                 self.commit(next)
             }
             "propose" => {
+                self.check_assistant_targets(&r["proposal"])?;
                 self.proposed(&r["proposal"])?;
                 let mut p = r["proposal"].clone();
                 p["_workspaceId"] = self.workspace["id"].clone();
+                p["_calculationGeneration"] = json!(self.calculator.generation);
                 Ok(p)
             }
             "apply" => {
+                self.check_assistant_targets(&r["proposal"])?;
                 let n = self.proposed(&r["proposal"])?;
                 self.commit_document(n, r["proposal"].get("textEdits"))
             }
@@ -4200,7 +4204,7 @@ impl Core {
                 atomic_save(text(&r, "path")?, text(&r, "text")?)?;
                 Ok(json!({"saved":true}))
             }
-            "readRange" => self.read_range(text(&r, "sheetId")?, text(&r, "range")?),
+            "readRange" => self.source_range(text(&r, "sheetId")?, text(&r, "range")?),
             "inspectTemplate" | "newFromTemplate" => {
                 let path = text(&r, "path")?;
                 let format = crate::office_templates::format(path)?;
@@ -4350,7 +4354,7 @@ impl Core {
                     calculated.insert(id.into(), json!(values));
                 }
                 Ok(
-                    json!({"workspaceId":self.workspace["id"],"title":self.workspace["title"],"revision":self.workspace["revision"],"document":document_text(&self.resolved_document()?).chars().take(60000).collect::<String>(),"sheets":sheets,"calculated":calculated,"selection":r["selection"],"note":"Cell samples are limited to 400 per worksheet, 2000 total. Document preview is limited to 60000 characters. Use read_range for exact source values."}),
+                    json!({"workspaceId":self.workspace["id"],"title":self.workspace["title"],"revision":self.workspace["revision"],"calculationGeneration":self.calculator.generation,"document":document_text(&self.resolved_document()?).chars().take(60000).collect::<String>(),"sheets":sheets,"calculated":calculated,"selection":r["selection"],"note":"Cell samples are limited to 400 per worksheet, 2000 total. Document preview is limited to 60000 characters. Use read_range for exact source values."}),
                 )
             }
             _ => Err("Unknown operation".into()),
