@@ -208,6 +208,9 @@ void main() {
     // Fresh screen/session restores the local bindings without embedding grants in .folio.
     await tester.pumpWidget(const SizedBox.shrink());
     screen = await mount();
+    expect(screen.spreadsheet, isTrue);
+    expect(screen.activeWorkingFile!.path, '${output.path}/book.xlsx');
+    await drive(() => screen.switchMode(false));
     expect(screen.activeWorkingFile!.path, second);
     expect(
       File('${output.path}/copy.folio').readAsStringSync(),

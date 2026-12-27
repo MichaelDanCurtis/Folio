@@ -437,7 +437,10 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       onOpen: openSource,
     );
     assistantUi.addListener(_agentChanged);
-    if (widget.active) _claimMenus();
+    if (widget.active) {
+      _claimMenus();
+      _restoreFileFocus(null);
+    }
     FocusManager.instance.addListener(_syncHistoryMenu);
     focusedDraftHistory.addListener(_syncHistoryMenu);
     if (!widget.hostedLifecycle) {
@@ -485,7 +488,10 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   @override
   void didUpdateWidget(WorkspaceScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.active && !oldWidget.active) _claimMenus();
+    if (widget.active && !oldWidget.active) {
+      _claimMenus();
+      _restoreFileFocus(null);
+    }
   }
 
   void _startCalendarRefresh() {
@@ -1414,6 +1420,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     // Claim the operation before the first await: native menus, keys and
     // toolbar clicks cannot enqueue duplicate panels or replace each other.
     final previousFocus = FocusManager.instance.primaryFocus;
+    final previousSession = model.documentSession;
     setState(() {
       _fileCommandBusy = true;
       _leavingWorkspace =
@@ -1448,19 +1455,38 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
           _fileCommandBusy = false;
           _leavingWorkspace = false;
         });
-        if (wasLeaving) _restoreFileFocus(previousFocus);
+        if (wasLeaving) {
+          _restoreFileFocus(
+            model.documentSession == previousSession ? previousFocus : null,
+          );
+        }
       }
     }
   }
 
   void _restoreFileFocus(FocusNode? previous) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !widget.active || _leavingWorkspace) return;
+      if (!mounted ||
+          !widget.active ||
+          _leavingWorkspace ||
+          _applying ||
+          !(ModalRoute.of(context)?.isCurrent ?? true))
+        return;
       if (previous?.context != null &&
           previous!.canRequestFocus &&
-          (previous == _workspaceFocus ||
-              previous.ancestors.contains(_workspaceFocus))) {
+          previous.ancestors.contains(_workspaceFocus)) {
         previous.requestFocus();
+        return;
+      }
+      // The scope itself does not handle typing. Give keyboard input to the
+      // foreground editor, but never steal it from a dialog or an active draft.
+      if (spreadsheet && sheetKey.currentState != null) {
+        final sheet = sheetKey.currentState!;
+        if (!sheet.cellFocus.hasFocus && !sheet.formulaFocus.hasFocus) {
+          sheet.gridFocus.requestFocus();
+        }
+      } else if (documentKey.currentState != null) {
+        documentKey.currentState!.requestEditorFocus();
       } else {
         _workspaceFocus.requestFocus();
       }
@@ -2666,7 +2692,9 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
 
   Future<void> switchMode(bool value) async {
     await sheetKey.currentState?.flush();
-    if (mounted) setState(() => spreadsheet = value);
+    if (!mounted) return;
+    setState(() => spreadsheet = value);
+    _restoreFileFocus(null);
   }
 
   Map get currentSheet => model.sheets.firstWhere((s) => s['id'] == sheetId);

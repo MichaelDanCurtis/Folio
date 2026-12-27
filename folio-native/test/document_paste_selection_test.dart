@@ -1,25 +1,9 @@
 // ignore_for_file: experimental_member_use
 import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart' as q;
-import 'package:flutter_quill/src/editor_toolbar_controller_shared/clipboard/clipboard_service.dart';
 import 'package:flutter_quill/src/editor_toolbar_controller_shared/clipboard/clipboard_service_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-class _Clipboard extends ClipboardService {
-  String? html;
-  @override
-  Future<String?> getHtmlText() async => html;
-  @override
-  Future<String?> getHtmlFile() async => null;
-  @override
-  Future<String?> getMarkdownFile() async => null;
-  @override
-  Future<Uint8List?> getImageFile() async => null;
-  @override
-  Future<Uint8List?> getGifFile() async => null;
-  @override
-  Future<void> copyImage(Uint8List bytes) async {}
-}
+import 'document_clipboard.dart';
 
 void main() {
   for (final reversed in [false, true]) {
@@ -27,7 +11,7 @@ void main() {
       testWidgets(
         '$kind replacement keeps caret at pasted text (${reversed ? 'reversed' : 'forward'})',
         (tester) async {
-          final clipboard = _Clipboard();
+          final clipboard = TestDocumentClipboard();
           final previous = ClipboardServiceProvider.instance;
           ClipboardServiceProvider.setInstance(clipboard);
           String? plain;

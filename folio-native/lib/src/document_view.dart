@@ -113,6 +113,9 @@ class DocumentView extends StatefulWidget {
 
 class DocumentViewState extends State<DocumentView> {
   final _focus = FocusNode(), _scroll = ScrollController();
+
+  /// Restore keyboard input without moving the caret or changing a selection.
+  void requestEditorFocus() => _focus.requestFocus();
   final _editorKey = GlobalKey<q.EditorState>();
 
   // Zoom is kept per document for the session; Word doesn't save it.
