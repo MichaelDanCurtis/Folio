@@ -205,3 +205,142 @@ fn bad_border_requests_change_nothing() {
         assert_eq!(core.workspace, before);
     }
 }
+
+#[test]
+fn erasing_from_either_side_preserves_other_edges_and_is_one_edit() {
+    let (mut core, id) = imported();
+    let before_empty = core.workspace.clone();
+    borders(&mut core, &id, "XFD1048576", "none").unwrap();
+    assert_eq!(core.workspace, before_empty, "empty erase stays sparse");
+    borders(&mut core, &id, "C3:E5", "all").unwrap();
+    let before = core.workspace.clone();
+    let erase =
+        json!({"op":"borderCells","sheetId":id,"range":"C3:C5","preset":"right","erase":true});
+    core.dispatch(erase.clone()).unwrap();
+    let after = core.workspace.clone();
+    let styles = &after["sheets"][1]["cellStyles"];
+    for r in 3..=5 {
+        let a = format!("C{r}");
+        let b = format!("D{r}");
+        assert!(styles[&a]["border"]["right"].is_null());
+        assert!(styles[&b]["border"]["left"].is_null());
+        for cell in [&a, &b] {
+            assert_eq!(styles[cell]["border"].as_object().unwrap().len(), 3);
+        }
+    }
+    core.dispatch(erase).unwrap();
+    assert_eq!(core.workspace, after, "a repeat stroke is a no-op");
+    core.dispatch(json!({"op":"undo"})).unwrap();
+    assert_eq!(core.workspace["sheets"], before["sheets"]);
+    core.dispatch(json!({"op":"redo"})).unwrap();
+    assert_eq!(core.workspace["sheets"], after["sheets"]);
+    let saved = reopened(&mut core);
+    assert_eq!(
+        saved["sheets"][1]["cellStyles"]["C3"]["border"],
+        styles["C3"]["border"]
+    );
+    assert_eq!(
+        saved["sheets"][1]["cellStyles"]["D3"]["border"],
+        styles["D3"]["border"]
+    );
+    // Recolour the opposite edge of an existing outside line.
+    borders(&mut core, &id, "B3:B5", "right").unwrap();
+    let saved = reopened(&mut core);
+    assert!(saved["sheets"][1]["cellStyles"]["C4"]["border"]["left"].is_null());
+    assert_eq!(
+        saved["sheets"][1]["cellStyles"]["B4"]["border"]["right"]["color"],
+        "#0070C0"
+    );
+}
+
+#[test]
+fn borders_inherit_row_and_column_edges_when_editing_empty_cells() {
+    let ws = json!({"sheets":[{"id":"s", "cells":{}, "styleDefaults":{
+        "rows":{"2":{"border":{"right":{"style":"double"},"top":{"style":"medium"}}}},
+        "columns":[{"min":3,"max":4,"style":{"border":{"top":{"style":"dashed"}}}}]
+    }}]});
+    let changed = crate::sheet_borders::change(
+        &ws,
+        &json!({
+            "sheetId":"s","range":"C2:C3","preset":"left","line":"hair"
+        }),
+    )
+    .unwrap();
+    let sheet = &changed["sheets"][0];
+    assert_eq!(
+        sheet["cellStyles"]["C2"]["border"]["top"]["style"],
+        "medium"
+    );
+    assert_eq!(sheet["cellStyles"]["C2"]["border"]["left"]["style"], "hair");
+    assert_eq!(
+        sheet["cellStyles"]["C3"]["border"]["top"]["style"],
+        "dashed"
+    );
+    assert_eq!(
+        sheet["cellStyles"]["B2"]["border"],
+        json!({"top":{"style":"medium"}})
+    );
+    assert!(sheet["cellStyles"].get("B3").is_none());
+}
+
+#[test]
+fn each_drawable_line_survives_an_xlsx_edit() {
+    let (mut core, id) = imported();
+    for (i, style) in crate::xlsx_styles::BORDER_STYLES.iter().enumerate() {
+        let a = format!("E{}", i + 1);
+        core.dispatch(json!({"op":"borderCells","sheetId":id,"range":a,
+            "preset":"left","line":style,"color":"#2018AF"}))
+            .unwrap();
+    }
+    let saved = reopened(&mut core);
+    for (i, style) in crate::xlsx_styles::BORDER_STYLES.iter().enumerate() {
+        let a = format!("E{}", i + 1);
+        assert_eq!(
+            saved["sheets"][1]["cellStyles"][&a]["border"]["left"],
+            json!({"style":style,"color":"#2018AF"})
+        );
+    }
+}
+
+#[test]
+fn editing_one_border_preserves_theme_indices_and_diagonal() {
+    let mut pkg = crate::office::Package::from_bytes(std::fs::read(workbook()).unwrap()).unwrap();
+    let xml = pkg
+        .text("xl/styles.xml")
+        .unwrap()
+        .replace(
+            "<border><left style=",
+            r#"<border diagonalUp="1"><left style="#,
+        )
+        .replace(
+            "<diagonal/></border></borders>",
+            r#"<diagonal style="dotted"><color theme="2"/></diagonal></border></borders>"#,
+        );
+    pkg.set("xl/styles.xml", xml);
+    let mut style = crate::xlsx_styles::read(&pkg)[2]["border"].clone();
+    style["top"] = json!({"style":"slantDashDot","color":"#1100FF"});
+    let id = crate::xlsx_styles::add(&mut pkg, &json!({"border":style}), Some("2")).unwrap();
+    let doc = crate::office::parse(pkg.text("xl/styles.xml").unwrap()).unwrap();
+    let last = doc
+        .descendants()
+        .filter(|n| n.has_tag_name("border"))
+        .last()
+        .unwrap();
+    assert_eq!(last.attribute("diagonalUp"), Some("1"));
+    let edge = |name| last.children().find(|n| n.has_tag_name(name)).unwrap();
+    let colour = |name| {
+        edge(name)
+            .children()
+            .find(|n| n.has_tag_name("color"))
+            .unwrap()
+    };
+    assert_eq!(colour("left").attribute("indexed"), Some("10"));
+    assert_eq!(colour("bottom").attribute("theme"), Some("1"));
+    assert_eq!(edge("diagonal").attribute("style"), Some("dotted"));
+    assert_eq!(colour("diagonal").attribute("theme"), Some("2"));
+    assert_eq!(colour("top").attribute("rgb"), Some("FF1100FF"));
+    assert_eq!(
+        crate::xlsx_styles::read(&pkg)[id.parse::<usize>().unwrap()]["border"],
+        style
+    );
+}

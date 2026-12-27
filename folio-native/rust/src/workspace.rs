@@ -3647,6 +3647,9 @@ impl Core {
                     return Err("The workbook changed. Try the borders again.".into());
                 }
                 let n = crate::sheet_borders::change(&self.workspace, &r)?;
+                if n == self.workspace {
+                    return Ok(self.snapshot());
+                }
                 self.commit(n)
             }
             "clearRange" => {

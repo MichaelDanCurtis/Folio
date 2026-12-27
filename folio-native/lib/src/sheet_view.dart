@@ -29,6 +29,7 @@ import 'sheet_column_metrics.dart';
 import 'sheet_editing_keys.dart';
 import 'sheet_navigation.dart';
 import 'sheet_borders.dart';
+import 'sheet_border_drawing.dart';
 import 'sheet_fill_handle.dart';
 import 'sheet_formula_point.dart';
 import 'sheet_go_to.dart';
@@ -282,7 +283,13 @@ class SheetViewState extends State<SheetView> {
     }
   }
 
-  void _gridFocusChanged() => _syncDesktopGridFocus();
+  void _gridFocusChanged() {
+    _syncDesktopGridFocus();
+    if (_stroke != null && !gridFocus.hasFocus && mounted) {
+      setState(_dropStroke);
+    }
+  }
+
   int get frozenRows =>
       (widget.sheet['frozenPane']?['rows'] as num?)?.toInt() ?? 0;
   int get frozenColumns =>
@@ -368,7 +375,14 @@ class SheetViewState extends State<SheetView> {
                 style: TextStyle(fontSize: 11),
               ),
             ),
-          Expanded(child: buildGrid()),
+          Expanded(
+            child: MouseRegion(
+              cursor: _borderTool == null
+                  ? MouseCursor.defer
+                  : SystemMouseCursors.precise,
+              child: buildGrid(),
+            ),
+          ),
         ],
       );
     },
@@ -540,6 +554,7 @@ class SheetViewState extends State<SheetView> {
       }
       commitFormula();
     } else if (!formulaDirty && !editing) {
+      if (_borderTool != null) setState(_leaveBorders);
       editMode = EditMode.enter;
       _point = null;
     }
@@ -552,10 +567,12 @@ class SheetViewState extends State<SheetView> {
     if (oldWidget.revision != widget.revision ||
         oldWidget.workspaceId != widget.workspaceId) {
       _cut = null;
+      _dropStroke();
     }
     if (oldWidget.sheet['id'] != widget.sheet['id'] ||
         oldWidget.workspaceId != widget.workspaceId) {
       extendSelectionMode = false;
+      _leaveBorders();
     }
     _overflowIndex = null;
     if (oldWidget.revision != widget.revision ||
@@ -980,6 +997,7 @@ class SheetViewState extends State<SheetView> {
     final session = ++_editSession;
     setState(() {
       extendSelectionMode = false;
+      _leaveBorders();
       editing = true;
       // Typing starts Enter mode, where arrows point in formulas; F2 and a
       // double-click start Edit mode, where they move the caret.
@@ -1293,6 +1311,7 @@ class SheetViewState extends State<SheetView> {
         return;
       }
       setState(() {
+        _leaveBorders();
         _cut = (
           token: result['token'] as String,
           sheet: sheet,
@@ -1485,6 +1504,7 @@ class SheetViewState extends State<SheetView> {
       if (!mounted) return;
       setState(() {
         _cut = null;
+        _leaveBorders();
         painterToken = copied['token'] as String?;
         painterSticky = sticky;
       });
@@ -1921,28 +1941,165 @@ class SheetViewState extends State<SheetView> {
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
   );
 
-  /// The line style and colour the Borders menu draws with.
+  /// Line and colour persist across strokes. A tool belongs to one sheet.
   String borderLine = 'thin', borderColor = '#000000';
+  BorderTool? _borderTool;
+  BorderStroke? _stroke;
+  int? _strokePointer;
+  RenderSparseSheetViewport? _strokeViewport;
+  Size? _startCellSize;
+  bool _savingStroke = false;
 
-  /// A Borders menu choice: a preset is applied to the selection with the
-  /// current line; `line:` and `color:` choices change the line.
+  void _dropStroke() {
+    _stroke = null;
+    _strokePointer = null;
+    _strokeViewport = null;
+    _startCellSize = null;
+  }
+
+  void _leaveBorders() {
+    _dropStroke();
+    _borderTool = null;
+  }
+
+  void _finishDrawing() {
+    if (_borderTool == null) return;
+    setState(_leaveBorders);
+    gridFocus.requestFocus();
+  }
+
+  String _strokeRange(BorderStroke stroke) {
+    final area = stroke.area;
+    return area.top == area.bottom && area.left == area.right
+        ? cellAddress(area.top, area.left)
+        : _rangeText(area);
+  }
+
+  void _beginStroke(
+    PointerDownEvent event,
+    BuildContext context,
+    int r,
+    int c,
+  ) {
+    if (event.buttons != kPrimaryMouseButton) {
+      _finishDrawing();
+      return;
+    }
+    if (_savingStroke || _strokePointer != null) return;
+    gridFocus.requestFocus();
+    final viewport = _viewport(context);
+    if (viewport == null) return;
+    final size = Size(columnExtent(c), rowExtent(r));
+    setState(() {
+      _stroke = BorderStroke.start(
+        _borderTool!,
+        r,
+        c,
+        event.localPosition,
+        size,
+      );
+      _strokePointer = event.pointer;
+      _strokeViewport = viewport;
+      _startCellSize = size;
+    });
+  }
+
+  BorderStroke? _strokeAt(PointerEvent event) {
+    final stroke = _stroke;
+    final at = _strokeViewport?.cellAt(event.position);
+    if (stroke == null || at == null) return null;
+    // A little pointer wobble across a shared line stays on the snap edge.
+    final p = event.localPosition;
+    final size = _startCellSize!;
+    final snap = 4 / (zoomPercent / 100);
+    final horizontal = switch (stroke.edge) {
+      'top' => p.dy.abs() <= snap,
+      'bottom' => (size.height - p.dy).abs() <= snap,
+      _ => false,
+    };
+    final vertical = switch (stroke.edge) {
+      'left' => p.dx.abs() <= snap,
+      'right' => (size.width - p.dx).abs() <= snap,
+      _ => false,
+    };
+    if (stroke.tool == BorderTool.grid) return stroke.to(at.$1, at.$2);
+    return stroke.to(
+      horizontal ? stroke.row : at.$1,
+      vertical ? stroke.col : at.$2,
+    );
+  }
+
+  void _moveStroke(PointerMoveEvent event) {
+    if (_strokePointer != event.pointer) return;
+    final next = _strokeAt(event);
+    if (next == null ||
+        next.endRow == _stroke?.endRow && next.endCol == _stroke?.endCol) {
+      return;
+    }
+    setState(() => _stroke = next);
+  }
+
+  void _endStroke(PointerEvent event) {
+    if (_strokePointer != event.pointer) return;
+    final result = event is PointerUpEvent ? _strokeAt(event) : null;
+    setState(_dropStroke);
+    if (result != null) _applyStroke(result.preset, _strokeRange(result));
+  }
+
+  Future<void> _applyStroke(String preset, String range) async {
+    if (_savingStroke || _borderTool == null || widget.onBorders == null) {
+      return;
+    }
+    _savingStroke = true;
+    try {
+      await widget.onBorders!({
+        'sheetId': widget.sheet['id'],
+        'range': range,
+        'preset': preset,
+        'line': borderLine,
+        'color': borderColor,
+        if (_borderTool == BorderTool.erase) 'erase': true,
+        if (widget.revision != null) 'baseRevision': widget.revision,
+      });
+    } catch (e) {
+      fail(e);
+    } finally {
+      _savingStroke = false;
+    }
+  }
+
   Future<void> applyBorders(String choice) async {
     if (choice.startsWith('line:')) {
       setState(() => borderLine = choice.substring(5));
+      if (_borderTool != null) gridFocus.requestFocus();
       return;
     }
     if (choice.startsWith('color:')) {
       setState(() => borderColor = choice.substring(6));
+      if (_borderTool != null) gridFocus.requestFocus();
       return;
     }
     if (widget.onBorders == null) return;
     final range = selectedRange;
-    final id = widget.sheet['id'];
+    final scope = (widget.workspaceId, widget.sheet['id']);
     try {
       if (!await commit() || !await commitFormula()) return;
-      if (!mounted || widget.sheet['id'] != id) return;
+      if (!mounted || scope != (widget.workspaceId, widget.sheet['id'])) return;
+      if (choice.startsWith('tool:')) {
+        final tool = BorderTool.values.byName(choice.substring(5));
+        cancelCut();
+        setState(() {
+          _dropStroke();
+          _borderTool = tool == _borderTool ? null : tool;
+          painterToken = null;
+          extendSelectionMode = false;
+        });
+        gridFocus.requestFocus();
+        return;
+      }
+      _finishDrawing();
       await widget.onBorders!({
-        'sheetId': id,
+        'sheetId': scope.$2,
         'range': range,
         'preset': choice,
         'line': choice == 'thickBox' ? 'thick' : borderLine,
@@ -1978,6 +2135,7 @@ class SheetViewState extends State<SheetView> {
   /// The selection's bottom-right cell carries the fill handle (X01.13).
   Widget _fillHandleFrame(int r, int c, Widget cell) {
     if (widget.referenceOwner != null || _canPoint) return cell;
+    if (_borderTool != null) return cell;
     final area = selectionArea;
     final preview = _fillPlan?.range;
     final inPreview =
@@ -2461,6 +2619,23 @@ class SheetViewState extends State<SheetView> {
     }
     if (e is! KeyDownEvent) return KeyEventResult.ignored;
     final k = e.logicalKey;
+    if (_borderTool != null) {
+      if (k == LogicalKeyboardKey.escape) {
+        _finishDrawing();
+        return KeyEventResult.handled;
+      }
+      if ((k == LogicalKeyboardKey.enter ||
+              k == LogicalKeyboardKey.numpadEnter) &&
+          !keyboard.isControlPressed &&
+          !keyboard.isAltPressed &&
+          !keyboard.isMetaPressed &&
+          !keyboard.isShiftPressed) {
+        if (_stroke == null) {
+          _applyStroke(_borderTool!.selectionPreset, selectedRange);
+        }
+        return KeyEventResult.handled;
+      }
+    }
     if (k == LogicalKeyboardKey.f8 &&
         !keyboard.isShiftPressed &&
         !keyboard.isControlPressed &&
@@ -4125,31 +4300,15 @@ class SheetViewState extends State<SheetView> {
                                     size: 19,
                                   ),
                                   onSelected: applyBorders,
-                                  itemBuilder: (_) => [
-                                    for (final (preset, label) in borderPresets)
-                                      PopupMenuItem(
-                                        key: Key('border-$preset'),
-                                        height: 30,
-                                        value: preset,
-                                        child: Text(label),
-                                      ),
-                                    const PopupMenuDivider(),
-                                    for (final (line, label)
-                                        in borderLineStyles)
-                                      CheckedPopupMenuItem(
-                                        key: Key('border-line-$line'),
-                                        height: 30,
-                                        value: 'line:$line',
-                                        checked: borderLine == line,
-                                        child: Text('Line: $label'),
-                                      ),
-                                    const PopupMenuDivider(),
-                                    SwatchGrid(
-                                      valuePrefix: 'color:',
-                                      colors: standardColors,
-                                      selected: borderColor,
-                                    ),
-                                  ],
+                                  constraints: const BoxConstraints(
+                                    minWidth: 270,
+                                    maxWidth: 280,
+                                  ),
+                                  itemBuilder: (_) => borderMenu(
+                                    borderLine,
+                                    borderColor,
+                                    _borderTool,
+                                  ),
                                 ),
                             ],
                           ),
@@ -4827,6 +4986,14 @@ class SheetViewState extends State<SheetView> {
             ],
           ),
         ),
+        if (_borderTool case final tool?)
+          BorderToolBar(
+            tool: tool,
+            line: borderLine,
+            color: borderColor,
+            range: _stroke == null ? null : _strokeRange(_stroke!),
+            onDone: _finishDrawing,
+          ),
         if (_cut case final cut?)
           Material(
             key: const Key('cut-cells-status'),
@@ -5056,8 +5223,12 @@ class SheetViewState extends State<SheetView> {
 
   void _startPointDrag(PointerDownEvent event, BuildContext context) {
     _dragPointer = event.pointer;
+    _dragViewport = _viewport(context);
+  }
+
+  RenderSparseSheetViewport? _viewport(BuildContext context) {
     final render = context.findRenderObject();
-    _dragViewport = render is RenderSparseSheetViewport
+    return render is RenderSparseSheetViewport
         ? render
         : context.findAncestorRenderObjectOfType<RenderSparseSheetViewport>();
   }
@@ -5268,6 +5439,11 @@ class SheetViewState extends State<SheetView> {
                     hasRangeSelection &&
                     selectionArea.contains(r, c);
                 final outline = _pointOutline(r, c);
+                final drawing = _borderTool != null && !browsing;
+                final frame = cellBorder(style, const BorderSide(color: line));
+                final preview = drawing
+                    ? _stroke?.preview(r, c, borderLine, borderColor)
+                    : null;
                 return Semantics(
                   key: ValueKey('cell-semantics-$a'),
                   container: true,
@@ -5280,7 +5456,14 @@ class SheetViewState extends State<SheetView> {
                       : active && editing
                       ? null
                       : () => select(r, c, shiftPressed: extendSelectionMode),
-                  customSemanticsActions: browsing || source._canPoint
+                  customSemanticsActions: drawing
+                      ? {
+                          CustomSemanticsAction(
+                            label: _borderTool!.label,
+                          ): () =>
+                              _applyStroke(_borderTool!.selectionPreset, a),
+                        }
+                      : browsing || source._canPoint
                       ? {
                           const CustomSemanticsAction(
                             label: 'Extend reference to this cell',
@@ -5305,10 +5488,14 @@ class SheetViewState extends State<SheetView> {
                     behavior: HitTestBehavior.opaque,
                     // Selection must precede the next keystroke, without
                     // waiting for the double-click recognizer's timeout.
-                    onPointerMove: _movePointDrag,
-                    onPointerUp: _stopPointDrag,
-                    onPointerCancel: _stopPointDrag,
+                    onPointerMove: drawing ? _moveStroke : _movePointDrag,
+                    onPointerUp: drawing ? _endStroke : _stopPointDrag,
+                    onPointerCancel: drawing ? _endStroke : _stopPointDrag,
                     onPointerDown: (event) {
+                      if (drawing) {
+                        _beginStroke(event, context, r, c);
+                        return;
+                      }
                       if (event.buttons == kPrimaryMouseButton &&
                           !(active && editing) &&
                           source._canPoint &&
@@ -5354,28 +5541,39 @@ class SheetViewState extends State<SheetView> {
                     child: GestureDetector(
                       excludeFromSemantics: true,
                       onSecondaryTapDown:
-                          widget.onReview == null || active && editing
+                          drawing ||
+                              widget.onReview == null ||
+                              active && editing
                           ? null
                           : (details) => cellMenu(r, c, details.globalPosition),
-                      onDoubleTap: () async {
-                        if (browsing || source._canPoint || active && editing) {
-                          return;
-                        }
-                        await select(r, c);
-                        edit();
-                      },
+                      onDoubleTap: drawing
+                          ? null
+                          : () async {
+                              if (browsing ||
+                                  source._canPoint ||
+                                  active && editing) {
+                                return;
+                              }
+                              await select(r, c);
+                              edit();
+                            },
                       child: IgnorePointer(
-                        ignoring: browsing,
+                        ignoring: browsing || drawing,
                         child: _fillHandleFrame(
                           r,
                           c,
                           Container(
                             key: Key('sheet-frame-$a'),
                             foregroundDecoration:
+                                preview ??
                                 outline ??
                                 (browsing
                                     ? null
-                                    : _cutOutline(r, c) ?? spillOutline(r, c)),
+                                    : _cutOutline(r, c) ??
+                                          spillOutline(r, c)) ??
+                                (active && frame != null
+                                    ? const ActiveBorderOutline()
+                                    : null),
                             decoration: BoxDecoration(
                               color: active || inRange
                                   ? Color.alphaBlend(
@@ -5383,15 +5581,12 @@ class SheetViewState extends State<SheetView> {
                                       color(style['fill']) ?? fill,
                                     )
                                   : color(style['fill']) ?? fill,
-                              border: active
+                              border: active && frame == null
                                   ? Border.all(
                                       color: const Color(0xff107c41),
                                       width: 1.6,
                                     )
-                                  : cellBorder(
-                                          style,
-                                          const BorderSide(color: line),
-                                        ) ??
+                                  : frame ??
                                         const Border(
                                           right: BorderSide(color: line),
                                           bottom: BorderSide(color: line),

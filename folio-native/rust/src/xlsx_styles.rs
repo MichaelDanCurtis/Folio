@@ -904,6 +904,16 @@ pub(crate) fn transferred_font(record: String) -> Result<String, String> {
 
 // Change a direct font child while preserving all other fields and extensions.
 fn font_property(xml: &str, name: &str, value: Option<String>) -> Result<String, String> {
+    // CT_Font and CT_RPrElt put style toggles before size/color/name.
+    ordered_property(xml, name, value, FONT_ORDER)
+}
+
+fn ordered_property(
+    xml: &str,
+    name: &str,
+    value: Option<String>,
+    order: &[&str],
+) -> Result<String, String> {
     let d = parse(xml)?;
     let root = d.root_element();
     let replacement = value.unwrap_or_default();
@@ -912,14 +922,10 @@ fn font_property(xml: &str, name: &str, value: Option<String>) -> Result<String,
     } else if replacement.is_empty() {
         Ok(xml.into())
     } else {
-        // CT_Font and CT_RPrElt put style toggles before size/color/name.
-        // Appending a new bold/underline child after the font name produces an
-        // invalid font record even though tolerant readers still display it.
-        let order = FONT_ORDER;
         let rank = order
             .iter()
             .position(|n| *n == name)
-            .ok_or("Unknown font property")?;
+            .ok_or("Unknown style property")?;
         let at = root
             .children()
             .find(|n| {
@@ -931,7 +937,7 @@ fn font_property(xml: &str, name: &str, value: Option<String>) -> Result<String,
             })
             .map(|n| n.range().start)
             .or_else(|| xml.rfind("</"))
-            .ok_or("Invalid font record")?;
+            .ok_or("Invalid style record")?;
         Ok(replace_ranges(xml, vec![(at..at, replacement)]))
     }
 }
@@ -1279,25 +1285,60 @@ pub fn add(pkg: &mut Package, spec: &Value, base: Option<&str>) -> Result<String
         updates.push(("applyFill", Some("1".into())));
     }
     if let Some(border) = changed("border") {
-        // CT_Border's children are ordered left, right, top, bottom,
-        // diagonal.
-        let mut record = format!("<border xmlns=\"{S}\">");
+        // Patch the original record. Regenerating all four sides flattens
+        // theme/indexed colours and drops unedited diagonals and extensions.
+        let original = component(root, xf, "borderId", "applyBorder")
+            .parse()
+            .ok()
+            .and_then(|id| record(root, "borders", id));
+        let mut record = original
+            .map(|node| scoped_record(&source, node))
+            .unwrap_or_else(|| format!("<border xmlns=\"{S}\"></border>"));
+        const ORDER: &[&str] = &[
+            "start",
+            "end",
+            "left",
+            "right",
+            "top",
+            "bottom",
+            "diagonal",
+            "vertical",
+            "horizontal",
+            "extLst",
+        ];
         for side in ["left", "right", "top", "bottom"] {
-            match border[side]["style"].as_str() {
+            if projected["border"][side] == border[side] {
+                continue;
+            }
+            let alias = match side {
+                "left" => Some("start"),
+                "right" => Some("end"),
+                _ => None,
+            }
+            .filter(|name| original.is_some_and(|node| child(node, name).is_some()));
+            let tag = alias
+                .filter(|_| original.is_some_and(|node| child(node, side).is_none()))
+                .unwrap_or(side);
+            if let Some(other) = alias.filter(|name| *name != tag) {
+                record = ordered_property(&record, other, None, ORDER)?;
+            }
+            let replacement = match border[side]["style"].as_str() {
                 Some(style) if style != "none" => {
-                    record.push_str(&format!("<{side} style=\"{}\">", esc(style)));
-                    record.push_str(&match border[side]["color"].as_str() {
+                    let color = match border[side]["color"].as_str() {
                         Some(color) => {
                             format!("<color rgb=\"FF{}\"/>", esc(color.trim_start_matches('#')))
                         }
                         None => "<color indexed=\"64\"/>".into(),
-                    });
-                    record.push_str(&format!("</{side}>"));
+                    };
+                    format!(
+                        "<{tag} xmlns=\"{S}\" style=\"{}\">{color}</{tag}>",
+                        esc(style)
+                    )
                 }
-                _ => record.push_str(&format!("<{side}/>")),
-            }
+                _ => format!("<{tag} xmlns=\"{S}\"/>"),
+            };
+            record = ordered_property(&record, tag, Some(replacement), ORDER)?;
         }
-        record.push_str("<diagonal/></border>");
         let (next, id) = section(&xml, "borders", &record)?;
         xml = next;
         updates.push(("borderId", Some(id.to_string())));
