@@ -3014,14 +3014,11 @@ impl<'a> Model<'a> {
         row: i32,
         column: i32,
     ) -> Result<CellValue, String> {
-        let cell = self
-            .workbook
-            .worksheet(sheet_index)?
-            .cell(row, column)
-            .cloned()
-            .unwrap_or_default();
-        let cell_value = cell.value(&self.workbook.shared_strings, self.language);
-        Ok(cell_value)
+        let cell = self.workbook.worksheet(sheet_index)?.cell(row, column);
+        Ok(match cell {
+            Some(cell) => cell.value(&self.workbook.shared_strings, self.language),
+            None => CellValue::None,
+        })
     }
 
     /// Returns the formatted cell value for (`sheet`, `row`, `column`)
@@ -3156,35 +3153,39 @@ impl<'a> Model<'a> {
         cells
     }
 
-    /// Collects all dynamic-formula anchor cells in natural (sheet, row, column) order
-    /// and stores them in `self.spill_cells`.
-    fn collect_spill_cells(&mut self) {
-        let mut spill_cells = Vec::new();
-        for (sheet_index, worksheet) in self.workbook.worksheets.iter().enumerate() {
-            let mut sorted_rows: Vec<i32> = worksheet.sheet_data.keys().copied().collect();
-            sorted_rows.sort_unstable();
-            for row in &sorted_rows {
-                let row_data = &worksheet.sheet_data[row];
-                let mut sorted_cols: Vec<i32> = row_data.keys().copied().collect();
-                sorted_cols.sort_unstable();
-                for col in &sorted_cols {
-                    if matches!(
-                        &row_data[col],
-                        Cell::ArrayFormula {
-                            kind: ArrayKind::Dynamic,
-                            ..
-                        }
-                    ) {
-                        spill_cells.push(CellReferenceIndex {
-                            sheet: sheet_index as u32,
-                            row: *row,
-                            column: *col,
-                        });
+    // Folio: visit the grid once. Literal cells have no evaluation side
+    // effects and are read on demand by evaluate_cell. Spill followers are
+    // written by their anchors. Keep the same sheet/row/column order for
+    // formulas, including the initial order of dynamic-array anchors.
+    fn collect_formula_cells(&mut self) -> Vec<CellReferenceIndex> {
+        let mut formulas = Vec::new();
+        self.spill_cells.clear();
+        let mut row_formulas = Vec::new();
+        for (sheet, worksheet) in self.workbook.worksheets.iter().enumerate() {
+            let mut rows: Vec<_> = worksheet.sheet_data.iter().collect();
+            rows.sort_unstable_by_key(|(&row, _)| row);
+            for (&row, cells) in rows {
+                row_formulas.clear();
+                for (&column, cell) in cells {
+                    if cell.has_formula() {
+                        row_formulas.push((column, cell));
                     }
+                }
+                row_formulas.sort_unstable_by_key(|&(column, _)| column);
+                for &(column, cell) in &row_formulas {
+                    let at = CellReferenceIndex {
+                        sheet: sheet as u32,
+                        row,
+                        column,
+                    };
+                    if matches!(cell, Cell::ArrayFormula { kind: ArrayKind::Dynamic, .. }) {
+                        self.spill_cells.push(at);
+                    }
+                    formulas.push(at);
                 }
             }
         }
-        self.spill_cells = spill_cells;
+        formulas
     }
 
     /// Returns all cells in the current spill area of a dynamic-formula anchor,
@@ -3257,10 +3258,10 @@ impl<'a> Model<'a> {
     /// the phase restarts.  A restart bound of N*N prevents infinite loops caused by circular
     /// dependencies between spill cells.
     ///
-    /// Phase 2 evaluates every remaining cell in natural order.  Because all spill areas have
+    /// Phase 2 evaluates every remaining formula in natural order.  Because all spill areas have
     /// already been written, regular cells always read the correct spill values.
     pub fn evaluate(&mut self) {
-        self.collect_spill_cells();
+        let formulas = self.collect_formula_cells();
 
         let n = self.spill_cells.len();
         // Each restart fixes at least one pair; O(N*N) restarts suffice.
@@ -3303,13 +3304,8 @@ impl<'a> Model<'a> {
 
         // Phase 2: evaluate everything else; spill cells are already Evaluated and skipped.
         // Fallback when max restarts is exceeded (circular spill dependency).
-        let all_cells = self.get_all_cells();
-        for cell in all_cells {
-            self.evaluate_cell(CellReferenceIndex {
-                sheet: cell.index,
-                row: cell.row,
-                column: cell.column,
-            });
+        for cell in formulas {
+            self.evaluate_cell(cell);
         }
         self.evaluate_conditional_formatting();
     }

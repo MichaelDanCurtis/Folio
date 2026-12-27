@@ -135,3 +135,68 @@ fn clock_day_change_recalculates_volatile_cells_without_input_changes() {
     assert_ne!(c.values["s3"]["G2"], today);
     assert!(matches!(&c.changed, Changed::Cells(cells) if cells.contains(&(2, "G2".into()))));
 }
+
+#[test]
+fn equal_anchor_numbers_never_hide_lost_followers_or_type_changes() {
+    let mut sheets = json!([
+        {"id":"a","name":"Input","cells":{
+            "A1":"3","B1":"=SEQUENCE(A1)","C1":"=IF(A1=2,1/0,1)",
+            "D1":"=IF(A1=2,\"1\",1)","E1":"=IF(A1=2,TRUE,1)",
+            "F1":"=IF(A1=2,\"#DIV/0!\",1/0)"
+        }},
+        {"id":"b","name":"Results","cells":{
+            "A1":"=Input!B3+10","B1":"=IFERROR(Input!C1,42)","C1":"=Input!D1"
+        }}
+    ]);
+    let mut calc = calculator();
+    calc.sync(&sheets);
+    assert_eq!(calc.values["a"]["B3"], 3.0);
+    for count in [2, 3, 1, 2, 4, 3] {
+        sheets[0]["cells"]["A1"] = json!(count.to_string());
+        calc.sync_changes(&sheets, false, Some(&[(0, "A1".into())]));
+        let mut fresh = calculator();
+        fresh.sync(&sheets);
+        assert_eq!(calc.error, None);
+        assert_eq!(calc.values, fresh.values);
+        assert_eq!(calc.cell_errors, fresh.cell_errors);
+        assert_eq!(calc.spill_ranges(), fresh.spill_ranges());
+        assert_eq!(calc.values["a"]["B1"], 1.0);
+        assert_eq!(calc.values["b"]["A1"], if count >= 3 { 13.0 } else { 10.0 });
+        assert_eq!(calc.values["a"]["D1"].is_string(), count == 2);
+        assert_eq!(calc.values["a"]["E1"].is_boolean(), count == 2);
+        assert_eq!(calc.cell_errors["a"]["F1"] == true, count != 2);
+        assert_eq!(calc.values["b"]["B1"], if count == 2 { 42.0 } else { 1.0 });
+        let Changed::Cells(changed) = &calc.changed else {
+            panic!("unexpected rebuild")
+        };
+        assert!(!changed.contains(&(0, "B1".into())));
+    }
+}
+
+#[test]
+fn one_thousand_dependents_match_a_rebuild_and_report_every_change() {
+    let mut sheets = json!([
+        {"id":"a","name":"Source","cells":{"A1":"1"}},
+        {"id":"b","name":"Budget","cells":{}},
+    ]);
+    for row in 1..=1000 {
+        sheets[1]["cells"][format!("B{row}")] = json!(format!("=Source!A1*{row}"));
+    }
+    let mut calc = calculator();
+    calc.sync(&sheets);
+    for factor in [2, 5, -1, 0, 3] {
+        sheets[0]["cells"]["A1"] = json!(factor.to_string());
+        calc.sync_changes(&sheets, false, Some(&[(0, "A1".into())]));
+        assert_eq!(calc.error, None);
+        let mut fresh = calculator();
+        fresh.sync(&sheets);
+        assert_eq!(calc.values, fresh.values);
+        let Changed::Cells(changed) = &calc.changed else {
+            panic!("unexpected rebuild")
+        };
+        assert_eq!(changed.len(), 1001);
+        for row in 1..=1000 {
+            assert_eq!(calc.values["b"][format!("B{row}")], f64::from(factor * row));
+        }
+    }
+}

@@ -234,7 +234,27 @@ fn perf_baseline() {
     let undo_ms = measure_undo(&mut c, 50);
     let mut layout_stages = BTreeMap::new();
     let (layout_ms, layout_bytes) = measure_layout_edits(&mut c, 50, &mut layout_stages);
+    let mut fanout = Core::new();
+    fanout.dispatch(json!({"op":"new","blank":true})).unwrap();
+    let mut inputs = fanout.workspace.clone();
+    inputs["sheets"] = workbook(1, 1000);
+    for row in 1..=1000 {
+        inputs["sheets"][0]["cells"][format!("B{row}")] = json!(format!("=A2*{row}"));
+    }
+    fanout
+        .dispatch(json!({"op":"replace","workspace":inputs}))
+        .unwrap();
+    let (fanout_ms, fanout_bytes) = measure_layout_edits(&mut fanout, 50, &mut BTreeMap::new());
+    let after = fanout.dispatch(json!({"op":"get"})).unwrap();
+    for row in 1..=1000 {
+        assert_eq!(
+            after["calculated"]["s1"][format!("B{row}")],
+            f64::from(56 * row)
+        );
+    }
     let report = json!({
+        "dependents": {"count": 1000, "edits": 50, "responseBytes": fanout_bytes,
+                        "p50": percentile(&fanout_ms, 0.5), "p95": percentile(&fanout_ms, 0.95)},
         "workload": {"sheets": sheets, "populatedCells": sheets * rows * 2, "edits": edits},
         "loadMs": load_ms,
         "editMs": {"p50": percentile(&s.edit_ms, 0.5), "p95": percentile(&s.edit_ms, 0.95),

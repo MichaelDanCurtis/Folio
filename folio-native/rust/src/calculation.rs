@@ -3,6 +3,16 @@ use ironcalc_base::{cell::CellValue, Model};
 use serde_json::{json, Value};
 use std::{collections::HashMap, time::Instant};
 
+/// A published numerical result can be compared in place during the spill
+/// scan. A formula is still evaluated on every calculation, including volatile
+/// and cross-sheet formulas. All other types take the full value/error path.
+#[derive(Clone, Copy, Debug)]
+struct FormulaPosition {
+    row: usize,
+    column: usize,
+    last_number: Option<f64>,
+}
+
 /// Keeps the calculation model alive across document edits and applies only
 /// changed inputs. IronCalc owns Excel-style formula parsing and evaluation.
 pub struct WorkbookCalculator {
@@ -15,7 +25,7 @@ pub struct WorkbookCalculator {
     identity: Vec<(String, String)>,
     inputs: Vec<HashMap<String, String>>,
     /// Per sheet, the addresses (and parsed positions) whose input is a formula.
-    formulas: Vec<HashMap<String, (usize, usize)>>,
+    formulas: Vec<HashMap<String, FormulaPosition>>,
     /// The next update must rebuild the model from scratch.
     rebuild: bool,
     pub changed: Changed,
@@ -386,7 +396,14 @@ impl WorkbookCalculator {
                 None => self.inputs[*i].remove(address),
             };
             if value.starts_with('=') {
-                self.formulas[*i].insert(address.clone(), (r, c));
+                self.formulas[*i].insert(
+                    address.clone(),
+                    FormulaPosition {
+                        row: r,
+                        column: c,
+                        last_number: None,
+                    },
+                );
                 let context = crate::tables::at(&sheets[*i], r, c).and_then(|t| t["name"].as_str());
                 value = crate::table_refs::qualify(&value, context, &table_names).unwrap_or(value);
                 if let Some(expanded) = crate::sheet_spans::expand(&value, &sheet_names) {
@@ -432,19 +449,48 @@ impl WorkbookCalculator {
         // Dynamic arrays: the cells each formula spills into now, and the
         // ones an earlier, larger spill filled, which may need clearing.
         let mut spills = vec![HashMap::new(); sheets.len()];
-        for (i, formulas) in self.formulas.iter().enumerate() {
+        let mut read: Vec<(usize, &str, usize, usize)> = changed
+            .iter()
+            .zip(&positions)
+            .filter(|((i, a), _)| !self.formulas[*i].contains_key(a))
+            .map(|((i, a), (r, c))| (*i, a.as_str(), *r, *c))
+            .collect();
+        for (i, formulas) in self.formulas.iter_mut().enumerate() {
+            use ironcalc_base::types::{Cell, FormulaValue};
             let sheet = model.workbook.worksheet(i as u32)?;
-            for (a, &(r, c)) in formulas {
-                if let Some(ironcalc_base::types::Cell::ArrayFormula {
+            for (a, position) in formulas {
+                let (r, c) = (position.row, position.column);
+                let cell = sheet.cell(r as i32 + 1, c as i32 + 1);
+                if let Some(Cell::ArrayFormula {
                     r: (width, height),
                     kind: ironcalc_base::types::ArrayKind::Dynamic,
                     ..
-                }) = sheet.cell(r as i32 + 1, c as i32 + 1)
+                }) = cell
                 {
                     if width * height > 1 {
                         spills[i].insert(a.clone(), (r, c, *height as usize, *width as usize));
                     }
                 }
+                // Spill extents above can change even when the anchor's
+                // scalar value stays the same. Always collect followers.
+                let number = match cell {
+                    Some(
+                        Cell::CellFormula {
+                            v: FormulaValue::Number(n),
+                            ..
+                        }
+                        | Cell::ArrayFormula {
+                            v: FormulaValue::Number(n),
+                            ..
+                        },
+                    ) if n.is_finite() => Some(*n),
+                    _ => None,
+                };
+                if number.is_some() && number == position.last_number {
+                    continue;
+                }
+                position.last_number = number;
+                read.push((i, a.as_str(), r, c));
             }
         }
         let cse_followers = followers.len();
@@ -484,15 +530,6 @@ impl WorkbookCalculator {
             })
             .collect();
         self.spills = spills;
-        let mut read: Vec<(usize, &str, usize, usize)> = changed
-            .iter()
-            .zip(&positions)
-            .filter(|((i, a), _)| !self.formulas[*i].contains_key(a))
-            .map(|((i, a), (r, c))| (*i, a.as_str(), *r, *c))
-            .collect();
-        for (i, formulas) in self.formulas.iter().enumerate() {
-            read.extend(formulas.iter().map(|(a, (r, c))| (i, a.as_str(), *r, *c)));
-        }
         read.extend(
             followers
                 .iter()

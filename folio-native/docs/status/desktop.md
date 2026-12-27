@@ -123,7 +123,7 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 
 | ID | Requirement | M | State | Evidence | Gap / next step |
 |---|---|---|---|---|---|
-| D09.01 | Single-cell edit, engine plus response, p95 ≤ 50 ms on the 100k-cell workload | M1 | Automated verified | Phase 2 ([PERFORMANCE_BASELINE](../PERFORMANCE_BASELINE.md)); container p95 113 ms | Measure on the M4 Max reference machine |
+| D09.01 | Single-cell edit, engine plus response, p95 ≤ 50 ms on the 100k-cell workload | M1 | Automated verified | [M4 Max measurements](../PERFORMANCE_BASELINE.md#december-2026-workbook-editing-measurements), median p95 of three runs 25.71 ms for the engine and 34.96 ms through the Flutter model | Full snapshots remain slow. Check visible interaction separately under D09.03 |
 | D09.02 | Cold launch to editable workspace p95 ≤ 2 s | M1 | Specified | — | Unmeasured |
 | D09.03 | Key-to-visible typing p95 ≤ 50 ms; selection and menus ≤ 100 ms | M1 | Specified | — | Unmeasured end to end |
 | D09.04 | Scroll p95 frame ≤ 16.7 ms while editing | M2 | Specified | — | Unmeasured |

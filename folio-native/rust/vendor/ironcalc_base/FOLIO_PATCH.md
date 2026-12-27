@@ -332,3 +332,13 @@ an array argument. Modified upstream files: `src/functions/mod.rs`,
 `src/functions/logical/lambda.rs`, `src/functions/statistical/forecast.rs`,
 `src/functions/statistical/count_and_average.rs`,
 `src/expressions/parser/{mod,static_analysis,stringify}.rs`.
+
+### Workbook edit latency
+
+In `src/model.rs`, collect formula coordinates and dynamic array anchors in
+one visit to the grid, in the original sheet, row and column order. Literals
+remain available to every formula read. Spill followers are written by the
+anchor. The two-phase spill dependency loop, recursion and conditional
+formatting still run. Value reads borrow the stored cell. The adapter in
+`rust/src/calculation.rs` checks numerical results while inspecting spill
+sizes so unchanged numbers do not require a second lookup and conversion.
