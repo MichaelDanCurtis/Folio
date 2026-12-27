@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:folio_native/src/core.dart';
@@ -50,7 +51,40 @@ void main() {
       expect(find.text('Operating budget.xlsx'), findsOneWidget);
       expect(app.host.current.hasChanges, isFalse);
       expect(book.model.snapshot['calculated'][last]['B1'], 24000);
-      await app.select(0);
+      // A workbook tooltip lives in the app overlay. Switching tabs must
+      // remove it even when the outgoing tab's animations are suspended.
+      final cell = find.byKey(const Key('sheet-font-A1'));
+      final workbookCell = tester.element(cell);
+      expect(TooltipVisibility.of(workbookCell), isTrue);
+      final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await pointer.addPointer(location: Offset.zero);
+      await pointer.moveTo(tester.getCenter(cell));
+      await tester.pump(const Duration(milliseconds: 750));
+      await tester.pumpAndSettle();
+      final tip = find.text('12000', findRichText: true, skipOffstage: false);
+      expect(tip, findsOneWidget);
+      final tab = find.byKey(const ValueKey('workspace-tab-chip-main'));
+      await pointer.moveTo(tester.getCenter(tab));
+      await pointer.down(tester.getCenter(tab));
+      await pointer.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(app.host.active, 0);
+      // Include offstage descendants. The tooltip may still render through
+      // the root overlay even if its owning cell is no longer in the scene.
+      expect(tip, findsNothing);
+      final hiddenBook = find.byKey(
+        ValueKey('workspace-tab-${app.host.tabs[1].id}'),
+        skipOffstage: false,
+      );
+      final hiddenCell = find.descendant(
+        of: hiddenBook,
+        matching: find.byKey(const Key('sheet-font-A1'), skipOffstage: false),
+        skipOffstage: false,
+      );
+      expect(TooltipVisibility.of(tester.element(hiddenCell)), isFalse);
+      await pointer.removePointer();
+      await tester.pumpAndSettle();
       expect(
         app.screen.recentFiles.entries.map((file) => file.path),
         containsAll([report, budget]),

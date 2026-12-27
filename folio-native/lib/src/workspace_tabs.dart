@@ -557,13 +557,18 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
                     offstage: index != active,
                     child: TickerMode(
                       enabled: index == active,
-                      child: ExcludeFocus(
-                        excluding: index != active,
-                        child: widget.buildTab(
-                          context,
-                          tab,
-                          index == active,
-                          this,
+                      // Tooltip overlays are outside Offstage. Dispose the
+                      // hidden tab's overlays before its tickers are paused.
+                      child: TooltipVisibility(
+                        visible: index == active,
+                        child: ExcludeFocus(
+                          excluding: index != active,
+                          child: widget.buildTab(
+                            context,
+                            tab,
+                            index == active,
+                            this,
+                          ),
                         ),
                       ),
                     ),
