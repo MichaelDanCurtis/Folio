@@ -371,6 +371,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   final prompt = TextEditingController(), chatScroll = ScrollController();
   final _workspaceFocus = FocusScopeNode(debugLabel: 'Folio workspace');
   final sheetKey = GlobalKey<SheetViewState>();
+  String? _referenceSheet;
   final proposals = <Map<String, dynamic>>[];
   final _reviews = Map<Map<String, dynamic>, ProposalReview>.identity();
   AssistantRequest? _request, _blocked;
@@ -4703,6 +4704,43 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                 Expanded(
                   child: SheetView(
                     key: sheetKey,
+                    onReferenceSheet: (id) =>
+                        setState(() => _referenceSheet = id),
+                    referenceBuilder: (id, owner, key) {
+                      final sheet = model.sheets
+                          .cast<Map>()
+                          .where((s) => s['id'] == id)
+                          .firstOrNull;
+                      if (sheet == null) {
+                        return const Center(
+                          child: Text(
+                            'The referenced worksheet is no longer available.',
+                          ),
+                        );
+                      }
+                      return SheetView(
+                        key: key,
+                        referenceOwner: owner,
+                        sheet: sheet,
+                        workspaceId: model.workspace['id'],
+                        revision: model.revision,
+                        calculationGeneration:
+                            model.snapshot['evaluatedCells'] as int? ?? 0,
+                        calculated:
+                            (model.snapshot['calculated'] as Map?)?[id] ?? {},
+                        formattedCells:
+                            (model.snapshot['formatted'] as Map?)?[id] ?? {},
+                        spills: (model.snapshot['spills'] as Map?)?[id] ?? {},
+                        onConditionalRange: (request) => model.core.call({
+                          'op': 'conditionalRange',
+                          ...request,
+                        }),
+                        onChanges: (_) async => throw StateError(
+                          'Finish the formula before editing another sheet.',
+                        ),
+                        onSelection: (_) {},
+                      );
+                    },
                     onDefinedNames: () async {
                       final result = await model.core.call({
                         'op': 'definedNames',
@@ -4906,29 +4944,47 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                       for (final s in model.sheets)
                         Padding(
                           padding: const EdgeInsets.only(right: 5),
-                          child: GestureDetector(
-                            onSecondaryTapDown: (details) => guard(
-                              () => sheetMenu(s, details.globalPosition),
-                            ),
-                            child: TextButton.icon(
-                              key: ValueKey('sheet-tab-${s['id']}'),
-                              onPressed: () => guard(() async {
-                                await sheetKey.currentState?.flush();
-                                setState(() => sheetId = s['id']);
-                              }),
-                              icon: const Icon(
-                                Icons.table_chart_outlined,
-                                size: 13,
-                              ),
-                              label: Text(
-                                s['name'],
-                                style: const TextStyle(fontSize: 10),
-                              ),
-                              style: TextButton.styleFrom(
-                                backgroundColor: s['id'] == sheetId
-                                    ? const Color(0xffe3f0e8)
-                                    : null,
-                                foregroundColor: const Color(0xff107c41),
+                          child: TextFieldTapRegion(
+                            child: GestureDetector(
+                              onSecondaryTapDown: _referenceSheet != null
+                                  ? null
+                                  : (details) => guard(
+                                      () =>
+                                          sheetMenu(s, details.globalPosition),
+                                    ),
+                              child: TextButton.icon(
+                                key: ValueKey('sheet-tab-${s['id']}'),
+                                onPressed: () => guard(() async {
+                                  final view = sheetKey.currentState;
+                                  if (view?.browseReference(s['id']) == true) {
+                                    return;
+                                  }
+                                  await view?.flush();
+                                  if (mounted &&
+                                      view == sheetKey.currentState &&
+                                      model.sheets.any(
+                                        (sheet) => sheet['id'] == s['id'],
+                                      )) {
+                                    setState(() => sheetId = s['id']);
+                                    view?.gridFocus.requestFocus();
+                                  }
+                                }),
+                                icon: const Icon(
+                                  Icons.table_chart_outlined,
+                                  size: 13,
+                                ),
+                                label: Text(
+                                  s['name'],
+                                  style: const TextStyle(fontSize: 10),
+                                ),
+                                style: TextButton.styleFrom(
+                                  backgroundColor: s['id'] == _referenceSheet
+                                      ? const Color(0xffd9e9ff)
+                                      : s['id'] == sheetId
+                                      ? const Color(0xffe3f0e8)
+                                      : null,
+                                  foregroundColor: const Color(0xff107c41),
+                                ),
                               ),
                             ),
                           ),

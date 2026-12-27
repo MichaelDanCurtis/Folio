@@ -2,12 +2,26 @@
 // clicks put cell references into it, as in Excel's Point mode.
 import 'package:flutter/services.dart';
 
-String _address(int row, int column) {
+/// Locking a pointed reference keeps the chosen axis fixed when filling.
+enum ReferenceLock {
+  relative,
+  both,
+  row,
+  column;
+
+  ReferenceLock get next => values[(index + 1) % values.length];
+}
+
+String _address(int row, int column, ReferenceLock lock) {
   var label = '';
   for (var c = column + 1; c > 0; c = (c - 1) ~/ 26) {
     label = String.fromCharCode(65 + (c - 1) % 26) + label;
   }
-  return '$label${row + 1}';
+  final x = lock == ReferenceLock.column || lock == ReferenceLock.both
+      ? r'$'
+      : '';
+  final y = lock == ReferenceLock.row || lock == ReferenceLock.both ? r'$' : '';
+  return '$x$label$y${row + 1}';
 }
 
 /// How the cell editor treats arrow keys, shown on the status bar: Enter
@@ -40,12 +54,30 @@ bool canPoint(String text, int caret) {
   return _referenceStarts.contains(text[i]);
 }
 
+/// Avoid ambiguity with cell addresses and punctuation. A quoted sheet
+/// name doubles any embedded apostrophe.
+String pointSheetPrefix(String? name) {
+  if (name == null) return '';
+  if (RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(name) &&
+      !RegExp(
+        r'^(?:[a-z]{1,3}[0-9]+|r[0-9]*c[0-9]*|true|false|r|c)$',
+        caseSensitive: false,
+      ).hasMatch(name)) {
+    return '$name!';
+  }
+  return "'${name.replaceAll("'", "''")}'!";
+}
+
 /// A reference being chosen: where it sits in the text and the cells it
 /// names.
 class FormulaPoint {
   final int start, end;
+  final String? sheetName;
+  final ReferenceLock lock;
   final int anchorRow, anchorColumn, row, column;
   const FormulaPoint({
+    this.sheetName,
+    this.lock = ReferenceLock.relative,
     required this.start,
     required this.end,
     required this.anchorRow,
@@ -54,17 +86,29 @@ class FormulaPoint {
     required this.column,
   });
 
+  FormulaPoint cycleLock() => FormulaPoint(
+    start: start,
+    end: end,
+    sheetName: sheetName,
+    lock: lock.next,
+    anchorRow: anchorRow,
+    anchorColumn: anchorColumn,
+    row: row,
+    column: column,
+  );
+
   String get reference {
-    final a = _address(anchorRow, anchorColumn);
-    final b = _address(row, column);
-    if (a == b) return a;
+    final a = _address(anchorRow, anchorColumn, lock);
+    final b = _address(row, column, lock);
+    final prefix = pointSheetPrefix(sheetName);
+    if (a == b) return '$prefix$a';
     final (top, bottom) = anchorRow <= row
         ? (anchorRow, row)
         : (row, anchorRow);
     final (left, right) = anchorColumn <= column
         ? (anchorColumn, column)
         : (column, anchorColumn);
-    return '${_address(top, left)}:${_address(bottom, right)}';
+    return '$prefix${_address(top, left, lock)}:${_address(bottom, right, lock)}';
   }
 }
 
@@ -83,6 +127,8 @@ class FormulaPoint {
       selection: TextSelection.collapsed(offset: end),
     ),
     FormulaPoint(
+      sheetName: point.sheetName,
+      lock: point.lock,
       start: point.start,
       end: end,
       anchorRow: point.anchorRow,

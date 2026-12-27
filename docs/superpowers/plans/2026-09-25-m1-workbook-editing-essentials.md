@@ -107,7 +107,7 @@ Native qualification joins the rank 2 Mac sweep. The register rows and counts ar
 
 - [x] While a formula is being typed, and the caret is where a reference can go (after `=`, an operator, a comma or `(`), arrow keys and clicks insert or replace a reference; Shift extends it to a range.
 - [x] F2 toggles between Edit and Point mode, and the status bar shows the mode.
-- [ ] Clicking another sheet's tab inserts a `Sheet!A1` reference.
+- [x] Clicking another sheet's tab lets the user choose a `Sheet!A1` reference or a range while editing the original cell. See `cross_sheet_point_test.dart`.
 
 ### Task 9: Fill handle (X01.13)
 

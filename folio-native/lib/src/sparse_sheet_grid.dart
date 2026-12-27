@@ -311,6 +311,23 @@ class RenderSparseSheetViewport extends RenderTwoDimensionalViewport {
     }
   }
 
+  /// Convert a captured pointer to a physical worksheet cell. Pinned rows
+  /// and columns do not follow the scroll offset of the rest of the grid.
+  (int, int)? cellAt(Offset global) {
+    if (!attached || !hasSize) return null;
+    final local = globalToLocal(global);
+    if (!(Offset.zero & size).contains(local)) return null;
+    final x = local.dx + (local.dx < _pinWidth ? 0.0 : horizontalOffset.pixels);
+    final y = local.dy + (local.dy < _pinHeight ? 0.0 : verticalOffset.pixels);
+    if (x >= _columns.totalExtent || y >= _rows.totalExtent) return null;
+    final r = _rows.indexAt(y), c = _columns.indexAt(x);
+    if (r == 0 || c == 0) return null;
+    return (
+      _rows.layout.visible.toPhysical(r - 1),
+      _columns.layout.visible.toPhysical(c - 1),
+    );
+  }
+
   @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
     for (var group = 0; group < 4; group++) {

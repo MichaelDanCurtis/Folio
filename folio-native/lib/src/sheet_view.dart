@@ -55,6 +55,17 @@ class SheetView extends StatefulWidget {
   final Map sheet;
   final Map calculated;
 
+  /// A read-only reference grid has its own scrolling and frozen panes. The
+  /// original sheet keeps the formula editor, selection and write callbacks.
+  final SheetViewState? referenceOwner;
+  final Widget Function(
+    String sheetId,
+    SheetViewState owner,
+    GlobalKey<SheetViewState> key,
+  )?
+  referenceBuilder;
+  final ValueChanged<String?>? onReferenceSheet;
+
   /// Dynamic-array formulas that spill: anchor → spilled range (X09.02).
   final Map spills;
   final Map formattedCells;
@@ -117,6 +128,9 @@ class SheetView extends StatefulWidget {
     super.key,
     required this.sheet,
     required this.calculated,
+    this.referenceOwner,
+    this.referenceBuilder,
+    this.onReferenceSheet,
     this.spills = const {},
     this.formattedCells = const {},
     this.conditionalWarnings = const [],
@@ -478,7 +492,8 @@ class SheetViewState extends State<SheetView> {
   @override
   void initState() {
     super.initState();
-    cellController.addListener(_syncEditMode);
+    cellController.addListener(_draftChanged);
+    formulaController.addListener(_draftChanged);
     updateGeometry();
     if (visibleRows.isHidden(row) && visibleRows.hidden.length < 1048576) {
       row = visibleRows.toPhysical(
@@ -497,7 +512,7 @@ class SheetViewState extends State<SheetView> {
     formulaController.text = raw(selected);
     cellFocus.addListener(_blurCell);
     formulaFocus.addListener(_blurFormula);
-    gridFocus.addListener(_gridFocusChanged);
+    if (widget.referenceOwner == null) gridFocus.addListener(_gridFocusChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) widget.onSelection(selectedRange);
       restorePaneOrigin();
@@ -516,7 +531,16 @@ class SheetViewState extends State<SheetView> {
   }
 
   void _blurFormula() {
-    if (!formulaFocus.hasFocus) commitFormula();
+    if (!formulaFocus.hasFocus) {
+      if (!formulaDirty && _referenceId != null && _formulaCommit == null) {
+        _endPointing();
+      }
+      commitFormula();
+    } else if (!formulaDirty && !editing) {
+      editMode = EditMode.enter;
+      _point = null;
+    }
+    _syncEditMode();
   }
 
   @override
@@ -580,7 +604,12 @@ class SheetViewState extends State<SheetView> {
         if (mounted) widget.onSelection(selectedRange);
       });
     }
-    if (!formulaFocus.hasFocus) formulaController.text = raw(selected);
+    if (!formulaDirty &&
+        (!formulaFocus.hasFocus ||
+            oldWidget.sheet['id'] != widget.sheet['id'] ||
+            oldWidget.workspaceId != widget.workspaceId)) {
+      formulaController.text = raw(selected);
+    }
   }
 
   void fail(Object e) {
@@ -817,7 +846,10 @@ class SheetViewState extends State<SheetView> {
     if (!formulaDirty) return true;
     formulaDirty = false;
     final a = selected, value = formulaController.text;
-    if (value == raw(a)) return true;
+    if (value == raw(a)) {
+      _endPointing();
+      return true;
+    }
     try {
       final outcome = await enterValue(a, value);
       if (outcome == 'retry') {
@@ -826,6 +858,7 @@ class SheetViewState extends State<SheetView> {
         return false;
       }
       if (outcome == 'discard') formulaController.text = raw(a);
+      if (mounted) _endPointing();
     } catch (e) {
       if (mounted && selected == a && formulaController.text == value) {
         formulaDirty = true;
@@ -904,6 +937,11 @@ class SheetViewState extends State<SheetView> {
     });
     widget.onSelection(selectedRange);
     if (requestFocus) gridFocus.requestFocus();
+    _revealPoint(r: row, c: col);
+    return true;
+  }
+
+  void _revealPoint({required int r, required int c}) {
     void reveal(
       ScrollController scroll,
       SheetAxisLayout layout,
@@ -926,9 +964,8 @@ class SheetViewState extends State<SheetView> {
       scroll.jumpTo(target.clamp(0, scroll.position.maxScrollExtent));
     }
 
-    reveal(vertical, rowLayout, row, displayedFrozenRows, 32);
-    reveal(horizontal, columnLayout, col, displayedFrozenColumns, 43);
-    return true;
+    reveal(vertical, rowLayout, r, displayedFrozenRows, 32);
+    reveal(horizontal, columnLayout, c, displayedFrozenColumns, 43);
   }
 
   int _editSession = 0;
@@ -965,6 +1002,9 @@ class SheetViewState extends State<SheetView> {
     KeyEvent event, {
     SheetEntryKey? input,
   }) {
+    if (input == null && _pointKey(event) == KeyEventResult.handled) {
+      return KeyEventResult.handled;
+    }
     final result = SheetEditingKeys.handle(
       event,
       controller: cellController,
@@ -1188,6 +1228,7 @@ class SheetViewState extends State<SheetView> {
 
   void cancelEditing({bool formula = false}) {
     if (_finishingEdit) return;
+    _endPointing();
     if (formula) {
       formulaDirty = false;
       formulaController.text = raw(selected);
@@ -1700,6 +1741,7 @@ class SheetViewState extends State<SheetView> {
 
   /// The selection's bottom-right cell carries the fill handle (X01.13).
   Widget _fillHandleFrame(int r, int c, Widget cell) {
+    if (widget.referenceOwner != null || _canPoint) return cell;
     final area = selectionArea;
     final preview = _fillPlan?.range;
     final inPreview =
@@ -1863,14 +1905,141 @@ class SheetViewState extends State<SheetView> {
   /// The status bar's mode: Enter, Edit or Point while editing, else null.
   final editModeNotifier = ValueNotifier<EditMode?>(null);
 
-  EditMode? get shownEditMode =>
-      !editing ? null : (_livePoint != null ? EditMode.point : editMode);
+  EditMode? get shownEditMode => !editing && !formulaDirty
+      ? null
+      : (_livePoint != null || _referenceId != null
+            ? EditMode.point
+            : editMode);
+
+  final _referenceKey = GlobalKey<SheetViewState>();
+  String? _referenceId;
+  (double, double)? _originScroll;
+
+  TextEditingController get _draft =>
+      editing ? cellController : formulaController;
+
+  bool get _canPoint {
+    if (_finishingEdit ||
+        _cellCommit != null ||
+        _formulaCommit != null ||
+        !(editing || formulaDirty || formulaFocus.hasFocus)) {
+      return false;
+    }
+    final value = _draft.value;
+    if (value.composing.isValid && !value.composing.isCollapsed) return false;
+    return _livePoint != null ||
+        (value.selection.isCollapsed &&
+            canPoint(value.text, value.selection.baseOffset));
+  }
+
+  /// A worksheet tab chooses the reference source without selecting a new
+  /// edit destination. Transfer in-cell typing into the persistent formula
+  /// bar before showing another grid, retaining the caret and draft.
+  bool browseReference(String id) {
+    if (widget.referenceBuilder == null) return false;
+    // Let the input method finish its composition on the current worksheet.
+    if ((editing || formulaFocus.hasFocus) &&
+        _draft.value.composing.isValid &&
+        !_draft.value.composing.isCollapsed) {
+      return true;
+    }
+    if (!_canPoint && _referenceId == null) return false;
+    if (_finishingEdit || _formulaCommit != null) return true;
+    final target = id == widget.sheet['id'] ? null : id;
+    if (target == null && _referenceId == null) {
+      (editing ? cellFocus : formulaFocus).requestFocus();
+      return true;
+    }
+    if (_referenceId == null && horizontal.hasClients && vertical.hasClients) {
+      _originScroll = (horizontal.offset, vertical.offset);
+    }
+    if (editing) {
+      final value = cellController.value;
+      editing = false;
+      formulaDirty = true;
+      formulaController.value = value;
+    }
+    // A formula already present in the bar can be selected with a caret
+    // in the middle. The no-change commit still returns to the original grid.
+    formulaDirty = true;
+    setState(() {
+      _referenceId = target;
+      editMode = EditMode.enter;
+    });
+    widget.onReferenceSheet?.call(target);
+    if (target == null) _restoreOriginGrid();
+    formulaFocus.requestFocus();
+    return true;
+  }
+
+  void _restoreOriginGrid() {
+    // Replacing the grid detaches both scroll positions. Wait for layout
+    // before restoring the view, then follow Enter if the selection advanced.
+    final saved = _originScroll;
+    _originScroll = null;
+    final sheet = widget.sheet['id'], workspace = widget.workspaceId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _referenceId != null ||
+          sheet != widget.sheet['id'] ||
+          workspace != widget.workspaceId) {
+        return;
+      }
+      if (saved != null && horizontal.hasClients && vertical.hasClients) {
+        horizontal.jumpTo(
+          saved.$1.clamp(0, horizontal.position.maxScrollExtent),
+        );
+        vertical.jumpTo(saved.$2.clamp(0, vertical.position.maxScrollExtent));
+      }
+      _revealPoint(r: row, c: col);
+    });
+  }
+
+  void _endPointing() {
+    _point = null;
+    if (_referenceId != null && mounted) {
+      setState(() => _referenceId = null);
+      widget.onReferenceSheet?.call(null);
+      _restoreOriginGrid();
+    }
+    _syncEditMode();
+  }
+
+  FormulaPoint? get _visiblePoint {
+    final owner = widget.referenceOwner ?? this;
+    final live = owner._livePoint;
+    if (live == null || (!owner.editing && !owner.formulaDirty)) return null;
+    return live.sheetName ==
+            (widget.referenceOwner == null ? null : widget.sheet['name'])
+        ? live
+        : null;
+  }
+
+  BoxDecoration? _pointOutline(int r, int c) {
+    final p = _visiblePoint;
+    if (p == null) return null;
+    final top = p.anchorRow < p.row ? p.anchorRow : p.row;
+    final left = p.anchorColumn < p.column ? p.anchorColumn : p.column;
+    final bottom = p.anchorRow > p.row ? p.anchorRow : p.row;
+    final right = p.anchorColumn > p.column ? p.anchorColumn : p.column;
+    if (r < top || r > bottom || c < left || c > right) return null;
+    const side = BorderSide(color: Color(0xff2264c2), width: 1.8);
+    return BoxDecoration(
+      color: const Color(0x172264c2),
+      border: Border(
+        top: r == top ? side : BorderSide.none,
+        bottom: r == bottom ? side : BorderSide.none,
+        left: c == left ? side : BorderSide.none,
+        right: c == right ? side : BorderSide.none,
+      ),
+    );
+  }
 
   /// The reference being chosen, while the caret still sits right after it
   /// and the text still holds it; typing or moving the caret ends it.
   FormulaPoint? get _livePoint {
     final point = _point;
-    final value = cellController.value;
+    final value = _draft.value;
     if (point == null ||
         !value.selection.isCollapsed ||
         value.selection.baseOffset != point.end ||
@@ -1879,6 +2048,18 @@ class SheetViewState extends State<SheetView> {
       return null;
     }
     return point;
+  }
+
+  void _draftChanged() {
+    if (_point != null && _livePoint == null) {
+      _point = null;
+      // A caret move or another operator ends the highlight. Controller
+      // notifications can also arrive during build, so redraw after it.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    }
+    _syncEditMode();
   }
 
   void _syncEditMode() {
@@ -1892,12 +2073,24 @@ class SheetViewState extends State<SheetView> {
   /// typed, or extends the current one to a range when [extend] is set.
   /// Returns false, changing nothing, where no reference can go.
   bool pointAt(int r, int c, {bool extend = false}) {
-    final value = cellController.value;
+    if (!_canPoint) return false;
+    final value = _draft.value;
     final point = _livePoint;
+    final target = _referenceId == null ? this : _referenceKey.currentState;
+    if (target == null ||
+        target.widget.sheet['id'] != (_referenceId ?? widget.sheet['id'])) {
+      return false;
+    }
+    final name = _referenceId == null
+        ? null
+        : target.widget.sheet['name'] as String;
+    extend = extend && point?.sheetName == name;
     FormulaPoint next;
     if (point != null) {
       next = FormulaPoint(
+        sheetName: name,
         start: point.start,
+        lock: point.lock,
         end: point.end,
         anchorRow: extend ? point.anchorRow : r,
         anchorColumn: extend ? point.anchorColumn : c,
@@ -1910,6 +2103,7 @@ class SheetViewState extends State<SheetView> {
           : -1;
       if (!canPoint(value.text, caret)) return false;
       next = FormulaPoint(
+        sheetName: name,
         start: caret,
         end: caret,
         anchorRow: r,
@@ -1918,12 +2112,20 @@ class SheetViewState extends State<SheetView> {
         column: c,
       );
     }
-    final (updated, placed) = applyPoint(value, next);
+    if (!_writePoint(next)) return false;
+    target._revealPoint(r: r, c: c);
+    return true;
+  }
+
+  bool _writePoint(FormulaPoint next) {
+    final (updated, placed) = applyPoint(_draft.value, next);
+    if (updated.text.length > 10000) return false;
     setState(() {
-      cellController.value = updated;
+      if (!editing) formulaDirty = true;
+      _draft.value = updated;
       _point = placed;
     });
-    cellFocus.requestFocus();
+    (editing ? cellFocus : formulaFocus).requestFocus();
     return true;
   }
 
@@ -1933,11 +2135,18 @@ class SheetViewState extends State<SheetView> {
     }
     final key = event.logicalKey;
     final keyboard = HardwareKeyboard.instance;
-    if (key == LogicalKeyboardKey.f2 &&
+    final unmodified =
         !keyboard.isShiftPressed &&
         !keyboard.isControlPressed &&
         !keyboard.isMetaPressed &&
-        !keyboard.isAltPressed) {
+        !keyboard.isAltPressed;
+    if (key == LogicalKeyboardKey.f4 && unmodified && _canPoint) {
+      final point = _livePoint;
+      if (point != null && _writePoint(point.cycleLock())) {
+        return KeyEventResult.handled;
+      }
+    }
+    if (key == LogicalKeyboardKey.f2 && unmodified) {
       setState(() {
         editMode = editMode == EditMode.edit ? EditMode.enter : EditMode.edit;
         _point = null;
@@ -1955,10 +2164,24 @@ class SheetViewState extends State<SheetView> {
       return KeyEventResult.ignored;
     }
     final (dr, dc) = step;
-    final point = _livePoint;
+    final value = _draft.value;
+    if (value.composing.isValid && !value.composing.isCollapsed) {
+      return KeyEventResult.ignored;
+    }
+    if (editing &&
+        !value.text.startsWith('=') &&
+        !value.text.contains('\n') &&
+        value.selection.isCollapsed &&
+        !keyboard.isShiftPressed &&
+        !_finishingEdit) {
+      unawaited(finishEditing(dr, dc));
+      return KeyEventResult.handled;
+    }
+    final grid = _referenceKey.currentState ?? this;
+    final point = grid._visiblePoint;
     final fromRow = point?.row ?? row, fromColumn = point?.column ?? col;
-    final r = dr == 0 ? fromRow : visibleRows.next(fromRow, dr);
-    final c = dc == 0 ? fromColumn : visibleColumns.next(fromColumn, dc);
+    final r = dr == 0 ? fromRow : grid.visibleRows.next(fromRow, dr);
+    final c = dc == 0 ? fromColumn : grid.visibleColumns.next(fromColumn, dc);
     return pointAt(r, c, extend: keyboard.isShiftPressed)
         ? KeyEventResult.handled
         : KeyEventResult.ignored;
@@ -3396,8 +3619,10 @@ class SheetViewState extends State<SheetView> {
           TableArea.parse(table['range'] as String),
       ],
     );
+    if (widget.referenceOwner != null) {
+      return _grid(worksheetFilter, filterArea);
+    }
     final activeFont = fontAt(selected);
-    const line = Color(0xffdfe3e8);
     return Column(
       children: [
         if (_entryPaused && _entryKeys.isNotEmpty)
@@ -4249,14 +4474,25 @@ class SheetViewState extends State<SheetView> {
                 child: KeyedSubtree(
                   key: ValueKey((widget.sheet['id'], selected, raw(selected))),
                   child: SheetEditingKeys(
-                    intercept: _capturePendingEntry,
+                    intercept: (event) {
+                      final pending = _capturePendingEntry(event);
+                      if (pending != KeyEventResult.ignored) return pending;
+                      if (!formulaFocus.hasFocus ||
+                          !formulaController.text.startsWith('=')) {
+                        return KeyEventResult.ignored;
+                      }
+                      return _pointKey(event);
+                    },
                     controller: formulaController,
                     focus: formulaFocus,
                     onCommit: (r, c) => finishEditing(r, c, formula: true),
                     onCancel: () => cancelEditing(formula: true),
                     child: draftTextField(
                       key: const Key('formula'),
-                      onChanged: (_) => formulaDirty = true,
+                      onChanged: (_) {
+                        formulaDirty = true;
+                        _syncEditMode();
+                      },
                       controller: formulaController,
                       focusNode: formulaFocus,
                       maxLines: null,
@@ -4436,521 +4672,620 @@ class SheetViewState extends State<SheetView> {
             ),
           ),
         if (chart) _chart(),
-        Expanded(
-          child: Semantics(
-            key: const Key('sheet-grid-focus'),
-            container: true,
-            label:
-                '${widget.sheet['name']} worksheet, selection $selectedRange',
-            child: Focus(
-              focusNode: gridFocus,
-              onKeyEvent: (_, e) => key(e),
-              child: frozenGrid(
-                () => SparseSheetGrid(
-                  foreground: _paintOverflow,
-                  key: const Key('sheet-grid'),
-                  verticalDetails: ScrollableDetails.vertical(
-                    controller: vertical,
-                  ),
-                  horizontalDetails: ScrollableDetails.horizontal(
-                    controller: horizontal,
-                  ),
-                  rows: SheetGridAxis(rowLayout, 32, pinnedRows),
-                  columns: SheetGridAxis(columnLayout, 43, pinnedColumns),
-                  cellBuilder: (context, vicinity) {
-                    final r = vicinity.yIndex == 0
-                            ? -1
-                            : visibleRows.toPhysical(vicinity.yIndex - 1),
-                        c = vicinity.xIndex == 0
-                            ? -1
-                            : visibleColumns.toPhysical(vicinity.xIndex - 1);
-                    final header = r < 0 || c < 0;
-                    if (header) {
-                      return DecoratedBox(
-                        position: DecorationPosition.foreground,
-                        decoration: const BoxDecoration(
-                          border: Border(
-                            right: BorderSide(color: line),
-                            bottom: BorderSide(color: line),
-                          ),
+        if (_referenceId case final String id)
+          Expanded(
+            child: Column(
+              children: [
+                _referenceNotice(),
+                Expanded(
+                  child: widget.referenceBuilder!(id, this, _referenceKey),
+                ),
+              ],
+            ),
+          )
+        else
+          Expanded(child: _grid(worksheetFilter, filterArea)),
+      ],
+    );
+  }
+
+  Widget _referenceNotice() => TextFieldTapRegion(
+    child: ColoredBox(
+      color: const Color(0xffe9f1fd),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.arrow_back_outlined,
+              size: 16,
+              color: Color(0xff245397),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                "Editing ${pointSheetPrefix(widget.sheet['name'])}$selected · Click or drag to insert a reference · F4 to lock",
+                key: const Key('reference-notice'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, color: Color(0xff1b4078)),
+              ),
+            ),
+            TextButton(
+              key: const Key('reference-return'),
+              onPressed: () => browseReference(widget.sheet['id']),
+              child: const Text('Return to cell'),
+            ),
+            IconButton(
+              key: const Key('reference-cancel'),
+              tooltip: 'Cancel formula (Esc)',
+              onPressed: () => cancelEditing(formula: true),
+              icon: const Icon(Icons.close, size: 17),
+            ),
+            IconButton(
+              key: const Key('reference-accept'),
+              tooltip: 'Enter formula',
+              onPressed: () => finishEditing(1, 0, formula: true),
+              icon: const Icon(Icons.check, size: 17),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  int? _dragPointer;
+  RenderSparseSheetViewport? _dragViewport;
+
+  void _startPointDrag(PointerDownEvent event, BuildContext context) {
+    _dragPointer = event.pointer;
+    final render = context.findRenderObject();
+    _dragViewport = render is RenderSparseSheetViewport
+        ? render
+        : context.findAncestorRenderObjectOfType<RenderSparseSheetViewport>();
+  }
+
+  void _movePointDrag(PointerMoveEvent event) {
+    if (_dragPointer != event.pointer) return;
+    final at = _dragViewport?.cellAt(event.position);
+    final p = _visiblePoint;
+    if (at == null || p == null || at == (p.row, p.column)) return;
+    (widget.referenceOwner ?? this).pointAt(at.$1, at.$2, extend: true);
+  }
+
+  void _stopPointDrag(PointerEvent event) {
+    if (_dragPointer != event.pointer) return;
+    _dragPointer = null;
+    _dragViewport = null;
+  }
+
+  Widget _grid(Map? worksheetFilter, TableArea? filterArea) {
+    const line = Color(0xffdfe3e8);
+    final owner = widget.referenceOwner;
+    final source = owner ?? this;
+    final browsing = owner != null;
+    return TextFieldTapRegion(
+      child: Semantics(
+        key: const Key('sheet-grid-focus'),
+        container: true,
+        label: browsing
+            ? "${widget.sheet['name']} worksheet, choose a formula reference"
+            : '${widget.sheet['name']} worksheet, selection $selectedRange',
+        child: Focus(
+          focusNode: gridFocus,
+          canRequestFocus: !browsing,
+          onKeyEvent: browsing ? null : (_, e) => key(e),
+          child: frozenGrid(
+            () => SparseSheetGrid(
+              foreground: _paintOverflow,
+              key: const Key('sheet-grid'),
+              verticalDetails: ScrollableDetails.vertical(controller: vertical),
+              horizontalDetails: ScrollableDetails.horizontal(
+                controller: horizontal,
+              ),
+              rows: SheetGridAxis(rowLayout, 32, pinnedRows),
+              columns: SheetGridAxis(columnLayout, 43, pinnedColumns),
+              cellBuilder: (context, vicinity) {
+                final r = vicinity.yIndex == 0
+                        ? -1
+                        : visibleRows.toPhysical(vicinity.yIndex - 1),
+                    c = vicinity.xIndex == 0
+                        ? -1
+                        : visibleColumns.toPhysical(vicinity.xIndex - 1);
+                final header = r < 0 || c < 0;
+                if (header) {
+                  return IgnorePointer(
+                    ignoring: browsing,
+                    child: DecoratedBox(
+                      position: DecorationPosition.foreground,
+                      decoration: const BoxDecoration(
+                        border: Border(
+                          right: BorderSide(color: line),
+                          bottom: BorderSide(color: line),
                         ),
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            GestureDetector(
-                              key: Key(
-                                r < 0 ? 'column-header-$c' : 'row-header-$r',
-                              ),
-                              onTap: () => selectWhole(
-                                rows: c < 0,
-                                columns: r < 0,
-                                atRow: r < 0 ? _firstUnfrozenRow : r,
-                                atColumn: c < 0 ? _firstUnfrozenColumn : c,
-                                extend:
-                                    HardwareKeyboard.instance.isShiftPressed,
-                              ),
-                              onSecondaryTapDown:
-                                  widget.onStructure == null || (r < 0 && c < 0)
-                                  ? null
-                                  : (details) => headerMenu(
-                                      r,
-                                      c,
-                                      details.globalPosition,
-                                    ),
-                              child: ColoredBox(
-                                color: const Color(0xfff1f3f4),
-                                child: Center(
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Text(
-                                      r < 0
-                                          ? (c < 0 ? '' : columnLabel(c))
-                                          : '${r + 1}',
-                                      maxLines: 1,
-                                      softWrap: false,
-                                      style: const TextStyle(
-                                        fontSize: 10,
-                                        color: Color(0xff9a9586),
-                                      ),
+                      ),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          GestureDetector(
+                            key: Key(
+                              r < 0 ? 'column-header-$c' : 'row-header-$r',
+                            ),
+                            onTap: () => selectWhole(
+                              rows: c < 0,
+                              columns: r < 0,
+                              atRow: r < 0 ? _firstUnfrozenRow : r,
+                              atColumn: c < 0 ? _firstUnfrozenColumn : c,
+                              extend: HardwareKeyboard.instance.isShiftPressed,
+                            ),
+                            onSecondaryTapDown:
+                                widget.onStructure == null || (r < 0 && c < 0)
+                                ? null
+                                : (details) =>
+                                      headerMenu(r, c, details.globalPosition),
+                            child: ColoredBox(
+                              color: const Color(0xfff1f3f4),
+                              child: Center(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    r < 0
+                                        ? (c < 0 ? '' : columnLabel(c))
+                                        : '${r + 1}',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      color: Color(0xff9a9586),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                            if (widget.onGeometry != null && !(r < 0 && c < 0))
-                              Positioned(
-                                right: 0,
-                                bottom: 0,
-                                top: r < 0 ? 0 : null,
-                                left: c < 0 ? 0 : null,
-                                width: r < 0 ? 6 : null,
-                                height: c < 0 ? 6 : null,
-                                child: MouseRegion(
-                                  cursor: r < 0
-                                      ? SystemMouseCursors.resizeColumn
-                                      : SystemMouseCursors.resizeRow,
-                                  child: GestureDetector(
-                                    dragStartBehavior: DragStartBehavior.down,
-                                    key: Key(
-                                      r < 0
-                                          ? 'column-resize-$c'
-                                          : 'row-resize-$r',
-                                    ),
-                                    behavior: HitTestBehavior.opaque,
-                                    onDoubleTap: () {
-                                      final area = TableArea.parse(
-                                        selectedRange,
-                                      );
-                                      final rows = c < 0;
-                                      final within = rows
-                                          ? r >= area.top && r <= area.bottom
-                                          : c >= area.left && c <= area.right;
-                                      autoFitDimensions(
-                                        rows,
-                                        at: within ? null : (rows ? r : c) + 1,
-                                        count: within ? null : 1,
-                                      );
-                                    },
-                                    onHorizontalDragStart: r < 0
-                                        ? (_) => beginResize(false, c)
-                                        : null,
-                                    onHorizontalDragUpdate: r < 0
-                                        ? (d) => updateResize(d.delta.dx)
-                                        : null,
-                                    onHorizontalDragEnd: r < 0
-                                        ? (_) => endResize()
-                                        : null,
-                                    onVerticalDragStart: c < 0
-                                        ? (_) => beginResize(true, r)
-                                        : null,
-                                    onVerticalDragUpdate: c < 0
-                                        ? (d) => updateResize(d.delta.dy)
-                                        : null,
-                                    onVerticalDragEnd: c < 0
-                                        ? (_) => endResize()
-                                        : null,
-                                    onHorizontalDragCancel: r < 0
-                                        ? () => setState(() {
-                                            dragIndex = null;
-                                            dragExtent = null;
-                                          })
-                                        : null,
-                                    onVerticalDragCancel: c < 0
-                                        ? () => setState(() {
-                                            dragIndex = null;
-                                            dragExtent = null;
-                                          })
-                                        : null,
+                          ),
+                          if (widget.onGeometry != null && !(r < 0 && c < 0))
+                            Positioned(
+                              right: 0,
+                              bottom: 0,
+                              top: r < 0 ? 0 : null,
+                              left: c < 0 ? 0 : null,
+                              width: r < 0 ? 6 : null,
+                              height: c < 0 ? 6 : null,
+                              child: MouseRegion(
+                                cursor: r < 0
+                                    ? SystemMouseCursors.resizeColumn
+                                    : SystemMouseCursors.resizeRow,
+                                child: GestureDetector(
+                                  dragStartBehavior: DragStartBehavior.down,
+                                  key: Key(
+                                    r < 0
+                                        ? 'column-resize-$c'
+                                        : 'row-resize-$r',
                                   ),
+                                  behavior: HitTestBehavior.opaque,
+                                  onDoubleTap: () {
+                                    final area = TableArea.parse(selectedRange);
+                                    final rows = c < 0;
+                                    final within = rows
+                                        ? r >= area.top && r <= area.bottom
+                                        : c >= area.left && c <= area.right;
+                                    autoFitDimensions(
+                                      rows,
+                                      at: within ? null : (rows ? r : c) + 1,
+                                      count: within ? null : 1,
+                                    );
+                                  },
+                                  onHorizontalDragStart: r < 0
+                                      ? (_) => beginResize(false, c)
+                                      : null,
+                                  onHorizontalDragUpdate: r < 0
+                                      ? (d) => updateResize(d.delta.dx)
+                                      : null,
+                                  onHorizontalDragEnd: r < 0
+                                      ? (_) => endResize()
+                                      : null,
+                                  onVerticalDragStart: c < 0
+                                      ? (_) => beginResize(true, r)
+                                      : null,
+                                  onVerticalDragUpdate: c < 0
+                                      ? (d) => updateResize(d.delta.dy)
+                                      : null,
+                                  onVerticalDragEnd: c < 0
+                                      ? (_) => endResize()
+                                      : null,
+                                  onHorizontalDragCancel: r < 0
+                                      ? () => setState(() {
+                                          dragIndex = null;
+                                          dragExtent = null;
+                                        })
+                                      : null,
+                                  onVerticalDragCancel: c < 0
+                                      ? () => setState(() {
+                                          dragIndex = null;
+                                          dragExtent = null;
+                                        })
+                                      : null,
                                 ),
                               ),
-                          ],
-                        ),
-                      );
-                    }
-                    final a = cellAddress(r, c), active = r == row && c == col;
-                    final value = widget.calculated[a] ?? raw(a);
-                    final style = numberDisplayStyle(
-                      cellStyle(widget.sheet, a),
-                      displayAt(a),
-                    );
-                    final table = tableAt(r, c);
-                    final filterHeader =
-                        filterArea != null &&
-                        r == filterArea.top &&
-                        c >= filterArea.left &&
-                        c <= filterArea.right;
-                    final area = table == null
-                        ? null
-                        : TableArea.parse(table['range']);
-                    final tableHeader =
-                        table != null &&
-                        table['headerRows'] != 0 &&
-                        r == area!.top;
-                    final tableTotal =
-                        table != null &&
-                        table['totalsRows'] == 1 &&
-                        r == area!.bottom;
-                    final banded =
-                        table != null &&
-                        table['rowStripes'] != false &&
-                        (r - area!.top) % 2 == 1;
-                    final fill = tableHeader
-                        ? tableColor(table)
-                        : tableTotal
-                        ? const Color(0xffe7edf3)
-                        : banded
-                        ? tableColor(table).withValues(alpha: 0.07)
-                        : const Color(0xffffffff);
-                    final inRange =
-                        hasRangeSelection && selectionArea.contains(r, c);
-                    return Semantics(
-                      key: ValueKey('cell-semantics-$a'),
-                      container: true,
-                      label: '$a cell',
-                      selected: active || inRange,
-                      // Accessibility activation is an explicit single-cell
-                      // action, independent of stale native modifier keys.
-                      onTap: active && editing
-                          ? null
-                          : () =>
-                                select(r, c, shiftPressed: extendSelectionMode),
-                      customSemanticsActions: active && editing
-                          ? null
-                          : {
-                              const CustomSemanticsAction(
-                                label: 'Extend selection to this cell',
-                              ): () =>
-                                  select(r, c, shiftPressed: true),
-                              const CustomSemanticsAction(
-                                label: 'Edit cell',
-                              ): () async {
-                                if (await select(r, c, extend: false)) edit();
-                              },
-                            },
-                      child: Listener(
-                        key: Key('cell-$a'),
-                        behavior: HitTestBehavior.opaque,
-                        // Selection must precede the next keystroke, without
-                        // waiting for the double-click recognizer's timeout.
-                        onPointerDown: (event) {
-                          final filterButton =
-                              columnExtent(c) >= 42 &&
-                              ((tableHeader && widget.onTable != null) ||
-                                  (filterHeader &&
-                                      widget.onAutoFilter != null));
-                          if (filterButton &&
-                              event.localPosition.dx >= columnExtent(c) - 33) {
-                            // Selecting a table can insert its toolbar and move
-                            // the filter button before the pointer is released.
-                            return;
-                          }
-                          // The fill handle keeps the selection it extends.
-                          if (widget.onFill != null &&
-                              !editing &&
-                              r == selectionArea.bottom &&
-                              c == selectionArea.right &&
-                              event.localPosition.dx >= columnExtent(c) - 8 &&
-                              event.localPosition.dy >= rowExtent(r) - 8) {
-                            return;
-                          }
-                          if (event.buttons == kPrimaryMouseButton &&
-                              editing &&
-                              !active &&
-                              pointAt(
-                                r,
-                                c,
-                                extend:
-                                    HardwareKeyboard.instance.isShiftPressed,
-                              )) {
-                            return;
-                          }
-                          if (event.buttons == kPrimaryMouseButton &&
-                              !(active && editing)) {
-                            if (painterToken != null) {
-                              select(r, c, extend: false).then((selected) {
-                                if (selected) _paintFormats();
-                              });
-                            } else {
-                              select(r, c);
-                            }
-                          }
-                        },
-                        child: GestureDetector(
-                          excludeFromSemantics: true,
-                          onSecondaryTapDown:
-                              widget.onReview == null || active && editing
-                              ? null
-                              : (details) =>
-                                    cellMenu(r, c, details.globalPosition),
-                          onDoubleTap: () async {
-                            if (active && editing) return;
-                            await select(r, c);
-                            edit();
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+                final a = cellAddress(r, c),
+                    active = !browsing && r == row && c == col;
+                final value = widget.calculated[a] ?? raw(a);
+                final style = numberDisplayStyle(
+                  cellStyle(widget.sheet, a),
+                  displayAt(a),
+                );
+                final table = tableAt(r, c);
+                final filterHeader =
+                    filterArea != null &&
+                    r == filterArea.top &&
+                    c >= filterArea.left &&
+                    c <= filterArea.right;
+                final area = table == null
+                    ? null
+                    : TableArea.parse(table['range']);
+                final tableHeader =
+                    table != null && table['headerRows'] != 0 && r == area!.top;
+                final tableTotal =
+                    table != null &&
+                    table['totalsRows'] == 1 &&
+                    r == area!.bottom;
+                final banded =
+                    table != null &&
+                    table['rowStripes'] != false &&
+                    (r - area!.top) % 2 == 1;
+                final fill = tableHeader
+                    ? tableColor(table)
+                    : tableTotal
+                    ? const Color(0xffe7edf3)
+                    : banded
+                    ? tableColor(table).withValues(alpha: 0.07)
+                    : const Color(0xffffffff);
+                final inRange =
+                    !browsing &&
+                    hasRangeSelection &&
+                    selectionArea.contains(r, c);
+                final outline = _pointOutline(r, c);
+                return Semantics(
+                  key: ValueKey('cell-semantics-$a'),
+                  container: true,
+                  label: '$a cell',
+                  selected: active || inRange || outline != null,
+                  // Accessibility activation is an explicit single-cell
+                  // action, independent of stale native modifier keys.
+                  onTap: browsing || source._canPoint
+                      ? () => source.pointAt(r, c)
+                      : active && editing
+                      ? null
+                      : () => select(r, c, shiftPressed: extendSelectionMode),
+                  customSemanticsActions: browsing || source._canPoint
+                      ? {
+                          const CustomSemanticsAction(
+                            label: 'Extend reference to this cell',
+                          ): () =>
+                              source.pointAt(r, c, extend: true),
+                        }
+                      : active && editing
+                      ? null
+                      : {
+                          const CustomSemanticsAction(
+                            label: 'Extend selection to this cell',
+                          ): () =>
+                              select(r, c, shiftPressed: true),
+                          const CustomSemanticsAction(
+                            label: 'Edit cell',
+                          ): () async {
+                            if (await select(r, c, extend: false)) edit();
                           },
-                          child: _fillHandleFrame(
+                        },
+                  child: Listener(
+                    key: Key('cell-$a'),
+                    behavior: HitTestBehavior.opaque,
+                    // Selection must precede the next keystroke, without
+                    // waiting for the double-click recognizer's timeout.
+                    onPointerMove: _movePointDrag,
+                    onPointerUp: _stopPointDrag,
+                    onPointerCancel: _stopPointDrag,
+                    onPointerDown: (event) {
+                      if (event.buttons == kPrimaryMouseButton &&
+                          !(active && editing) &&
+                          source._canPoint &&
+                          source.pointAt(
                             r,
                             c,
-                            Container(
-                              key: Key('sheet-frame-$a'),
-                              foregroundDecoration: spillOutline(r, c),
-                              decoration: BoxDecoration(
-                                color: active || inRange
-                                    ? Color.alphaBlend(
-                                        const Color(0x18107c41),
-                                        color(style['fill']) ?? fill,
-                                      )
-                                    : color(style['fill']) ?? fill,
-                                border: active
-                                    ? Border.all(
-                                        color: const Color(0xff107c41),
-                                        width: 1.6,
-                                      )
-                                    : cellBorder(
-                                            style,
-                                            const BorderSide(color: line),
-                                          ) ??
-                                          const Border(
-                                            right: BorderSide(color: line),
-                                            bottom: BorderSide(color: line),
-                                          ),
-                              ),
-                              alignment: Alignment.centerLeft,
-                              child: SheetReviewMarker(
-                                key: Key('review-marker-$a'),
-                                review: cellReview(widget.sheet, a),
-                                child: SheetDataBar(
-                                  key: Key('data-bar-$a'),
-                                  bar: active && editing
-                                      ? null
-                                      : style['_dataBar'] as Map?,
-                                  child: Padding(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: columnExtent(c) < 42 ? 0 : 9,
-                                      vertical: 2,
-                                    ),
-                                    child: active && editing
-                                        ? SheetEditingKeys(
-                                            intercept: (event) {
-                                              final pointed = _pointKey(event);
-                                              return pointed !=
-                                                      KeyEventResult.ignored
-                                                  ? pointed
-                                                  : _capturePendingEntry(event);
-                                            },
-                                            controller: cellController,
-                                            focus: cellFocus,
-                                            onCommit: (r, c) =>
-                                                finishEditing(r, c),
-                                            onCancel: cancelEditing,
-                                            child: draftTextField(
-                                              key: const Key('cell-editor'),
-                                              controller: cellController,
-                                              focusNode: cellFocus,
-                                              maxLines: null,
-                                              keyboardType:
-                                                  TextInputType.multiline,
-                                              textInputAction:
-                                                  TextInputAction.done,
-                                              maxLength: 10000,
-                                              style: sheetTextStyle(style),
-                                              decoration: const InputDecoration(
-                                                isDense: true,
-                                                border: InputBorder.none,
-                                                counterText: '',
-                                                contentPadding: EdgeInsets.zero,
-                                              ),
-                                              onSubmitted: (_) =>
-                                                  finishEditing(1, 0),
-                                            ),
-                                          )
-                                        : Row(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.stretch,
-                                            children: [
-                                              Expanded(
-                                                child: Tooltip(
-                                                  message:
-                                                      [
-                                                            if (cellReview(
-                                                                  widget.sheet,
-                                                                  a,
-                                                                ) !=
-                                                                null)
-                                                              reviewTooltip(
-                                                                cellReview(
-                                                                  widget.sheet,
-                                                                  a,
-                                                                ),
-                                                              ),
-                                                            widget.formattedCells[a]?['warning']
-                                                                    as String? ??
-                                                                formatted(a),
-                                                          ]
-                                                          .where(
-                                                            (text) =>
-                                                                text.isNotEmpty,
-                                                          )
-                                                          .join('\n\n'),
-                                                  child: SheetIconValue(
-                                                    address: a,
-                                                    style: style,
-                                                    child: SheetFontText(
-                                                      formatted(a),
-                                                      key: Key('sheet-font-$a'),
-                                                      font: style,
-                                                      layout: CellTextLayout(
-                                                        style,
-                                                        value: value,
-                                                        normalFont:
-                                                            normalSheetFont(
-                                                              widget.sheet,
-                                                            ),
-                                                      ),
-                                                      bold:
-                                                          (style['bold']
-                                                              as bool?) ??
-                                                          (tableHeader ||
-                                                              tableTotal),
-                                                      color:
-                                                          color(
-                                                            style['color'],
-                                                          ) ??
-                                                          (tableHeader
-                                                              ? Colors.white
-                                                              : const Color(
-                                                                  0xff242424,
-                                                                )),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                              if (active &&
-                                                  hasValidationDropdown &&
-                                                  columnExtent(c) >= 42)
-                                                SizedBox(
-                                                  width: 24,
-                                                  child: IconButton(
-                                                    key: const Key(
-                                                      'validation-dropdown',
-                                                    ),
-                                                    tooltip:
-                                                        'Choose a valid value (Alt+↓)',
-                                                    padding: EdgeInsets.zero,
-                                                    icon: const Icon(
-                                                      Icons.arrow_drop_down,
-                                                      size: 18,
-                                                    ),
-                                                    onPressed:
-                                                        chooseValidationValue,
-                                                  ),
-                                                ),
-                                              if (filterHeader &&
-                                                  widget.onAutoFilter != null &&
-                                                  columnExtent(c) >= 42)
-                                                SizedBox(
-                                                  width: 24,
-                                                  height: 28,
-                                                  child: IconButton(
-                                                    key: Key(
-                                                      'range-filter-${c - filterArea.left}',
-                                                    ),
-                                                    tooltip:
-                                                        'Filter ${worksheetFilter!['columns'][c - filterArea.left]['name']}',
-                                                    padding: EdgeInsets.zero,
-                                                    icon: Icon(
-                                                      (worksheetFilter['filters']
-                                                                  as Map)
-                                                              .containsKey(
-                                                                '${c - filterArea.left}',
-                                                              )
-                                                          ? Icons.filter_alt
-                                                          : Icons
-                                                                .arrow_drop_down,
-                                                      size: 17,
-                                                      color: const Color(
-                                                        0xff217346,
-                                                      ),
-                                                    ),
-                                                    onPressed: () =>
-                                                        filterTable(
-                                                          worksheetFilter,
-                                                          c - filterArea.left,
-                                                        ),
-                                                  ),
-                                                ),
-                                              if (tableHeader &&
-                                                  widget.onTable != null &&
-                                                  columnExtent(c) >= 42)
-                                                SizedBox(
-                                                  width: 24,
-                                                  height: 28,
-                                                  child: IconButton(
-                                                    key: Key(
-                                                      'table-filter-${table['id']}-${c - area.left}',
-                                                    ),
-                                                    tooltip:
-                                                        'Filter ${table['columns'][c - area.left]['name']}',
-                                                    padding: EdgeInsets.zero,
-                                                    icon: Icon(
-                                                      (table['filters']
-                                                                      as Map? ??
-                                                                  {})
-                                                              .containsKey(
-                                                                '${c - area.left}',
-                                                              )
-                                                          ? Icons.filter_alt
-                                                          : Icons
-                                                                .arrow_drop_down,
-                                                      size: 17,
-                                                      color: active || inRange
-                                                          ? tableColor(table)
-                                                          : Colors.white,
-                                                    ),
-                                                    onPressed: () =>
-                                                        filterTable(
-                                                          table,
-                                                          c - area.left,
-                                                        ),
-                                                  ),
-                                                ),
-                                            ],
-                                          ),
+                            extend: HardwareKeyboard.instance.isShiftPressed,
+                          )) {
+                        _startPointDrag(event, context);
+                        return;
+                      }
+                      if (browsing) return;
+                      final filterButton =
+                          columnExtent(c) >= 42 &&
+                          ((tableHeader && widget.onTable != null) ||
+                              (filterHeader && widget.onAutoFilter != null));
+                      if (filterButton &&
+                          event.localPosition.dx >= columnExtent(c) - 33) {
+                        // Selecting a table can insert its toolbar and move
+                        // the filter button before the pointer is released.
+                        return;
+                      }
+                      // The fill handle keeps the selection it extends.
+                      if (widget.onFill != null &&
+                          !editing &&
+                          r == selectionArea.bottom &&
+                          c == selectionArea.right &&
+                          event.localPosition.dx >= columnExtent(c) - 8 &&
+                          event.localPosition.dy >= rowExtent(r) - 8) {
+                        return;
+                      }
+                      if (event.buttons == kPrimaryMouseButton &&
+                          !(active && editing)) {
+                        if (painterToken != null) {
+                          select(r, c, extend: false).then((selected) {
+                            if (selected) _paintFormats();
+                          });
+                        } else {
+                          select(r, c);
+                        }
+                      }
+                    },
+                    child: GestureDetector(
+                      excludeFromSemantics: true,
+                      onSecondaryTapDown:
+                          widget.onReview == null || active && editing
+                          ? null
+                          : (details) => cellMenu(r, c, details.globalPosition),
+                      onDoubleTap: () async {
+                        if (browsing || source._canPoint || active && editing) {
+                          return;
+                        }
+                        await select(r, c);
+                        edit();
+                      },
+                      child: IgnorePointer(
+                        ignoring: browsing,
+                        child: _fillHandleFrame(
+                          r,
+                          c,
+                          Container(
+                            key: Key('sheet-frame-$a'),
+                            foregroundDecoration:
+                                outline ??
+                                (browsing ? null : spillOutline(r, c)),
+                            decoration: BoxDecoration(
+                              color: active || inRange
+                                  ? Color.alphaBlend(
+                                      const Color(0x18107c41),
+                                      color(style['fill']) ?? fill,
+                                    )
+                                  : color(style['fill']) ?? fill,
+                              border: active
+                                  ? Border.all(
+                                      color: const Color(0xff107c41),
+                                      width: 1.6,
+                                    )
+                                  : cellBorder(
+                                          style,
+                                          const BorderSide(color: line),
+                                        ) ??
+                                        const Border(
+                                          right: BorderSide(color: line),
+                                          bottom: BorderSide(color: line),
+                                        ),
+                            ),
+                            alignment: Alignment.centerLeft,
+                            child: SheetReviewMarker(
+                              key: Key('review-marker-$a'),
+                              review: cellReview(widget.sheet, a),
+                              child: SheetDataBar(
+                                key: Key('data-bar-$a'),
+                                bar: active && editing
+                                    ? null
+                                    : style['_dataBar'] as Map?,
+                                child: Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: columnExtent(c) < 42 ? 0 : 9,
+                                    vertical: 2,
                                   ),
+                                  child: active && editing
+                                      ? SheetEditingKeys(
+                                          intercept: (event) {
+                                            final pointed = _pointKey(event);
+                                            return pointed !=
+                                                    KeyEventResult.ignored
+                                                ? pointed
+                                                : _capturePendingEntry(event);
+                                          },
+                                          controller: cellController,
+                                          focus: cellFocus,
+                                          onCommit: (r, c) =>
+                                              finishEditing(r, c),
+                                          onCancel: cancelEditing,
+                                          child: draftTextField(
+                                            key: const Key('cell-editor'),
+                                            controller: cellController,
+                                            focusNode: cellFocus,
+                                            maxLines: null,
+                                            keyboardType:
+                                                TextInputType.multiline,
+                                            textInputAction:
+                                                TextInputAction.done,
+                                            maxLength: 10000,
+                                            style: sheetTextStyle(style),
+                                            decoration: const InputDecoration(
+                                              isDense: true,
+                                              border: InputBorder.none,
+                                              counterText: '',
+                                              contentPadding: EdgeInsets.zero,
+                                            ),
+                                            onSubmitted: (_) =>
+                                                finishEditing(1, 0),
+                                          ),
+                                        )
+                                      : Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            Expanded(
+                                              child: Tooltip(
+                                                message:
+                                                    [
+                                                          if (cellReview(
+                                                                widget.sheet,
+                                                                a,
+                                                              ) !=
+                                                              null)
+                                                            reviewTooltip(
+                                                              cellReview(
+                                                                widget.sheet,
+                                                                a,
+                                                              ),
+                                                            ),
+                                                          widget.formattedCells[a]?['warning']
+                                                                  as String? ??
+                                                              formatted(a),
+                                                        ]
+                                                        .where(
+                                                          (text) =>
+                                                              text.isNotEmpty,
+                                                        )
+                                                        .join('\n\n'),
+                                                child: SheetIconValue(
+                                                  address: a,
+                                                  style: style,
+                                                  child: SheetFontText(
+                                                    formatted(a),
+                                                    key: Key('sheet-font-$a'),
+                                                    font: style,
+                                                    layout: CellTextLayout(
+                                                      style,
+                                                      value: value,
+                                                      normalFont:
+                                                          normalSheetFont(
+                                                            widget.sheet,
+                                                          ),
+                                                    ),
+                                                    bold:
+                                                        (style['bold']
+                                                            as bool?) ??
+                                                        (tableHeader ||
+                                                            tableTotal),
+                                                    color:
+                                                        color(style['color']) ??
+                                                        (tableHeader
+                                                            ? Colors.white
+                                                            : const Color(
+                                                                0xff242424,
+                                                              )),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                            if (active &&
+                                                hasValidationDropdown &&
+                                                columnExtent(c) >= 42)
+                                              SizedBox(
+                                                width: 24,
+                                                child: IconButton(
+                                                  key: const Key(
+                                                    'validation-dropdown',
+                                                  ),
+                                                  tooltip:
+                                                      'Choose a valid value (Alt+↓)',
+                                                  padding: EdgeInsets.zero,
+                                                  icon: const Icon(
+                                                    Icons.arrow_drop_down,
+                                                    size: 18,
+                                                  ),
+                                                  onPressed:
+                                                      chooseValidationValue,
+                                                ),
+                                              ),
+                                            if (filterHeader &&
+                                                widget.onAutoFilter != null &&
+                                                columnExtent(c) >= 42)
+                                              SizedBox(
+                                                width: 24,
+                                                height: 28,
+                                                child: IconButton(
+                                                  key: Key(
+                                                    'range-filter-${c - filterArea.left}',
+                                                  ),
+                                                  tooltip:
+                                                      'Filter ${worksheetFilter!['columns'][c - filterArea.left]['name']}',
+                                                  padding: EdgeInsets.zero,
+                                                  icon: Icon(
+                                                    (worksheetFilter['filters']
+                                                                as Map)
+                                                            .containsKey(
+                                                              '${c - filterArea.left}',
+                                                            )
+                                                        ? Icons.filter_alt
+                                                        : Icons.arrow_drop_down,
+                                                    size: 17,
+                                                    color: const Color(
+                                                      0xff217346,
+                                                    ),
+                                                  ),
+                                                  onPressed: () => filterTable(
+                                                    worksheetFilter,
+                                                    c - filterArea.left,
+                                                  ),
+                                                ),
+                                              ),
+                                            if (tableHeader &&
+                                                widget.onTable != null &&
+                                                columnExtent(c) >= 42)
+                                              SizedBox(
+                                                width: 24,
+                                                height: 28,
+                                                child: IconButton(
+                                                  key: Key(
+                                                    'table-filter-${table['id']}-${c - area.left}',
+                                                  ),
+                                                  tooltip:
+                                                      'Filter ${table['columns'][c - area.left]['name']}',
+                                                  padding: EdgeInsets.zero,
+                                                  icon: Icon(
+                                                    (table['filters'] as Map? ??
+                                                                {})
+                                                            .containsKey(
+                                                              '${c - area.left}',
+                                                            )
+                                                        ? Icons.filter_alt
+                                                        : Icons.arrow_drop_down,
+                                                    size: 17,
+                                                    color: active || inRange
+                                                        ? tableColor(table)
+                                                        : Colors.white,
+                                                  ),
+                                                  onPressed: () => filterTable(
+                                                    table,
+                                                    c - area.left,
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
                                 ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    );
-                  },
-                ),
-              ),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 
@@ -5065,7 +5400,7 @@ class SheetViewState extends State<SheetView> {
     editModeNotifier.dispose();
     _clearOverflowPainters();
     gridFocus.removeListener(_gridFocusChanged);
-    _syncDesktopGridFocus(false);
+    if (widget.referenceOwner == null) _syncDesktopGridFocus(false);
     cellFocus.removeListener(_blurCell);
     formulaFocus.removeListener(_blurFormula);
     cellController.dispose();

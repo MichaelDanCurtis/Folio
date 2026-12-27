@@ -123,6 +123,55 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('arrows finish a plain entry while F2 preserves caret editing', (
+    t,
+  ) async {
+    final (state, edits) = await mount(t);
+    await key(t, LogicalKeyboardKey.digit7);
+    await key(t, LogicalKeyboardKey.arrowRight);
+    expect(state.selected, 'B1');
+    expect(edits.single, {'sheetId': 'data', 'address': 'A1', 'value': '7'});
+    await key(t, LogicalKeyboardKey.digit8);
+    await key(t, LogicalKeyboardKey.f2);
+    await key(t, LogicalKeyboardKey.arrowLeft);
+    expect(state.selected, 'B1');
+    expect(state.editing, isTrue);
+    expect(edits, hasLength(1));
+    await key(t, LogicalKeyboardKey.escape);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'formula bar arrows and clicks insert references without a cell commit',
+    (t) async {
+      final (state, edits) = await mount(t);
+      final bar = find.byKey(const Key('formula'));
+      await t.enterText(bar, '=SUM(');
+      await key(t, LogicalKeyboardKey.arrowDown);
+      expect(state.formulaController.text, '=SUM(A2');
+      await key(t, LogicalKeyboardKey.arrowRight, shift: true);
+      expect(state.formulaController.text, '=SUM(A2:B2');
+      await t.tap(find.byKey(const Key('cell-B3')));
+      await t.pumpAndSettle();
+      expect(state.formulaController.text, '=SUM(B3');
+      expect(edits, isEmpty);
+      await t.enterText(bar, '=SUM(B3)+');
+      await t.pumpAndSettle();
+      expect(state.shownEditMode, EditMode.enter);
+      await t.tap(find.byKey(const Key('cell-C2')));
+      await t.pumpAndSettle();
+      expect(state.formulaController.text, '=SUM(B3)+C2');
+      await key(t, LogicalKeyboardKey.enter);
+      expect(edits.single, {
+        'sheetId': 'data',
+        'address': 'A1',
+        'value': '=SUM(B3)+C2',
+      });
+      expect(state.selected, 'A2');
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('F2 switches to Edit mode, where arrows move the caret', (
     t,
   ) async {
