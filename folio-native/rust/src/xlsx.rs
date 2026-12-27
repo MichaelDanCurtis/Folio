@@ -259,7 +259,10 @@ pub fn import(pkg: &Package) -> Result<(Value, Value), String> {
         let (tables, hidden) = crate::xlsx_tables::read(pkg, &path)?;
         let sheet = sheets.last_mut().unwrap();
         if crate::xlsx_pivots::read(pkg, &path, sheet) {
-            warnings.push(format!("{} includes a saved PivotTable layout that GETPIVOTDATA cannot read yet.",sheet["name"].as_str().unwrap_or("Worksheet")));
+            warnings.push(format!(
+                "{} includes a saved PivotTable layout that GETPIVOTDATA cannot read yet.",
+                sheet["name"].as_str().unwrap_or("Worksheet")
+            ));
         }
         if sheet.get("pivotRanges").is_some() {
             warnings.push("Saved PivotTable cells are read-only. Changes to source data require a refresh in Excel.".into());
@@ -549,7 +552,20 @@ fn sheet_xml(
             )
         })
         .collect::<String>();
-    format!("{XML_HEAD}<worksheet xmlns=\"{S}\"><sheetData>{body}</sheetData></worksheet>")
+    // New worksheet parts include duplicates of imported sheets. Their
+    // validated merge ranges have no previous XML for patch_sheet to retain.
+    let mut merges = String::new();
+    if let Some(ranges) = sheet["mergedRanges"].as_array().filter(|r| !r.is_empty()) {
+        merges.push_str(&format!("<mergeCells count=\"{}\">", ranges.len()));
+        for range in ranges {
+            merges.push_str(&format!(
+                "<mergeCell ref=\"{}\"/>",
+                esc(range.as_str().unwrap())
+            ));
+        }
+        merges.push_str("</mergeCells>");
+    }
+    format!("{XML_HEAD}<worksheet xmlns=\"{S}\"><sheetData>{body}</sheetData>{merges}</worksheet>")
 }
 fn patch_sheet(
     xml: &str,

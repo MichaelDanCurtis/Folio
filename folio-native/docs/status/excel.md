@@ -47,12 +47,13 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 | X03.03 | AutoFit row height and column width (menu and boundary double-click) | M1 | Native verified | 0.29–0.30 ([VALIDATION](../../VALIDATION.md#0300-native-autofit-qualification-2026-09-19)) | Excel comparison |
 | X03.04 | Automatic row height after edits, keeping manual heights | M1 | Native verified | 0.32 ([VALIDATION](../../VALIDATION.md#0320-automatic-row-sizing-2026-09-19)) | Excel comparison |
 | X03.05 | Rename, reorder and delete sheets | M1 | Automated verified | 0.6 | Native check |
-| X03.06 | Duplicate a sheet; move or copy a sheet to another workbook | M1 | Implemented | Workbook essentials Task 7: Duplicate sheet from the tab menu copies cells, formats, sizes, merges, rules, notes and view next to the source as "Name (2)", renames its tables and their references, one Undo step, XLSX round trip (`sheet_duplicate_tests.rs`, `sheet_zoom_duplicate_workspace_test.dart`) | Charts, pictures and sheet-scoped names aren't copied yet; copy to another workbook; native check |
+| X03.06 | Duplicate a sheet within the current workbook | M1 | Automated verified | [Tab menu, Name Manager, one-step Undo, independent local names, print ranges, notes, tables, merges and separate chart and picture placements](../WORKSHEET_COPIES.md). Three real XLSX copies reopened with clean SDK validation. | Native check and Excel comparison. PivotTable definitions, cell watches and scenarios remain out of scope. See X03.12 for transfer between files. |
 | X03.07 | Hide and unhide sheets; tab colours | M2 | Specified | — | Not built |
 | X03.08 | Move rows and columns by drag or cut/insert | M2 | Specified | — | Not built |
 | X03.09 | Group and outline rows and columns (collapse/expand) | M3 | Specified | — | Not built |
 | X03.10 | Structural edits update pivots, external links and drawings | M3 | Specified | — | Depends on X11, X12 |
 | X03.11 | Add a sheet from the sheet tabs | M1 | Native verified | [Add, select, Undo, Redo, XLSX save and reopen](../WORKBOOK_EXPORTS.md). [Mac 0.82 check, December 2026](../NATIVE_CHECKS_2026-12.md) | Compare insertion and naming with Excel. |
+| X03.12 | Move or copy a sheet between workbooks | M1 | Specified | — | Transfer, workbook names, styles, cross-file formulas and undo in both files |
 
 ## X04 Cell formatting and styles
 

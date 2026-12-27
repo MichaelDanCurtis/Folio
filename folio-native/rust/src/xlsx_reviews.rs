@@ -3,6 +3,7 @@ use crate::{
     formula::{address, parse_address},
     office::*,
     sheet_reviews as reviews,
+    xlsx_parts::{attach, new_path},
 };
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -313,74 +314,6 @@ pub fn normalize_anchors(pkg: &mut Package, owner: &str) -> Result<(), String> {
     }
     pkg.set(&path, replace_ranges(&xml, edits));
     Ok(())
-}
-fn new_path(pkg: &Package, folder: &str, name: &str, ext: &str) -> String {
-    let mut i = 1;
-    loop {
-        let path = format!("xl/{folder}/{name}{i}.{ext}");
-        if !pkg.entries.contains_key(&path) {
-            return path;
-        }
-        i += 1;
-    }
-}
-fn append(pkg: &mut Package, path: &str, root_xml: &str, fragment: &str) -> Result<(), String> {
-    let xml = pkg.text(path).unwrap_or(root_xml).to_string();
-    let dom = parse(&xml)?;
-    let root = dom.root_element();
-    let inner = root.children().map(|n| raw(&xml, n)).collect::<String>();
-    pkg.set(path, replace_inner(&xml, root, &(inner + fragment)));
-    Ok(())
-}
-fn attach(
-    pkg: &mut Package,
-    owner: &str,
-    path: &str,
-    kind: &str,
-    mime: &str,
-) -> Result<String, String> {
-    let (dir, file) = owner.rsplit_once('/').ok_or("Invalid annotation owner")?;
-    let relpath = format!("{dir}/_rels/{file}.rels");
-    let xml = pkg
-        .text(&relpath)
-        .map(String::from)
-        .unwrap_or(format!("<Relationships xmlns=\"{REL_NS}\"/>"));
-    let dom = parse(&xml)?;
-    if let Some(n) = dom
-        .root_element()
-        .children()
-        .find(|n| attr(*n, "Type") == Some(kind))
-    {
-        return Ok(attr(n, "Id").unwrap_or("").into());
-    }
-    let mut i = 1;
-    while dom
-        .root_element()
-        .children()
-        .any(|n| attr(n, "Id") == Some(&format!("folioReview{i}")))
-    {
-        i += 1;
-    }
-    let id = format!("folioReview{i}");
-    append(
-        pkg,
-        &relpath,
-        &format!("<Relationships xmlns=\"{REL_NS}\"/>"),
-        &format!(
-            "<Relationship xmlns=\"{REL_NS}\" Id=\"{id}\" Type=\"{kind}\" Target=\"/{}\"/>",
-            esc(path)
-        ),
-    )?;
-    let ct = pkg.text("[Content_Types].xml")?;
-    let dom = parse(ct)?;
-    if !dom
-        .root_element()
-        .children()
-        .any(|n| attr(n, "PartName") == Some(&format!("/{path}")))
-    {
-        append(pkg,"[Content_Types].xml","",&format!("<Override xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\" PartName=\"/{}\" ContentType=\"{mime}\"/>",esc(path)))?;
-    }
-    Ok(id)
 }
 fn attrs(xml: &str, changes: &[(&str, Option<String>)]) -> Result<String, String> {
     let dom = parse(xml)?;

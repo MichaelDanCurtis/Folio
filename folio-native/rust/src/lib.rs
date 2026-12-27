@@ -41,9 +41,6 @@ mod proofreading;
 mod workspace;
 
 mod calculation;
-mod iteration;
-#[cfg(test)]
-mod iteration_tests;
 mod calculation_clock;
 #[cfg(test)]
 mod calculation_incremental_tests;
@@ -70,6 +67,9 @@ mod data_validation_tests;
 mod early_dates_tests;
 #[cfg(test)]
 mod error_type_tests;
+mod iteration;
+#[cfg(test)]
+mod iteration_tests;
 mod number_format;
 #[cfg(test)]
 mod number_format_tests;
@@ -218,12 +218,14 @@ mod structure_tests;
 mod table_refs;
 mod tables;
 mod xlsx_colors;
+mod xlsx_drawings;
 mod xlsx_names;
+#[cfg(test)]
+mod xlsx_names_tests;
+mod xlsx_parts;
 mod xlsx_pivots;
 #[cfg(test)]
 mod xlsx_pivots_tests;
-#[cfg(test)]
-mod xlsx_names_tests;
 mod xlsx_repair;
 mod xlsx_reviews;
 mod xlsx_structure;

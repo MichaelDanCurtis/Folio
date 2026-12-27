@@ -907,46 +907,44 @@ impl Core {
     }
     fn edit_workbook_metadata(
         &mut self,
-        change: impl FnOnce(&mut crate::office::Package, &Value) -> Result<(),String>,
-    ) -> Result<Value,String> {
+        change: impl FnOnce(&mut crate::office::Package, &Value) -> Result<(), String>,
+    ) -> Result<Value, String> {
         // Bake the current edits into a package (a new one for a
         // workbook made in Folio), then write the workbook settings.
-        let mut next = self.workspace.clone();
-        let pkg = self.workspace["officeWorkbook"]["packageId"]
-            .as_str()
-            .and_then(|id| self.packages.get(id))
-            .map(AsRef::as_ref);
-        let bytes = crate::xlsx::export_spilled(
-            &self.workspace["sheets"],
-            &self.calculator.values,
-            &self.calculator.cell_errors,
-            &self.calculator.spill_ranges(),
-            pkg,
-            self.workspace["officeWorkbook"].get("baseline"),
-        )?;
-        let mut updated = crate::office::Package::from_bytes(bytes)?;
-        change(&mut updated, &next["sheets"])?;
-        crate::xlsx_tables::bind_paths(
-            &mut next["sheets"],
-            &crate::xlsx::import(&updated)?.0,
-            true,
-        )?;
-        // A setting change can change results even when no input cell changed.
+        let mut updated = crate::office::Package::from_bytes(self.clipboard_package()?)?;
+        change(&mut updated, &self.workspace["sheets"])?;
+        self.commit_workbook_package(self.workspace.clone(), updated, false)
+    }
+
+    // Metadata changes and sheet copies can introduce local names and
+    // change formula values without editing a single existing cell.
+    fn commit_workbook_package(
+        &mut self,
+        mut next: Value,
+        mut updated: crate::office::Package,
+        copied_sheet: bool,
+    ) -> Result<Value, String> {
+        let projection = crate::xlsx::import(&updated)?.0;
+        if copied_sheet {
+            bind_rules(&mut next["sheets"], &projection);
+        }
+        crate::xlsx_tables::bind_paths(&mut next["sheets"], &projection, true)?;
         crate::iteration::hydrate(&mut next["officeWorkbook"], &updated);
         let mut calc = crate::calculation::WorkbookCalculator::default();
         calc.names = crate::xlsx_names::read(&updated, &next["sheets"]);
         calc.clock_override = self.calculator.clock;
         calc.sync_workspace(&next, self.calculator.date1904, None);
-        if let Some(error) = calc.error { return Err(error) }
-        updated =
-            crate::office::Package::from_bytes(crate::xlsx::export_recalculated_spilled(
-                &next["sheets"],
-                &calc.values,
-                &calc.cell_errors,
-                &calc.spill_ranges(),
-                &updated,
-                &next["sheets"],
-            )?)?;
+        if let Some(error) = calc.error {
+            return Err(error);
+        }
+        updated = crate::office::Package::from_bytes(crate::xlsx::export_recalculated_spilled(
+            &next["sheets"],
+            &calc.values,
+            &calc.cell_errors,
+            &calc.spill_ranges(),
+            &updated,
+            &next["sheets"],
+        )?)?;
         updated.original = updated.bytes()?;
         let id = format!(
             "package-{}",
@@ -2188,14 +2186,17 @@ impl Core {
                 }
             }
             "setIteration" => {
-                if r["workspaceId"] != self.workspace["id"] || r["baseRevision"] != self.workspace["revision"] || r["baseEpoch"] != self.epoch {
+                if r["workspaceId"] != self.workspace["id"]
+                    || r["baseRevision"] != self.workspace["revision"]
+                    || r["baseEpoch"] != self.epoch
+                {
                     return Err("The workbook changed. Reopen Calculation Options.".into());
                 }
                 let settings = crate::iteration::Settings::request(&r)?;
                 if settings == crate::iteration::Settings::from_workspace(&self.workspace) {
                     return Ok(self.snapshot());
                 }
-                self.edit_workbook_metadata(|pkg,_| crate::iteration::write(pkg,settings))
+                self.edit_workbook_metadata(|pkg, _| crate::iteration::write(pkg, settings))
             }
             "recalculate" | "refreshCalendar" => {
                 if op == "recalculate" {
@@ -2256,7 +2257,9 @@ impl Core {
                     .map(|s| s["name"].as_str().unwrap_or("").to_string())
                     .collect();
                 edit.apply(&names, &sheet_names)?;
-                self.edit_workbook_metadata(|pkg,sheets| crate::name_manager::write(pkg, sheets, &edit))
+                self.edit_workbook_metadata(|pkg, sheets| {
+                    crate::name_manager::write(pkg, sheets, &edit)
+                })
             }
             "definedNames" => {
                 let sheets = self.workspace["sheets"].clone();
@@ -3799,32 +3802,40 @@ impl Core {
                 {
                     return Err("The workbook changed. Try the operation again.".into());
                 }
-                let before = self.workspace.clone();
-                let (next, position) = crate::sheet_duplicate::append_copy(&self.workspace, &r)?;
-                let last = next["sheets"].as_array().unwrap().len() - 1;
-                let id = next["sheets"][last]["id"].clone();
-                let result = self.commit(next)?;
-                if position == last {
-                    return Ok(result);
-                }
-                // Move the appended copy next to its source, as one Undo step.
-                match self.dispatch_op(
-                    json!({"op":"structure","sheetId":id,"action":"move","index":position}),
-                ) {
-                    Ok(result) => {
-                        self.history.pop_undo();
-                        self.history.pop_undo();
-                        let back = crate::json_patch::diff(&self.workspace, &before)
-                            .without_field("revision");
-                        self.history
-                            .record(crate::document_history::Entry::new(back, None));
-                        Ok(result)
-                    }
-                    Err(e) => {
-                        self.dispatch_op(json!({"op":"undo"}))?;
-                        self.history.pop_redo();
-                        Err(e)
-                    }
+                let names = self.defined_names();
+                let (mut next, position) =
+                    crate::sheet_duplicate::append_copy(&self.workspace, &r, &names)?;
+                // Stage the new part, its local names and its position together.
+                // Failure must leave the revision and both history stacks alone.
+                validate(&next)?;
+                let updated =
+                    if let Some(id) = self.workspace["officeWorkbook"]["packageId"].as_str() {
+                        let pkg = self.packages.get(id).ok_or("Workbook source unavailable")?;
+                        let bytes = crate::xlsx::export_spilled(
+                            &next["sheets"],
+                            &self.calculator.values,
+                            &self.calculator.cell_errors,
+                            &self.calculator.spill_ranges(),
+                            Some(pkg),
+                            self.workspace["officeWorkbook"].get("baseline"),
+                        )?;
+                        let mut updated = crate::office::Package::from_bytes(bytes)?;
+                        crate::sheet_duplicate::complete_package(
+                            &mut updated,
+                            &next["sheets"],
+                            position,
+                        )?;
+                        Some(updated)
+                    } else {
+                        None
+                    };
+                let sheets = next["sheets"].as_array_mut().unwrap();
+                let copy = sheets.pop().unwrap();
+                sheets.insert(position, copy);
+                if let Some(updated) = updated {
+                    self.commit_workbook_package(next, updated, true)
+                } else {
+                    self.commit(next)
                 }
             }
             "structure" => {

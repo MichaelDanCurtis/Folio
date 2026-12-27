@@ -241,7 +241,12 @@ impl WorkbookCalculator {
         (self.instance, self.updates)
     }
     /// When a hint is given only those cells can have changed input.
-    pub(crate) fn sync_changes(&mut self, sheets: &Value, date1904: bool, hint: Option<&[(usize, String)]>) {
+    pub(crate) fn sync_changes(
+        &mut self,
+        sheets: &Value,
+        date1904: bool,
+        hint: Option<&[(usize, String)]>,
+    ) {
         let result = self.update(sheets, date1904, hint);
         if result.is_err() {
             self.updates += 1;

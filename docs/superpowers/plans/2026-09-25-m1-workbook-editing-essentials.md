@@ -97,7 +97,7 @@ Native qualification joins the rank 2 Mac sweep. The register rows and counts ar
 
 - [x] Copy the sheet's cells, styles, dimensions, merges, validation, conditional formats, notes and view.
 - [x] Give copied tables new unique names and adjust their structured references.
-- [ ] Copy sheet-scoped names, pointing at the copy.
+- [x] Copy sheet-scoped names, pointing at the copy. See `folio-native/docs/WORKSHEET_COPIES.md`.
 - [x] Insert the copy after the source, with an Excel-style name ("Budget (2)").
 - [x] One Undo step; round trip through XLSX.
 
