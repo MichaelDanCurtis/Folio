@@ -8,13 +8,22 @@ root = Path(__file__).resolve().parents[1]
 source = (root / "macos/Runner/MainFlutterWindow.swift").read_text()
 swift = source[source.index("enum FolioCellPasteboard {"):source.index("enum FolioKeyboardEvent {")]
 checks = r'''
-let board = NSPasteboard.withUniqueName()
-defer { board.releaseGlobally() }
+let test = ["FOLIO_PRIVATE_CLIPBOARD":"1", "FOLIO_TEST_DATA":"/tmp/folio-test"]
+let session = FolioCellClipboardSession(environment: test)
+let other = FolioCellClipboardSession(environment: test)
+let board = session.board
+precondition(board.name != NSPasteboard.general.name)
+precondition(other.board.name != board.name)
+for env in [[:], ["FOLIO_PRIVATE_CLIPBOARD":"1"], ["FOLIO_TEST_DATA":"/tmp/folio-test"]] {
+  precondition(FolioCellClipboardSession(environment:env).board.name == NSPasteboard.general.name)
+}
 typealias Cells = FolioCellPasteboard
 let html = "<table><tr><td>🐦&amp;B</td></tr></table>"
 let text = "🐦&B\t\"One\nTwo\""
 let input = ["token": "folio-test-snapshot", "text": text, "html": html]
 try Cells.write(input, to: board)
+let unrelated = try Cells.read(from: other.board)
+precondition(unrelated == nil)
 precondition(board.pasteboardItems?.count == 1)
 precondition(board.string(forType: .string) == text)
 precondition(board.string(forType: .tabularText) == text)

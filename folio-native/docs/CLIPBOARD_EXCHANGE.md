@@ -12,4 +12,6 @@ When pasting into Folio, a local snapshot takes precedence. Otherwise Folio pref
 
 `scripts/test_macos_clipboard.py` uses AppKit with a private, disposable pasteboard. It checks all four representations, size handling, fallback and separation of pasteboard items. It never reads or writes the general pasteboard. The Rust snapshot tests cover escaped display values and large-range fallback. `test/clipboard_table_test.dart` covers the parser and format choices. `test/clipboard_workspace_test.dart` takes a table from the platform channel through the real engine and checks the destination cells, history and the plain-text alternative.
 
+For native testing, launch a single packaged build with `FOLIO_PRIVATE_CLIPBOARD=1` and an absolute `FOLIO_TEST_DATA` folder. The cells channel uses a disposable named pasteboard for the window. It never reads or clears the general pasteboard during the cell transfer. This opt-in only covers worksheet cell commands. Text fields, the document editor and system shortcuts outside the grid continue to use their usual clipboard. The automated AppKit check verifies that private sessions are independent and that either flag by itself leaves normal behavior in place.
+
 These are partial results for D03.05 and X01.11. Their full requirements remain open.

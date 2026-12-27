@@ -61,6 +61,23 @@ enum FolioCellPasteboard {
   }
 }
 
+/// A packaged test can exercise the same cells channel without reading or
+/// replacing the user's clipboard. Both explicit flags must be present.
+final class FolioCellClipboardSession {
+  let board: NSPasteboard
+  private let isolated: Bool
+
+  init(environment: [String: String] = ProcessInfo.processInfo.environment) {
+    isolated = environment["FOLIO_PRIVATE_CLIPBOARD"] == "1"
+      && environment["FOLIO_TEST_DATA"]?.hasPrefix("/") == true
+    board = isolated ? .withUniqueName() : .general
+  }
+
+  deinit {
+    if isolated { board.releaseGlobally() }
+  }
+}
+
 enum FolioKeyboardEvent {
   enum ResponderRole { case window, controller, other, missing }
 
@@ -407,13 +424,14 @@ class MainFlutterWindow: NSWindow {
       }
     }
     clipboard = FlutterMethodChannel(name: "folio/clipboard", binaryMessenger: controller.engine.binaryMessenger)
+    let cells = FolioCellClipboardSession()
     clipboard?.setMethodCallHandler { call, result in
       do {
         switch call.method {
         case "write":
-          try FolioCellPasteboard.write(call.arguments as? [String: Any], to: .general)
+          try FolioCellPasteboard.write(call.arguments as? [String: Any], to: cells.board)
           result(nil)
-        case "read": result(try FolioCellPasteboard.read(from: .general))
+        case "read": result(try FolioCellPasteboard.read(from: cells.board))
         default: result(FlutterMethodNotImplemented)
         }
       } catch {
