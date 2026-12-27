@@ -1,5 +1,6 @@
 mod assistant;
 mod csv;
+mod formula_problems;
 use crate::change_set::ChangeSet;
 use crate::formula::{address, parse_address, COLS, ROWS};
 use crate::json_patch::{Key, Op};
@@ -683,7 +684,7 @@ impl Core {
         let file_states = stage("snapshot.file_states", || self.file_states());
         stage(
             "snapshot.build",
-            || json!({"blankWorkspace":blank,"fileStates":file_states,"workspace":self.workspace,"calculated":self.calculator.values,"formatted":self.calculator.display.values,"spills":self.calculator.spill_ranges(),"conditionalWarnings":self.conditional_warnings,"date1904":self.calculator.display.date1904,"calculationError":self.calculator.error,"canUndo":self.history.can_undo(),"canRedo":self.history.can_redo(),"evaluatedCells":self.calculator.generation,"localCalendarDay":self.calculator.clock.map(|c|c.local_day),"localUtcOffset":self.calculator.clock.map(|c|c.offset_seconds),"rows":ROWS,"columns":COLS,"epoch":self.epoch}),
+            || json!({"blankWorkspace":blank,"fileStates":file_states,"workspace":self.workspace,"calculated":self.calculator.values,"formatted":self.calculator.display.values,"spills":self.calculator.spill_ranges(),"conditionalWarnings":self.conditional_warnings,"date1904":self.calculator.display.date1904,"calculationError":self.calculator.error,"cellErrorCounts":self.error_counts(),"canUndo":self.history.can_undo(),"canRedo":self.history.can_redo(),"evaluatedCells":self.calculator.generation,"localCalendarDay":self.calculator.clock.map(|c|c.local_day),"localUtcOffset":self.calculator.clock.map(|c|c.offset_seconds),"rows":ROWS,"columns":COLS,"epoch":self.epoch}),
         )
     }
     /// The published state as changes from the state the caller holds, when
@@ -733,7 +734,7 @@ impl Core {
         }
         let mut set = json!({
             "canUndo":self.history.can_undo(),"canRedo":self.history.can_redo(),
-            "evaluatedCells":self.calculator.generation,"calculationError":self.calculator.error,
+            "evaluatedCells":self.calculator.generation,"calculationError":self.calculator.error,"cellErrorCounts":self.error_counts(),
             "date1904":self.calculator.display.date1904,
             "localCalendarDay":self.calculator.clock.map(|c|c.local_day),
             "localUtcOffset":self.calculator.clock.map(|c|c.offset_seconds),
@@ -1803,6 +1804,7 @@ impl Core {
                 | "conditionalRange"
                 | "conditionalCheck"
                 | "formulaAudit"
+                | "formulaProblems"
                 | "scenarioCapture"
                 | "inspectScenarioSource"
                 | "closeScenarioSource"
@@ -1847,7 +1849,13 @@ impl Core {
                 } else {
                     None
                 };
-                let edit = goal_seek.as_ref().map_or(&r["edit"], |g| &g.edit);
+                let repairs = (r["edit"]["op"] == "repairDecimals")
+                    .then(|| self.decimal_repairs(&r["edit"]))
+                    .transpose()?;
+                let edit = repairs
+                    .as_ref()
+                    .or_else(|| goal_seek.as_ref().map(|g| &g.edit))
+                    .unwrap_or(&r["edit"]);
                 if !matches!(
                     edit["op"].as_str(),
                     Some(
@@ -3353,6 +3361,7 @@ impl Core {
                 }
                 self.commit(next)
             }
+            "formulaProblems" => self.formula_problems(&r),
             "formulaAudit" => {
                 if r["workspaceId"] != self.workspace["id"]
                     || r["baseRevision"] != self.workspace["revision"]

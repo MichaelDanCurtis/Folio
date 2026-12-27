@@ -7,6 +7,7 @@ import 'src/document_word_count.dart';
 import 'src/document_pictures.dart' show preloadPictures;
 import 'src/document_page_preview.dart';
 import 'src/formula_inspector.dart';
+import 'src/formula_problems.dart';
 import 'src/goal_seek_dialog.dart';
 import 'src/scenario_manager.dart';
 import 'src/watch_window.dart';
@@ -3199,6 +3200,39 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     if (mounted) sheetKey.currentState?.gridFocus.requestFocus();
   }
 
+  int get sheetErrorCount =>
+      (model.snapshot['cellErrorCounts'] as Map?)?[sheetId] as int? ?? 0;
+
+  Future<void> showFormulaProblems() async {
+    if (!spreadsheet || _leavingWorkspace) return;
+    final id = sheetId, opened = model.documentEpoch;
+    bool active() =>
+        mounted &&
+        !_leavingWorkspace &&
+        spreadsheet &&
+        id == sheetId &&
+        opened == model.documentEpoch;
+    await flush();
+    if (!mounted || !active()) return;
+    final epoch = model.snapshot['epoch'];
+    final result = await showDialog<Map>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => FormulaProblems(
+        model: model,
+        sheetId: id,
+        name: currentSheet['name'] as String,
+      ),
+    );
+    if (!active()) return;
+    final address = result?['address'] as String?;
+    if (address != null && model.snapshot['epoch'] == epoch) {
+      final (row, column) = parseCell(address);
+      await sheetKey.currentState?.select(row, column, extend: false);
+    }
+    if (active()) sheetKey.currentState?.gridFocus.requestFocus();
+  }
+
   Future<void> showFormulaInspector(String address) async {
     if (!spreadsheet || _leavingWorkspace) return;
     final requestedSheet = sheetId, requestedEpoch = model.documentEpoch;
@@ -4355,6 +4389,12 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                 label: const Text('Formula inspector'),
               ),
               TextButton.icon(
+                key: const Key('error-checking-button'),
+                onPressed: () => guard(showFormulaProblems),
+                icon: const Icon(Icons.rule_outlined, size: 18),
+                label: const Text('Error Checking'),
+              ),
+              TextButton.icon(
                 key: const Key('name-manager-button'),
                 onPressed: () => guard(() async {
                   await flush();
@@ -4892,14 +4932,44 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         ),
         child: Row(
           children: [
-            InkWell(
-              key: const Key('status-word-count'),
-              onTap: spreadsheet ? null : () => guard(showWordCount),
-              child: Text(
-                '$_wordCount words',
-                style: const TextStyle(fontSize: 9, color: muted),
+            if (spreadsheet)
+              Tooltip(
+                message: 'Check errors on this sheet',
+                child: InkWell(
+                  key: const Key('status-error-checking'),
+                  onTap: () => guard(showFormulaProblems),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        sheetErrorCount == 0
+                            ? Icons.check_circle_outline
+                            : Icons.error_outline,
+                        size: 13,
+                        color: sheetErrorCount == 0
+                            ? officeColor
+                            : const Color(0xffa84919),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        sheetErrorCount == 1
+                            ? '1 error'
+                            : '$sheetErrorCount errors',
+                        style: const TextStyle(fontSize: 10, color: muted),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else
+              InkWell(
+                key: const Key('status-word-count'),
+                onTap: () => guard(showWordCount),
+                child: Text(
+                  '$_wordCount words',
+                  style: const TextStyle(fontSize: 9, color: muted),
+                ),
               ),
-            ),
             const SizedBox(width: 20),
             Text(
               'Revision ${model.revision}',
