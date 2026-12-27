@@ -136,6 +136,26 @@ fn relations(pkg: &Package) -> HashMap<String, String> {
     }
     r
 }
+/// A preserved object remains one read-only embed. Keep real paragraph
+/// boundaries in its preview without splitting words at formatting changes.
+fn preserved_text(block: roxmltree::Node) -> String {
+    let mut text = String::new();
+    let mut paragraph = false;
+    for node in block.descendants().filter(|n| n.is_element()) {
+        if node.has_tag_name((W, "p")) {
+            if paragraph {
+                text.push('\n');
+            }
+            paragraph = true;
+        } else if node.tag_name().name() == "t" {
+            text.push_str(node.text().unwrap_or(""));
+        } else if let Some(separator) = run_separator(node) {
+            text.push_str(separator);
+        }
+    }
+    text
+}
+
 pub(crate) fn read_block(
     node: roxmltree::Node,
     rels: &HashMap<String, String>,
@@ -372,7 +392,7 @@ pub(crate) fn read_block(
             return toc;
         }
     }
-    json!({"type":"officeBlock","attrs":{"officeId":id,"label":format!("Preserved Word {typ}")},"content":[{"type":"paragraph","content":[{"type":"text","text":xml_text(node)}]}]})
+    json!({"type":"officeBlock","attrs":{"officeId":id,"label":format!("Preserved Word {typ}")},"content":[{"type":"paragraph","content":[{"type":"text","text":preserved_text(node)}]}]})
 }
 pub fn export(
     document: &Value,

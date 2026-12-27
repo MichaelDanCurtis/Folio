@@ -309,7 +309,17 @@ pub fn document_text(v: &Value) -> String {
         .unwrap_or_default();
     let separator = if matches!(
         v["type"].as_str(),
-        Some("doc" | "bulletList" | "orderedList" | "table" | "tableRow")
+        Some(
+            "doc"
+                | "bulletList"
+                | "orderedList"
+                | "listItem"
+                | "table"
+                | "tableRow"
+                | "tableCell"
+                | "tableHeader"
+                | "blockquote"
+        )
     ) {
         "\n"
     } else {

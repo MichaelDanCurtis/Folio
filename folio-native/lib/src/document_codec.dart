@@ -8,7 +8,21 @@ String nodeText(Map node) => node['type'] == 'hardBreak'
     ? node['text'] as String
     : ((node['content'] as List?) ?? [])
           .map((n) => nodeText(n as Map))
-          .join(node['type'] == 'doc' || node['type'] == 'table' ? '\n' : '');
+          .join(
+            const {
+                  'doc',
+                  'bulletList',
+                  'orderedList',
+                  'listItem',
+                  'table',
+                  'tableRow',
+                  'tableCell',
+                  'tableHeader',
+                  'blockquote',
+                }.contains(node['type'])
+                ? '\n'
+                : '',
+          );
 
 // Count projected document text, including embedded tables. Inline formatting
 // must not split a word, while adjacent blocks/cells need a word boundary.

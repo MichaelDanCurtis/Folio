@@ -236,3 +236,30 @@ fn comments_around_page_fields_and_table_fields_survive_surrounding_edits() {
     assert_eq!(comments[0]["start"], 11);
     assert_eq!(comments[0]["end"], 14);
 }
+
+#[test]
+fn read_only_control_previews_keep_word_boundaries_and_original_xml() {
+    let mut p = docx::new_package();
+    let control = r#"<w:sdt><w:sdtContent>
+    <w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr>
+    <w:r><w:t>Ac</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>tual</w:t><w:tab/><w:t>200</w:t></w:r></w:p>
+    <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Budget</w:t></w:r></w:p></w:tc>
+    <w:tc><w:p><w:r><w:t>150</w:t><w:br/><w:t>USD</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+    </w:sdtContent></w:sdt>"#;
+    p.set("word/document.xml",format!(r#"<w:document xmlns:w="{W}"><w:body>{control}<w:p><w:r><w:t>Old</w:t></w:r></w:p><w:sectPr/></w:body></w:document>"#));
+    p.original = p.bytes().unwrap();
+    let before = docx::import(&p).unwrap().0;
+    assert_eq!(before["content"][0]["type"], "officeBlock");
+    assert_eq!(
+        crate::workspace::document_text(&before),
+        "Actual\t200\nBudget\n150\nUSD\nOld"
+    );
+    let mut after = before.clone();
+    after["content"][1]["content"][0]["text"] = json!("Changed");
+    let out = Package::from_bytes(docx::export(&after, Some(&p), Some(&before)).unwrap()).unwrap();
+    assert!(out.text("word/document.xml").unwrap().contains(control));
+    assert_eq!(
+        crate::workspace::document_text(&docx::import(&out).unwrap().0),
+        "Actual\t200\nBudget\n150\nUSD\nChanged"
+    );
+}
