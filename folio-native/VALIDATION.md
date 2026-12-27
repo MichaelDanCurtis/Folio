@@ -1,5 +1,13 @@
 # Folio Native validation
 
+## Worksheet transfers and recovery, 2026-12-27
+
+[Move or copy to workbook](docs/SHEET_TRANSFERS.md) has [Mac evidence](docs/NATIVE_CHECKS_2026-12.md#worksheet-transfers) for X03.12. Build `b0b4d11` passed 589 debug and release Rust tests (nine opt-in tests excluded) and 568 Flutter tests (six skipped). The separate 387-file run had 376 stable imports, 11 guarded refusals, and the same 18 stored formula differences among 23,120 comparisons. An independent reader and Open XML SDK checked the real sample transfers. The local sandboxed arm64 ZIP had SHA-256 `2f7e29cce91fe43c9301bc104edaad30940350d87d0bdaf4649012969644d19e`.
+
+Reopening the April transfer exposed a spurious save prompt caused by missing worksheet defaults and a null warnings entry. Build `a590773` recorded those defaults when the workbook gained an Office package and stopped creating empty warnings during recovery. All 590 standard Rust debug tests passed, with nine optional checks excluded. All 17 focused transfer tests passed including the two opt-in sample checks. A Flutter restart test verifies both saved indicators and the dirty state after an actual edit. Flutter analysis passed. The new ad hoc signed 0.82.0+1 ZIP passed extraction and signature verification. Its SHA-256 is `efdad8850993bd714f425f490111782b65db6e60d3021e19dea6112840477760`.
+
+The cell style test holds the response from the real style engine, clicks Apply, then releases the preview. The selected heading commits once. Cancel during a preview leaves the prior table intact. The proofing test delays an older check while multiple current requests wait, then verifies the corrected suggestion and no duplicate check. The real bookmark, spelling menu and style workflows passed. Desktop Word and Excel comparison remains open.
+
 ## Formatted clipboard exchange, 2026-12-27
 
 [Mac check and ZIP checksum](docs/NATIVE_CHECKS_2026-12.md#formatted-clipboard) for D03.04, D03.05 and X01.11. The [document clipboard](docs/DOCUMENT_CLIPBOARD.md) and [worksheet formats](docs/CLIPBOARD_EXCHANGE.md) share one AppKit item. Private identifiers carry no source document bytes. A same-session paste can restore a live workbook block. An external paste gets its display content.

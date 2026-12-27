@@ -9,7 +9,7 @@ Right-click a worksheet tab and choose **Duplicate sheet**. The new tab opens ne
 - DrawingML charts and picture placements have new drawing parts. Chart series that name the source worksheet follow the copy. References to other worksheets stay intact. Both placements use the original embedded image bytes. The workbook keeps the chart's saved display data. Folio does not render or refresh the chart preview.
 - A missing chart part, unsupported drawing relationship, uncopyable comment or ambiguous sheet order stops the operation before it changes history. The original workbook and existing Redo remain available.
 
-Copying tabs between workbooks, linked data, PivotTable definitions, cell watches and scenarios fall outside this operation. An imported pivot's displayed cells may be copied as ordinary data. Use Excel when a copy needs a refreshable PivotTable.
+To send a sheet to an open or new workbook, use [Move or copy to workbook](SHEET_TRANSFERS.md). Linked data, PivotTable definitions, cell watches and scenarios fall outside Duplicate sheet. An imported pivot's displayed cells may be copied as ordinary data. Use Excel when a copy needs a refreshable PivotTable.
 
 ## Checks on 27 December 2026
 

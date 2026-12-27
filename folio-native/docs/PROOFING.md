@@ -9,6 +9,8 @@ Folio checks English text with its bundled Rust proofreader. No sign-in or netwo
 3. Choose **Ignore once** to skip this occurrence in the current review. Editing the document or changing the proofing settings starts another review.
 4. Choose **Add to dictionary**. The word disappears from spelling results across open tabs. Choose **Undo** on the confirmation to forget it. A saved word survives restart. Dictionary changes do not change the text or its history.
 
+If a check is already running when you ask for corrections, Folio waits for the current paragraph. Requests for the same version share one check. Results from older text cannot replace current suggestions.
+
 Folio checks the current paragraph first, including when the caret moves into a paragraph beyond the first 100,000 UTF-16 units. The remaining automatic scan covers complete paragraphs in that initial region. A paragraph over 12,000 units is skipped. A partial scan is reported. Code, hyperlinks, addresses, URLs and embedded objects are masked without shifting offsets. Language and paragraph text both participate in the result cache. Settings and the personal dictionary share a single ordered writer with atomic replacement and error reporting. A malformed dictionary is left in place.
 
 The [packaged Mac test](NATIVE_CHECKS_2026-12.md) exercised the right-click replacement and divider, keyboard history, Ignore once and dictionary changes across a restart. See [AI grammar review](ASSISTANT_REVIEW.md#check-grammar-with-ai) for the separate opt-in workflow.

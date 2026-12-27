@@ -94,3 +94,11 @@ python3 scripts/verification/verify_document_clipboard.py "release/workbook-veri
 ```
 
 The independent reader reported a removable worksheet extension on the original XLSX. Follow-up exports omit the tag when no filter could have hidden a row. Separate AppKit tests cover RTF and HTML from outside Folio. Word and Excel were unavailable on this Mac.
+
+## Worksheet transfers
+
+In a single packaged Mac process, two isolated workspaces each had a month tab and a Rates tab. The destination already held 201 on its month tab. Right-clicking April and choosing **Move or copy to workbook…** offered a copy to **April (2)**. The review named Rates and warned about changed results. Confirming changed the total with reserve from 418 to 458. Undo removed the copy and showed the original 201. The source still showed 418.
+
+A move to the same destination removed April from the source, leaving Rates. Undo in the source restored the original total. Undo in the destination removed the received tab. Redo in each restored the move. The self-reference became `='April (2)'!B6`. Both XLSX files, Folio workspace copies and their companion DOCX reports were saved through the native choosers. On restart the data was correct, but the target incorrectly asked for a second save. Saving the synthetic file again produced identical bytes.
+
+After the recovery fix, a new May pair repeated the move, Undo, Redo, save, Quit and restart. Both workbooks reopened marked **Saved** and Quit required no additional save. The [independent check](../scripts/verification/verify_native_sheet_transfer.py) verified the two reports, tabs, formulas and cached 408, 458 and 408 in both runs. The Open XML SDK reported no errors in the four XLSX and four DOCX files. Screenshots and checksums are in the local release folder under `workbook-verification/Worksheet transfer`. The preview guard showed zero processes before launch, one during use and zero after normal Quit. This is Mac evidence for X03.12.

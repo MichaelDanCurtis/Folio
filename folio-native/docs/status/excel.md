@@ -53,7 +53,7 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 | X03.09 | Group and outline rows and columns (collapse/expand) | M3 | Specified | — | Not built |
 | X03.10 | Structural edits update pivots, external links and drawings | M3 | Specified | — | Depends on X11, X12 |
 | X03.11 | Add a sheet from the sheet tabs | M1 | Native verified | [Add, select, Undo, Redo, XLSX save and reopen](../WORKBOOK_EXPORTS.md). [Mac 0.82 check, December 2026](../NATIVE_CHECKS_2026-12.md) | Compare insertion and naming with Excel. |
-| X03.12 | Move or copy a sheet between workbooks | M1 | Specified | — | Transfer, workbook names, styles, cross-file formulas and undo in both files |
+| X03.12 | Move or copy a sheet between workbooks | M1 | Native verified | [Transfer review, dependencies, names, styling, recovery and separate Undo](../SHEET_TRANSFERS.md). [Mac save and restart](../NATIVE_CHECKS_2026-12.md#worksheet-transfers) | Compare with Excel. External references, drawings, pivots and protected sheets remain outside this workflow. |
 
 ## X04 Cell formatting and styles
 
