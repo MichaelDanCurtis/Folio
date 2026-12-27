@@ -353,3 +353,49 @@ fn prefixed_worksheets_preserve_cells_formula_metadata_and_filter_namespaces() {
                 == Some("http://schemas.openxmlformats.org/spreadsheetml/2006/main")));
     }
 }
+
+#[test]
+fn ordinary_sheets_skip_private_visibility_and_filter_cleanup_is_surgical() {
+    use crate::sheet_filter::{write, VIS_URI};
+    let path = "xl/worksheets/sheet1.xml";
+    let mut c = Core::new();
+    let id = c.workspace["sheets"][0]["id"].as_str().unwrap().to_owned();
+    cells(&mut c, &id, &[("A1", "Budget"), ("A2", "=6*7")]);
+    let plain = export(&mut c, "visibility-plain.xlsx");
+    assert!(!plain
+        .text("xl/worksheets/folio-1.xml")
+        .unwrap()
+        .contains(VIS_URI));
+    let mut c = fixture();
+    action(&mut c, "enable", json!({"range":"A1:D7"}));
+    let manual = export(&mut c, "visibility-manual.xlsx");
+    assert!(!manual.text(path).unwrap().contains(VIS_URI));
+    assert_eq!(
+        crate::xlsx::import(&manual).unwrap().0[0]["hiddenRows"],
+        json!([4])
+    );
+    pear(&mut c);
+    let mut pkg = export(&mut c, "visibility-filtered.xlsx");
+    assert!(pkg.text(path).unwrap().contains(VIS_URI));
+    let foreign = format!(r#"<ext uri="{VIS_URI}"><other xmlns="urn:other" value="kept"/></ext>"#);
+    let with_foreign = pkg
+        .text(path)
+        .unwrap()
+        .replace("</extLst>", &format!("{foreign}</extLst>"));
+    pkg.set(path, with_foreign);
+    write(&mut pkg, &c.workspace["sheets"][0], path).unwrap();
+    assert!(pkg.text(path).unwrap().contains(&foreign));
+    assert_eq!(
+        crate::xlsx::import(&pkg).unwrap().0[0]["hiddenRows"],
+        json!([4])
+    );
+    action(&mut c, "clearFilters", json!({}));
+    write(&mut pkg, &c.workspace["sheets"][0], path).unwrap();
+    let cleaned = pkg.text(path).unwrap();
+    assert!(cleaned.contains(&foreign));
+    assert_eq!(cleaned.matches(VIS_URI).count(), 1);
+    let mut only_folio =
+        Package::read(output().join("visibility-filtered.xlsx").to_str().unwrap()).unwrap();
+    write(&mut only_folio, &c.workspace["sheets"][0], path).unwrap();
+    assert!(!only_folio.text(path).unwrap().contains("extLst"));
+}

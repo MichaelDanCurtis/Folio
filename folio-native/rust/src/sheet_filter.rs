@@ -416,15 +416,43 @@ fn write_visibility(pkg: &mut Package, sheet: &Value, path: &str) -> Result<(), 
     let xml = pkg.text(path)?.to_string();
     let d = parse(&xml)?;
     let root = d.root_element();
+    let existing = child(root, "extLst");
+    // With no active filter, hidden rows are unambiguously manual. Avoid
+    // advertising a private extension to other readers on ordinary sheets.
+    let active = tables::list(sheet)
+        .chain(std::iter::once(&sheet["autoFilter"]))
+        .any(|filter| {
+            filter["filters"]
+                .as_object()
+                .is_some_and(|rules| !rules.is_empty())
+        });
+    if !active || tables::hidden_rows(sheet).is_empty() {
+        if let Some(list) = existing {
+            let mut removals: Vec<_> = list
+                .children()
+                .filter(|n| is_visibility_extension(*n))
+                .map(|n| (n.range(), String::new()))
+                .collect();
+            if !removals.is_empty() {
+                if list.children().all(|n| {
+                    is_visibility_extension(n)
+                        || (n.is_text() && n.text().is_some_and(|t| t.trim().is_empty()))
+                }) {
+                    removals = vec![(list.range(), String::new())];
+                }
+                pkg.set(path, replace_ranges(&xml, removals));
+            }
+        }
+        return Ok(());
+    }
     let ext = format!(
         "<ext xmlns=\"{S}\" uri=\"{VIS_URI}\"><visibility xmlns=\"{VIS_NS}\">{}</visibility></ext>",
         esc(&visibility_state(sheet).to_string())
     );
-    let existing = child(root, "extLst");
     let contents = existing
         .into_iter()
         .flat_map(|n| n.children())
-        .filter(|n| attr(*n, "uri") != Some(VIS_URI))
+        .filter(|n| !is_visibility_extension(*n))
         .map(|n| raw(&xml, n))
         .collect::<String>()
         + &ext;
@@ -441,9 +469,9 @@ fn write_visibility(pkg: &mut Package, sheet: &Value, path: &str) -> Result<(), 
 }
 fn restore_visibility(xml: &str, sheet: &mut Value) -> Result<(), String> {
     let d = parse(xml)?;
-    let Some(node) = d
-        .descendants()
-        .find(|n| n.has_tag_name((VIS_NS, "visibility")))
+    let Some(node) = child(d.root_element(), "extLst")
+        .and_then(|list| list.children().find(|n| is_visibility_extension(*n)))
+        .and_then(|ext| ext.first_element_child())
     else {
         return Ok(());
     };
