@@ -1,5 +1,31 @@
 # Folio Native validation
 
+## Move linked cells across worksheets, 2026-12-27
+
+[Cut and Paste](docs/CUT_AND_PASTE.md) moves a selection in one Undo step.
+In the [packaged Mac check](docs/NATIVE_CHECKS_2026-12.md#cut-and-paste-between-worksheets),
+six cells moved between tabs. A link opened the entire destination. The
+report still displayed the new range after a save and reopen. The saved
+XLSX passed SDK validation and the independent reader verified both totals,
+three formatted differences, the note, comment thread and reply.
+The source commit for that build was `450ca80`.
+
+The full desktop test run exposed four inaccessible worksheet menus at
+a width of 1,152 pixels. A two-row command group and narrower gaps restored
+all four workflows. All 11 tests in the affected suites and move suite
+passed together. The [default style regression](rust/src/xlsx_style_tests.rs)
+also caught a missing Normal declaration. New stylesheets now expose
+Normal, Aptos and the existing base format. An independent openpyxl read
+found those defaults and the SDK reported zero errors. Existing workbook
+styles are preserved, including any missing declaration. The separate
+openpyxl warning about an unknown visibility extension remains relevant
+when resaving in a third-party library.
+
+The release suite passed 573 Rust tests with seven optional checks excluded.
+The separate 387-file corpus check recorded 376 stable imports, 11 guarded
+refusals and 18 formula differences among 23,120 comparisons. This is
+evidence for X01.10. Direct Microsoft Office comparison remains open.
+
 ## Workbook review and pasted formula results, 2026-12-27
 
 The [packaged Mac session](docs/NATIVE_CHECKS_2026-12.md#worksheet-editing-and-review)

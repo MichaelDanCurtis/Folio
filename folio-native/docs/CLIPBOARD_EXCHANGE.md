@@ -1,5 +1,7 @@
 # Moving cells between Mac apps
 
+To move cells within one workbook, see [Cut and Paste](CUT_AND_PASTE.md).
+
 Select a rectangle in Folio and press Command+C. Paste into another spreadsheet or a rich-text editor. The Mac pasteboard holds the displayed cell values as plain text and tab-separated text. For up to 10,000 cells and 2 MB of markup, it also offers a UTF-8 HTML table. Line breaks, quotes, tabs, empty cells and Unicode are supported. A private identifier lets the same Folio workspace restore a richer snapshot. Formulas, source paths, unselected cells and attached files are excluded from the HTML.
 
 When pasting into Folio, a local snapshot takes precedence. Otherwise Folio prefers explicit tab-separated text, then a single rectangular HTML table and finally plain text. **Paste text** skips HTML and the local snapshot. It also offers a way to use the text version when the source has merged cells.

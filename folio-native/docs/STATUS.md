@@ -39,7 +39,7 @@ States are defined in [status/README](status/README.md). `test/status_register_t
 | W15 | [Forms, restricted editing, protection and macros](status/word.md#w15-forms-restricted-editing-protection-and-macros) | 4 | 0 | 0 | 0 | 0 | 0 | 4 |
 | W16 | [Document format fidelity](status/word.md#w16-document-format-fidelity) | 6 | 0 | 4 | 0 | 0 | 0 | 10 |
 | W17 | [Views, zoom and accessibility checking](status/word.md#w17-views-zoom-and-accessibility-checking) | 4 | 0 | 2 | 1 | 0 | 0 | 7 |
-| X01 | [Selection, editing, clipboard and fill](status/excel.md#x01-selection-editing-clipboard-and-fill) | 6 | 0 | 6 | 6 | 0 | 0 | 18 |
+| X01 | [Selection, editing, clipboard and fill](status/excel.md#x01-selection-editing-clipboard-and-fill) | 5 | 0 | 6 | 7 | 0 | 0 | 18 |
 | X02 | [Find, replace, Go To and navigation](status/excel.md#x02-find-replace-go-to-and-navigation) | 4 | 0 | 3 | 1 | 0 | 0 | 8 |
 | X03 | [Rows, columns and sheets](status/excel.md#x03-rows-columns-and-sheets) | 5 | 0 | 2 | 5 | 0 | 0 | 12 |
 | X04 | [Cell formatting and styles](status/excel.md#x04-cell-formatting-and-styles) | 4 | 0 | 7 | 2 | 0 | 0 | 13 |
@@ -58,16 +58,16 @@ States are defined in [status/README](status/README.md). `test/status_register_t
 | X17 | [Workbook format fidelity](status/excel.md#x17-workbook-format-fidelity) | 4 | 0 | 7 | 2 | 0 | 0 | 13 |
 | X18 | [Page setup, printing and PDF for workbooks](status/excel.md#x18-page-setup-printing-and-pdf-for-workbooks) | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
 | X19 | [Scale and resource limits](status/excel.md#x19-scale-and-resource-limits) | 4 | 0 | 1 | 1 | 0 | 0 | 6 |
-| **All** | | **202** | **2** | **99** | **104** | **0** | **0** | **407** |
+| **All** | | **201** | **2** | **99** | **105** | **0** | **0** | **407** |
 
 ### M1 daily report and budget
 
 | State | Requirements |
 |---|---:|
-| Specified | 8 |
+| Specified | 7 |
 | Implemented | 0 |
 | Automated verified | 63 |
-| Native verified | 66 |
+| Native verified | 67 |
 | Office compared | 0 |
 | Accepted | 0 |
 | **Total** | **137** |
@@ -85,7 +85,7 @@ Ordered by what blocks the M1 daily-workflow scenario (ROADMAP §6) first, then 
 | 2 | [18 of 23,120 formulas differ across two workbooks](status/CORPUS.md#office-created-corpus-real-files). Review 16 malformed expressions in Formulas → Error Checking. The two circular results now fall within the workbook tolerance. Compare iteration order in Excel. | X08.08, X08.11, X08.03 | M | Medium | Excel baseline for ambiguous cases |
 | 3 | Extend the [Mac checks](NATIVE_CHECKS_2026-12.md) to rich document transfer, formatting dialogs and Word comments. Repeat the Phase 2 Linux save cases separately. | D03.04, X04.01–X04.04, W13.01 and others | M | High | The packaged Mac build and a Linux runner |
 | 4 | Workbook editing essentials: built and automated-verified ([plan](../../docs/superpowers/plans/2026-09-25-m1-workbook-editing-essentials.md)). [Copying a worksheet](WORKSHEET_COPIES.md) and pointing across tabs have packaged Mac checks. Remaining work includes transfer between files, whole-row and whole-column borders and native checks. | X03.06, X03.12, X01.06, X04.07 | M | High | The Mac for native checks |
-| 5 | [HTML and TSV cell exchange](CLIPBOARD_EXCHANGE.md) tested with a private Mac pasteboard. Finish rich document transfer, RTF and cut/move. | D03.05, X01.10, X01.11 | L | Medium | Office comparison |
+| 5 | [Cut and Paste](CUT_AND_PASTE.md) and [HTML and TSV cell exchange](CLIPBOARD_EXCHANGE.md) tested with a private Mac pasteboard. Finish rich document transfer and RTF. | D03.05, X01.11 | L | Medium | Office comparison |
 | 6 | Document editing essentials: built and automated-verified ([plan](../../docs/superpowers/plans/2026-09-26-document-editing-essentials.md)). Left: the rest of the Home-tab text commands, a Draft view, native checks | W01.13, W01.14, W12.09, W17.02, W17.07, W07.06, D03.10, X04.12 | S | High | The Mac for native checks |
 | 7 | Pictures in documents: inline pictures render and insert ([plan](../../docs/superpowers/plans/2026-09-26-document-pictures.md)). Left: floating pictures (risk R1), pictures in tables and headers, paste and drag, native checks | W08.01–W08.02 | S | Medium | Risk R1 for floating pictures |
 | 8 | [Edit and calculation measurements](PERFORMANCE_BASELINE.md) are recorded on Apple silicon. Measure first paint, keystroke to screen, application open/save and memory on the reference configuration. | D09.01–D09.03, D09.05–D09.07 | S | High | The Mac |
@@ -135,6 +135,7 @@ ROADMAP §7 asks for the highest-risk dependencies to be evaluated early. "Evalu
 
 | Date | Change |
 |---|---|
+| 2026-12-27 | [Cut and Paste](CUT_AND_PASTE.md) moved X01.10 to Native verified. A report, totals, a note and a resolved comment followed a cross-sheet move. Cancel, Undo, Redo and reopen were checked in the packaged app. |
 | 2026-12-27 | [Packaged Mac workbook](NATIVE_CHECKS_2026-12.md#worksheet-editing-and-review) moved X01.06, X01.12, X03.06 and X15.01 to Native verified. An independent reader checked the saved replies, formula results and worksheet names. |
 | 2026-12-27 | [Worksheet copies](WORKSHEET_COPIES.md) moved X03.06 to Automated verified. The distinct move or copy between workbooks is tracked in X03.12. |
 | 2026-12-27 | [Cross-sheet formula entry](../test/cross_sheet_point_test.dart) covers X01.06 in both editors, including absolute ranges, Escape, one-step Undo and recalculation after reopening an XLSX. |

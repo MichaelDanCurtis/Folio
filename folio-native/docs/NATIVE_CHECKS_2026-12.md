@@ -47,6 +47,22 @@ reply relationship, the formula caches and the original input hashes.
 The separately tested single-paste regression in [validation](../VALIDATION.md)
 was fixed after this Mac run.
 
+## Cut and Paste between worksheets
+
+For X01.10 the packaged preview was built from the code in `450ca80`. Its ZIP SHA-256 was `00e9ef3f8bae009fb32a93fb207fa8c27333c6d418216de5edd7e8654ddb3452`. The native clipboard used a disposable named pasteboard. The app started with a synthetic copy of the December budget, a linked table, a sum at F6 and a placeholder at the destination.
+
+1. Select C2:D4 in Sheet 1. Press Command+X. Check the green outline and use Escape. Cut again from the ribbon. The six cells are still visible.
+2. Switch to O'Neill (3), select C3 and press Command+V. The prompt names C3:D5 and one existing cell. Cancel. Select **Paste here** and **Replace**. The new cells retain borders and currency. Command+Z restores the placeholder. Shift+Command+Z reapplies the move.
+3. Inspect Sheet 1. C2:D4 are empty. The two totals read 408 and 38 and the formula at F6 points to the new D3:D5. Open the document. Its linked block displays 125, 173 and 110 beside $25, $23 and −$10. The source button selects C3:D5 on the third tab.
+4. Save **Moved budget.xlsx** and a **Moved budget.folio** workspace copy. Open the latter from Recent. The title, new source and numbers persist. Quit and verify zero app processes.
+
+The independent [reader](../scripts/verification/verify_cell_moves.py) checks both files, including the ownership of the note, the resolved thread with its reply and the linked report. The SDK found no errors. The reader issued a default style warning for this older workbook. Newly generated styles now include Normal. The narrow ribbon adjustment after this run was tested separately at a width of 1,152 pixels.
+
+```sh
+python3 scripts/verification/verify_cell_moves.py "release/workbook-verification/Cell moves"
+(cd "release/workbook-verification/Cell moves" && shasum -a 256 -c SHA256SUMS)
+```
+
 ## Recheck the saved results
 
 Use the [daily workflow](DAILY_WORKFLOW.md) reader environment. From the native project directory, with the local evidence folder present, run the following read-only checks.
