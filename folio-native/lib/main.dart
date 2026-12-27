@@ -78,9 +78,7 @@ Future<void> main() async {
     final dir =
         Platform.environment['FOLIO_TEST_DATA'] ??
         '${(await getApplicationSupportDirectory()).path}/FolioNative';
-    await Directory(dir).create(recursive: true);
-    final model = WorkspaceModel(CoreBridge(), '$dir/workspace.folio');
-    await model.initialize();
+    final model = await openWorkspaceTab(dir, 'main');
     runApp(FolioApp(model: model, agentDirectory: '$dir/agent'));
   } catch (e) {
     runApp(
@@ -115,6 +113,12 @@ class FolioApp extends StatefulWidget {
 class _FolioAppState extends State<FolioApp> {
   // The tab in front decides app-wide document settings.
   late final activeModel = ValueNotifier<WorkspaceModel>(widget.model);
+  late final directory = File(widget.model.recoveryPath).parent.path;
+  late final recent = RecentFiles('$directory/recent-files.json');
+  late final templates = TemplateLibrary(
+    '$directory/Templates',
+    WorkingFileAccess(),
+  );
 
   @override
   void dispose() {
@@ -178,7 +182,7 @@ class _FolioAppState extends State<FolioApp> {
     ),
     home: WorkspaceTabs(
       first: widget.model,
-      dataDirectory: File(widget.model.recoveryPath).parent.path,
+      dataDirectory: directory,
       activeModel: activeModel,
       prepareClose: (tab, removing) async =>
           _screen(tab)?.stageClose(removing: removing),
@@ -187,8 +191,12 @@ class _FolioAppState extends State<FolioApp> {
       buildTab: (context, tab, active, host) => WorkspaceScreen(
         key: tab.key,
         model: tab.model,
+        tab: tab,
+        sharedRecent: recent,
+        sharedTemplates: templates,
+        onViewChanged: (book, sheet) => host.viewChanged(tab, book, sheet),
         agentDirectory: widget.agentDirectory,
-        dataDirectory: File(widget.model.recoveryPath).parent.path,
+        dataDirectory: directory,
         active: active,
         hostedLifecycle: true,
         onTabCommand: (command) async {
@@ -209,6 +217,10 @@ class _FolioAppState extends State<FolioApp> {
 
 class WorkspaceScreen extends StatefulWidget {
   final WorkspaceModel model;
+  final WorkspaceTab? tab;
+  final RecentFiles? sharedRecent;
+  final TemplateLibrary? sharedTemplates;
+  final void Function(bool spreadsheet, String sheetId)? onViewChanged;
   final String agentDirectory;
 
   /// Where recent files, templates, recovery copies and proofreading
@@ -229,6 +241,10 @@ class WorkspaceScreen extends StatefulWidget {
     required this.model,
     required this.agentDirectory,
     this.dataDirectory,
+    this.tab,
+    this.sharedRecent,
+    this.sharedTemplates,
+    this.onViewChanged,
     this.active = true,
     this.hostedLifecycle = false,
     this.onTabCommand,
@@ -260,7 +276,14 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   final _workspaceFocus = FocusScopeNode(debugLabel: 'Folio workspace');
   final sheetKey = GlobalKey<SheetViewState>();
   final proposals = <Map<String, dynamic>>[];
-  bool spreadsheet = false, restoring = false;
+  bool _spreadsheet = false, restoring = false;
+  bool get spreadsheet => _spreadsheet;
+  set spreadsheet(bool value) {
+    if (_spreadsheet == value) return;
+    _spreadsheet = value;
+    widget.onViewChanged?.call(value, sheetId);
+  }
+
   bool _fileCommandBusy = false,
       _closePrepared = false,
       _leavingWorkspace = false;
@@ -276,7 +299,14 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   String? _templateError;
   String? _recentError;
   late Future<void> filesReady;
-  late String sheetId;
+  late String _sheetId;
+  String get sheetId => _sheetId;
+  set sheetId(String id) {
+    if (_sheetId == id) return;
+    _sheetId = id;
+    if (spreadsheet) widget.onViewChanged?.call(true, id);
+  }
+
   String selectedCell = 'B4', _lastDocument = '';
   Set<SelectionAggregate> _statusAggregates = defaultAggregates;
   int _epoch = 0, _wordCount = 0;
@@ -301,13 +331,18 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   @override
   void initState() {
     super.initState();
-    workingFiles = WorkingFiles(
-      '${File(model.recoveryPath).parent.path}/working-files.json',
-    );
+    workingFiles =
+        widget.tab?.files ??
+        WorkingFiles(
+          '${File(model.recoveryPath).parent.path}/working-files.json',
+        );
     final shared = widget.dataDirectory ?? File(model.recoveryPath).parent.path;
-    recentFiles = RecentFiles('$shared/recent-files.json');
+    recentFiles =
+        widget.sharedRecent ?? RecentFiles('$shared/recent-files.json');
     recoveryCopies = RecoveryCatalog('$shared/Snapshots');
-    templates = TemplateLibrary('$shared/Templates', workingFiles.access);
+    templates =
+        widget.sharedTemplates ??
+        TemplateLibrary('$shared/Templates', workingFiles.access);
     // Typing can start while local metadata loads. Preserve the startup
     // baseline now rather than treating those later edits as already saved.
     final initialWorkspace = model.workspace;
@@ -344,9 +379,18 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
               }
             })
             .whenComplete(() {
-              if (mounted) setState(() {});
+              if (mounted) {
+                widget.tab?.filesChanged();
+                setState(() {});
+              }
             });
-    sheetId = model.sheets.first['id'];
+    _spreadsheet = widget.tab?.spreadsheet ?? false;
+    final restoredSheet = widget.tab?.sheetId;
+    _sheetId =
+        restoredSheet != null &&
+            model.sheets.any((s) => s['id'] == restoredSheet)
+        ? restoredSheet
+        : model.sheets.first['id'];
     editor = q.QuillController(
       document: q.Document.fromDelta(
         documentToDelta(model.workspace['document']),
@@ -1478,7 +1522,10 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         _templateError = 'The template location could not be saved: $e';
       }
     }
-    if (mounted) setState(() {});
+    if (mounted) {
+      widget.tab?.filesChanged();
+      setState(() {});
+    }
   }
 
   /// Before an export that would lose or invalidate something, lists it and
@@ -1842,6 +1889,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       rethrow;
     }
     await workingFiles.reset(model.workspace['id'] as String, asDraft: true);
+    widget.tab?.filesChanged();
     anchor = null;
     attachedRange = null;
     assistantUi.clear();
@@ -1867,6 +1915,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       workspace: model.workspace,
       fileStates: model.snapshot['fileStates'] as Map,
     );
+    widget.tab?.filesChanged();
     anchor = null;
     attachedRange = null;
     assistantUi.clear();
@@ -1941,6 +1990,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         workspace: model.workspace,
         fileStates: initialFileStates,
       );
+      widget.tab?.filesChanged();
       spreadsheet = createdKind == 'xlsx';
       sheetId = model.sheets.first['id'];
       anchor = null;
@@ -3370,7 +3420,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                           child: GestureDetector(
                             onTap: () => guard(rename),
                             child: Text(
-                              '${model.workspace['title']}  ·  ${spreadsheet ? 'Workbook' : 'Document'}',
+                              '${widget.tab?.title ?? model.workspace['title']}  ·  ${spreadsheet ? 'Workbook' : 'Document'}',
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 13,

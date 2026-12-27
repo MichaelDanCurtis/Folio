@@ -1,0 +1,146 @@
+import 'dart:async';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:folio_native/main.dart';
+import 'package:folio_native/src/working_files.dart';
+import 'package:folio_native/src/workspace_file_commands.dart';
+import 'package:folio_native/src/workspace_tabs.dart';
+
+/// An isolated data folder with the real Flutter shell, disk and Rust engines.
+/// Only system panels and sandbox grants are substituted. Each test file that
+/// uses this harness initializes the native library once in setUpAll.
+class DesktopWorkflow {
+  DesktopWorkflow(this.tester);
+  final WidgetTester tester;
+  late final Directory root;
+  String? picked;
+  static const selector = MethodChannel('plugins.flutter.io/file_selector');
+  WorkspaceTabsState get host => tester.state(find.byType(WorkspaceTabs));
+  WorkspaceScreenState get screen =>
+      host.current.key.currentState! as WorkspaceScreenState;
+
+  Future<void> start() async {
+    tester.view.physicalSize = const Size(1440, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(fileMenuChannel, (_) async => null);
+    messenger.setMockMethodCallHandler(
+      selector,
+      (call) async => call.method == 'openFile'
+          ? (picked == null ? null : [picked])
+          : picked,
+    );
+    messenger.setMockMethodCallHandler(fileAccessChannel, (call) async {
+      if (call.method == 'release') return null;
+      final args = call.arguments as Map;
+      if (call.method == 'capture') return args['path'];
+      return {
+        'path': args['bookmark'],
+        'bookmark': args['bookmark'],
+        'lease': 'test',
+      };
+    });
+    addTearDown(() {
+      for (final channel in [fileMenuChannel, selector, fileAccessChannel]) {
+        messenger.setMockMethodCallHandler(channel, null);
+      }
+    });
+    root = Directory.systemTemp.createTempSync('folio-daily-');
+    addTearDown(() async {
+      if (find.byType(WorkspaceTabs).evaluate().isNotEmpty) await stop();
+      root.deleteSync(recursive: true);
+    });
+    await launch();
+  }
+
+  Future<void> launch() async {
+    final model = await drive(() => openWorkspaceTab(root.path, 'main'));
+    await tester.pumpWidget(
+      FolioApp(model: model, agentDirectory: '${root.path}/agent'),
+    );
+    final expected = readOpenTabs(root.path);
+    await until(
+      () =>
+          host.tabs.length == expected.ids.length &&
+          host.current.id == expected.ids[expected.active],
+    );
+    for (final tab in host.tabs) {
+      await drive(
+        () => (tab.key.currentState! as WorkspaceScreenState).filesReady,
+      );
+    }
+  }
+
+  Future<void> stop() async {
+    final models = host.tabs.map((tab) => tab.model).toList();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    for (final model in models) {
+      model.dispose();
+      await drive(model.core.close);
+    }
+  }
+
+  Future<void> until(bool Function() ready) async {
+    for (var i = 0; i < 800 && !ready(); i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 4)),
+      );
+    }
+    expect(ready(), isTrue, reason: 'The desktop operation did not complete');
+    await tester.pumpAndSettle();
+  }
+
+  Future<T> drive<T>(Future<T> Function() operation) async {
+    final done = Completer<void>();
+    late T result;
+    Object? error;
+    StackTrace? trace;
+    unawaited(
+      Future.sync(operation)
+          .then(
+            (value) {
+              result = value;
+            },
+            onError: (Object e, StackTrace st) {
+              error = e;
+              trace = st;
+            },
+          )
+          .whenComplete(done.complete),
+    );
+    await until(() => done.isCompleted);
+    if (error != null) Error.throwWithStackTrace(error!, trace!);
+    return result;
+  }
+
+  Future<void> command(WorkspaceFileCommand command) =>
+      drive(() => screen.fileCommand(command));
+
+  Future<void> select(int index) async {
+    host.select(index);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> cell(String address, String value) => drive(
+    () => screen.model.mutate({
+      'op': 'cells',
+      'cells': [
+        {'sheetId': screen.sheetId, 'address': address, 'value': value},
+      ],
+    }),
+  );
+
+  void type(String text, {int at = 0}) => screen.editor.replaceText(
+    at,
+    0,
+    text,
+    TextSelection.collapsed(offset: at + text.length),
+  );
+}

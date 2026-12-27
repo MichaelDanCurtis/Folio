@@ -316,5 +316,19 @@ void main() {
     final read = readOpenTabs(dir.path);
     expect(read.ids, ['main']);
     expect(read.active, 0);
+    for (final id in ['second', 'third']) {
+      File(workspaceTabRecoveryPath(dir.path, id)).createSync(recursive: true);
+    }
+    File('${dir.path}/tabs.json').writeAsStringSync(
+      jsonEncode({
+        'tabs': ['gone', 'main', 'second', 'third', 'second', '../outside'],
+        'active': 2,
+        'workbooks': {'second': 'sheet-2', 'gone': 'sheet-5', 'third': 12},
+      }),
+    );
+    final repaired = readOpenTabs(dir.path);
+    expect(repaired.ids, ['main', 'second', 'third']);
+    expect(repaired.active, 1);
+    expect(repaired.workbooks, {'second': 'sheet-2'});
   });
 }

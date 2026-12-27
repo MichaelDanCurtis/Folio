@@ -8,21 +8,54 @@ import 'dart:ui' show AppExitResponse;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'core.dart';
+import 'working_files.dart';
 
 const lifecycleChannel = MethodChannel('folio/lifecycle');
 
 /// One open workspace. The first tab (`main`) uses the engine's default
 /// session and the data folder's own recovery file.
-class WorkspaceTab {
+class WorkspaceTab extends ChangeNotifier {
   final String id;
   final WorkspaceModel model;
   final GlobalKey key = GlobalKey();
-  WorkspaceTab(this.id, this.model);
+  final WorkingFiles files;
+  bool spreadsheet;
+  String? sheetId;
+  WorkspaceTab(this.id, this.model, {this.spreadsheet = false, this.sheetId})
+    : files = WorkingFiles(
+        '${File(model.recoveryPath).parent.path}/working-files.json',
+      );
+
+  void filesChanged() => notifyListeners();
+
+  List<WorkingFile> get boundFiles => [
+    for (final kind in WorkingFileKind.values)
+      ?files.bound(model.workspace, kind),
+  ];
 
   String get title {
     final title = '${model.workspace['title'] ?? ''}'.trim();
-    return title.isEmpty ? 'Untitled' : title;
+    if (title.isNotEmpty && title != 'Untitled workspace') return title;
+    return files.active(model.workspace, spreadsheet)?.name ??
+        boundFiles.firstOrNull?.name ??
+        (title.isEmpty ? 'Untitled' : title);
   }
+
+  bool get hasChanges =>
+      files.workspaceId != null &&
+      files
+          .pending(
+            model.workspace,
+            model.snapshot['fileStates'] as Map? ?? {},
+            model.revision,
+          )
+          .isNotEmpty;
+
+  String get description => [
+    title,
+    for (final file in boundFiles) file.path,
+    if (hasChanges) 'Unsaved changes',
+  ].join('\n');
 }
 
 /// Where a tab keeps its recovery file.
@@ -39,31 +72,57 @@ Future<WorkspaceModel> openWorkspaceTab(String dataDirectory, String id) async {
     CoreBridge(session: id == 'main' ? null : id),
     path,
   );
-  await model.initialize();
-  // A new tab starts blank, not with the sample workspace.
-  if (fresh) await model.newWorkspace();
-  return model;
+  try {
+    await model.initialize();
+    // A new tab starts blank, not with the engine's sample workspace.
+    if (fresh) await model.newWorkspace();
+    return model;
+  } catch (_) {
+    model.dispose();
+    await model.core.close();
+    rethrow;
+  }
 }
 
 /// The tabs a data folder had open, and which was in front.
-({List<String> ids, int active}) readOpenTabs(String dataDirectory) {
+typedef OpenTabs = ({
+  List<String> ids,
+  int active,
+  Map<String, String> workbooks,
+});
+
+OpenTabs readOpenTabs(String dataDirectory) {
+  const first = (ids: ['main'], active: 0, workbooks: <String, String>{});
   try {
     final file = File('$dataDirectory/tabs.json');
-    if (!file.existsSync()) return (ids: const ['main'], active: 0);
+    if (!file.existsSync()) return first;
     final stored = jsonDecode(file.readAsStringSync()) as Map;
-    final ids = [
-      for (final id in stored['tabs'] as List? ?? const [])
+    final raw = stored['tabs'] as List;
+    final index = stored['active'] is int ? stored['active'] as int : 0;
+    final front = index >= 0 && index < raw.length ? raw[index] : null;
+    final ids = <String>{
+      for (final id in raw)
         if (id is String &&
             RegExp(r'^[a-z0-9]{1,24}$').hasMatch(id) &&
             (id == 'main' ||
                 File(workspaceTabRecoveryPath(dataDirectory, id)).existsSync()))
           id,
-    ];
-    if (ids.isEmpty) return (ids: const ['main'], active: 0);
-    final active = (stored['active'] as num?)?.toInt() ?? 0;
-    return (ids: ids, active: active.clamp(0, ids.length - 1));
+    }.toList();
+    if (ids.isEmpty) return first;
+    final views = stored['workbooks'];
+    final workbooks = <String, String>{
+      if (views is Map)
+        for (final id in ids)
+          if (views[id] is String) id: views[id] as String,
+    };
+    final active = front is String ? ids.indexOf(front) : -1;
+    return (
+      ids: ids,
+      active: active < 0 ? index.clamp(0, ids.length - 1) : active,
+      workbooks: workbooks,
+    );
   } catch (_) {
-    return (ids: const ['main'], active: 0);
+    return first;
   }
 }
 
@@ -167,7 +226,15 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
   @override
   void initState() {
     super.initState();
-    tabs.add(WorkspaceTab('main', widget.first));
+    final stored = widget.restore ? readOpenTabs(widget.dataDirectory) : null;
+    tabs.add(
+      WorkspaceTab(
+        'main',
+        widget.first,
+        spreadsheet: stored?.workbooks.containsKey('main') ?? false,
+        sheetId: stored?.workbooks['main'],
+      ),
+    );
     lifecycleChannel.setMethodCallHandler((call) async {
       if (call.method == 'prepareClose') return prepareCloseAll();
       return null;
@@ -177,15 +244,15 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
           ? AppExitResponse.exit
           : AppExitResponse.cancel,
     );
-    if (widget.restore) {
+    if (stored != null &&
+        (stored.ids.length != 1 || stored.ids.single != 'main')) {
       _busy = true;
-      unawaited(_restore().whenComplete(() => _busy = false));
+      unawaited(_restore(stored).whenComplete(() => _busy = false));
     }
   }
 
-  Future<void> _restore() async {
-    final stored = readOpenTabs(widget.dataDirectory);
-    if (stored.ids.length == 1 && stored.ids.single == 'main') return;
+  Future<void> _restore(OpenTabs stored) async {
+    final front = stored.ids[stored.active];
     final restored = <WorkspaceTab>[];
     for (final id in stored.ids) {
       if (id == 'main') {
@@ -194,7 +261,12 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
       }
       try {
         restored.add(
-          WorkspaceTab(id, await openWorkspaceTab(widget.dataDirectory, id)),
+          WorkspaceTab(
+            id,
+            await openWorkspaceTab(widget.dataDirectory, id),
+            spreadsheet: stored.workbooks.containsKey(id),
+            sheetId: stored.workbooks[id],
+          ),
         );
       } catch (_) {
         // A tab whose recovery file cannot be read stays closed; its file is
@@ -204,37 +276,42 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
     if (!mounted) {
       for (final tab in restored) {
         if (tab.id != 'main') {
+          tab.dispose();
           tab.model.dispose();
           await tab.model.core.close();
         }
       }
       return;
     }
-    // A closed first tab keeps no work (its recovery was emptied on close).
-    if (!stored.ids.contains('main') &&
+    final main = tabs.first;
+    // A closed first tab keeps no work. If its recovery isn't blank, keep it.
+    final dropMain =
+        !restored.contains(main) &&
         restored.isNotEmpty &&
-        widget.first.snapshot['blankWorkspace'] == true) {
-      widget.first.dispose();
-      setState(() {
-        tabs
-          ..clear()
-          ..addAll(restored);
-        active = stored.active.clamp(0, tabs.length - 1);
-      });
-    } else {
-      setState(() {
-        final wanted = stored.ids.contains('main')
-            ? restored
-            : [tabs.first, ...restored];
-        tabs
-          ..clear()
-          ..addAll(wanted);
-        active = stored.ids.contains('main')
-            ? stored.active.clamp(0, tabs.length - 1)
-            : 0;
-      });
-    }
+        widget.first.snapshot['blankWorkspace'] == true;
+    if (!dropMain && !restored.contains(main)) restored.insert(0, main);
+    setState(() {
+      tabs
+        ..clear()
+        ..addAll(restored);
+      final index = tabs.indexWhere((tab) => tab.id == front);
+      active = index < 0 ? 0 : index;
+    });
     _publishActive();
+    if (dropMain) {
+      await WidgetsBinding.instance.endOfFrame;
+      main.model.dispose();
+      main.dispose();
+    }
+  }
+
+  void viewChanged(WorkspaceTab tab, bool spreadsheet, String sheetId) {
+    if (!mounted || !tabs.contains(tab) || _quitPrepared) return;
+    if (tab.spreadsheet == spreadsheet && tab.sheetId == sheetId) return;
+    tab.spreadsheet = spreadsheet;
+    tab.sheetId = sheetId;
+    tab.filesChanged();
+    if (!_busy) _remember();
   }
 
   void _publishActive() {
@@ -252,7 +329,10 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
         if (!discarded.contains(tab)) tab,
     ];
     try {
-      if (open.isEmpty || (open.length == 1 && open.single.id == 'main')) {
+      if (open.isEmpty ||
+          (open.length == 1 &&
+              open.single.id == 'main' &&
+              !open.single.spreadsheet)) {
         if (file.existsSync()) file.deleteSync();
         return;
       }
@@ -262,6 +342,11 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
         jsonEncode({
           'tabs': [for (final tab in open) tab.id],
           'active': index >= 0 ? index : active.clamp(0, open.length - 1),
+          if (open.any((tab) => tab.spreadsheet))
+            'workbooks': {
+              for (final tab in open)
+                if (tab.spreadsheet) tab.id: tab.sheetId ?? '',
+            },
         }),
         flush: true,
       );
@@ -323,13 +408,29 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
 
   /// Runs Open in a new tab. A tab left blank by a cancelled Open closes.
   Future<void> openInNewTab() async {
+    final front = current;
     final tab = await newTab();
     if (tab == null) return;
-    await WidgetsBinding.instance.endOfFrame;
-    await widget.open(tab);
-    if (!mounted || !tabs.contains(tab)) return;
-    if (tab.model.snapshot['blankWorkspace'] == true) {
-      await _remove(tab);
+    _busy = true;
+    final session = tab.model.documentSession;
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      if (mounted) await widget.open(tab);
+    } finally {
+      try {
+        if (mounted && tabs.contains(tab)) {
+          if (tab.model.documentSession == session &&
+              tab.model.snapshot['blankWorkspace'] == true &&
+              tab.boundFiles.isEmpty) {
+            _select(tabs.indexOf(front));
+            await _remove(tab);
+          } else {
+            _remember();
+          }
+        }
+      } finally {
+        _busy = false;
+      }
     }
   }
 
@@ -403,6 +504,7 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
   }
 
   Future<void> _release(WorkspaceTab tab) async {
+    tab.dispose();
     tab.model.dispose();
     if (tab.id == 'main') return;
     try {
@@ -429,6 +531,9 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
   void dispose() {
     lifecycleChannel.setMethodCallHandler(null);
     _lifecycle?.dispose();
+    for (final tab in tabs) {
+      tab.dispose();
+    }
     super.dispose();
   }
 
@@ -481,10 +586,12 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
               children: [
                 for (final (index, tab) in tabs.indexed)
                   AnimatedBuilder(
-                    animation: tab.model,
+                    animation: Listenable.merge([tab, tab.model]),
                     builder: (context, _) => _TabChip(
                       key: ValueKey('workspace-tab-chip-${tab.id}'),
                       title: tab.title,
+                      description: tab.description,
+                      changed: tab.hasChanges,
                       selected: index == active,
                       onSelect: () => select(index),
                       onClose: () => unawaited(closeTab(tab)),
@@ -507,12 +614,14 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
 }
 
 class _TabChip extends StatelessWidget {
-  final String title;
-  final bool selected;
+  final String title, description;
+  final bool selected, changed;
   final VoidCallback onSelect, onClose;
   const _TabChip({
     super.key,
     required this.title,
+    required this.description,
+    required this.changed,
     required this.selected,
     required this.onSelect,
     required this.onClose,
@@ -522,35 +631,44 @@ class _TabChip extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     selected: selected,
     button: true,
-    label: title,
-    child: InkWell(
-      onTap: onSelect,
-      child: Container(
-        constraints: const BoxConstraints(minWidth: 120, maxWidth: 220),
-        padding: const EdgeInsets.only(left: 12, right: 2),
-        decoration: BoxDecoration(
-          color: selected ? const Color(0xfff8f7f3) : null,
-          border: const Border(right: BorderSide(color: Color(0xffd6d3cb))),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                title,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+    label: description,
+    child: Tooltip(
+      message: description,
+      excludeFromSemantics: true,
+      child: InkWell(
+        onTap: onSelect,
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 120, maxWidth: 220),
+          padding: const EdgeInsets.only(left: 12, right: 2),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xfff8f7f3) : null,
+            border: const Border(right: BorderSide(color: Color(0xffd6d3cb))),
+          ),
+          child: Row(
+            children: [
+              if (changed)
+                const Padding(
+                  padding: EdgeInsets.only(right: 6),
+                  child: Icon(Icons.circle, size: 7, color: Color(0xff185abd)),
+                ),
+              Expanded(
+                child: Text(
+                  title,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  ),
                 ),
               ),
-            ),
-            IconButton(
-              tooltip: 'Close tab',
-              iconSize: 13,
-              onPressed: onClose,
-              icon: const Icon(Icons.close),
-            ),
-          ],
+              IconButton(
+                tooltip: 'Close tab',
+                iconSize: 13,
+                onPressed: onClose,
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
         ),
       ),
     ),

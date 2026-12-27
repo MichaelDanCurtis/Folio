@@ -57,7 +57,15 @@ class RecentFiles {
   Future<void> _queue = Future.value();
   List<RecentFile> get entries => List.unmodifiable(_entries);
 
-  Future<void> load({String? migrateFrom}) async {
+  // All tabs use the same instance. A later tab must not reload stale disk
+  // metadata while another tab's Save or Pin is in the write queue.
+  Future<void>? _loading;
+  Future<void> load({String? migrateFrom}) {
+    if (_loaded) return Future.value();
+    return _loading ??= _load(migrateFrom).whenComplete(() => _loading = null);
+  }
+
+  Future<void> _load(String? migrateFrom) async {
     final file = File(storePath);
     if (await file.exists()) {
       final data = jsonDecode(await file.readAsString()) as Map;

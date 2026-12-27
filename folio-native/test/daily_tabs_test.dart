@@ -1,0 +1,102 @@
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:folio_native/src/core.dart';
+import 'package:folio_native/src/workspace_file_commands.dart';
+import 'package:folio_native/src/workspace_tabs.dart';
+import 'desktop_workflow.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(CoreBridge.initialize);
+  testWidgets(
+    'report and budget keep their names, pins, sheets and front tab on Quit',
+    (tester) async {
+      final app = DesktopWorkflow(tester);
+      await app.start();
+      final report = '${app.root.path}/Quarterly report.docx';
+      final budget = '${app.root.path}/Operating budget.xlsx';
+      final blank = '${app.root.path}/Blank.folio';
+      await app.drive(() => app.screen.model.saveCopy(blank));
+      app.type('Revenue and expenses');
+      app.picked = report;
+      await app.command(WorkspaceFileCommand.save);
+      expect(app.host.current.title, 'Quarterly report.docx');
+      expect(app.host.current.hasChanges, isFalse);
+      await app.command(WorkspaceFileCommand.newTab);
+      final book = app.screen;
+      await app.drive(() => book.filesReady);
+      await app.drive(() => book.switchMode(true));
+      await app.drive(() => book.model.mutate({'op': 'addSheet'}));
+      final last = book.model.sheets.last['id'] as String;
+      book.sheetId = last;
+      await app.cell('A1', '12000');
+      await app.cell('B1', '=A1*2');
+      await app.drive(book.flush);
+      expect(app.host.current.hasChanges, isTrue);
+      app.picked = budget;
+      await app.command(WorkspaceFileCommand.save);
+      expect(find.text('Quarterly report.docx'), findsOneWidget);
+      expect(find.text('Operating budget.xlsx'), findsOneWidget);
+      expect(app.host.current.hasChanges, isFalse);
+      expect(book.model.snapshot['calculated'][last]['B1'], 24000);
+      await app.select(0);
+      expect(
+        app.screen.recentFiles.entries.map((file) => file.path),
+        containsAll([report, budget]),
+      );
+      await app.drive(
+        () => app.screen.recentFiles.pin(
+          app.screen.recentFiles.entries.firstWhere(
+            (file) => file.path == budget,
+          ),
+          true,
+        ),
+      );
+      app.type('Forecast. ');
+      await app.command(WorkspaceFileCommand.save);
+      expect(book.recentFiles.entries.first.pinned, isTrue);
+      expect(book.recentFiles.entries.first.path, budget);
+      expect(File(report).lengthSync(), greaterThan(0));
+      expect(File(budget).lengthSync(), greaterThan(0));
+
+      // Cancelled Open drops just its temporary tab. An explicitly opened
+      // empty file has a location and must remain open.
+      app.picked = null;
+      await app.command(WorkspaceFileCommand.openInNewTab);
+      expect(app.host.tabs, hasLength(2));
+      expect(app.host.active, 0);
+      app.picked = blank;
+      await app.command(WorkspaceFileCommand.openInNewTab);
+      expect(app.host.tabs, hasLength(3));
+      expect(app.host.current.title, 'Blank.folio');
+      await app.command(WorkspaceFileCommand.closeTab);
+      await app.select(1);
+      final bookId = app.host.current.id;
+      expect(await app.drive(app.host.prepareCloseAll), isTrue);
+      expect(readOpenTabs(app.root.path).active, 1);
+      await app.stop();
+      await app.launch();
+      expect(app.host.current.id, bookId);
+      expect(app.screen.spreadsheet, isTrue);
+      expect(app.screen.sheetId, last);
+      expect(app.screen.model.snapshot['calculated'][last]['B1'], 24000);
+      expect(app.screen.activeWorkingFile?.path, budget);
+      expect(app.screen.recentFiles.entries.first.path, budget);
+      expect(app.screen.recentFiles.entries.first.pinned, isTrue);
+      expect(
+        app.screen.recentFiles.entries.map((f) => f.path),
+        contains(report),
+      );
+      expect(app.host.tabs.every((tab) => !tab.hasChanges), isTrue);
+      await app.select(0);
+      expect(app.screen.spreadsheet, isFalse);
+      expect(app.screen.activeWorkingFile?.path, report);
+      expect(
+        app.screen.editor.document.toPlainText(),
+        contains('Forecast. Revenue and expenses'),
+      );
+      expect(await app.drive(app.host.prepareCloseAll), isTrue);
+      expect(readOpenTabs(app.root.path).active, 0);
+    },
+  );
+}

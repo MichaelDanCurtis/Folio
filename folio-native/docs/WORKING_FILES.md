@@ -130,3 +130,21 @@ The real-engine test in `test/workspace_tabs_workspace_test.dart` exercises
 a later Cancel, a failed session write, retry, snapshot recovery, duplicate
 Quit requests and native channel routing after closing a tab. The test uses
 Flutter's platform messenger and does not qualify a macOS sandbox grant.
+
+### Finding files after a restart
+
+On first launch Folio opens a blank workspace. In an unnamed workspace, the
+tab and title bar show the working filename. A user-assigned workspace title
+takes priority. Hover over a tab for the complete locations of its linked
+files. A blue dot flags outstanding file changes in either editor.
+
+All tabs share one recent file list, pin order and template library. The local
+`tabs.json` file stores the tab order, the front tab and the IDs of worksheets
+in view. Existing lists without worksheet IDs open in Document view. Unknown
+or duplicate tab IDs are ignored. An explicitly opened blank Folio file keeps
+its own tab. Cancelling Open in New Tab returns to the prior tab.
+
+`test/daily_tabs_test.dart` writes a report and a two-sheet budget, switches
+tabs, pins the budget, checks cancellation and a blank file, and restarts the
+shell against its recovery folder. It checks names, clean state, the selected
+worksheet, the calculated result and the report text.
