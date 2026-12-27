@@ -3854,7 +3854,10 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                   Container(
                     height: 52,
                     color: officeColor,
-                    padding: const EdgeInsets.only(left: 86, right: 14),
+                    padding: const EdgeInsets.only(
+                      left: macWindowControlsWidth,
+                      right: 14,
+                    ),
                     child: Row(
                       children: [
                         const Text(

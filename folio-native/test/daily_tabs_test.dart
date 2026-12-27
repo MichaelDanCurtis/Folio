@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:folio_native/src/core.dart';
 import 'package:folio_native/src/workspace_file_commands.dart';
@@ -36,6 +37,16 @@ void main() {
       app.picked = budget;
       await app.command(WorkspaceFileCommand.save);
       expect(find.text('Quarterly report.docx'), findsOneWidget);
+      final strip = find.byKey(const ValueKey('workspace-tab-strip'));
+      final scroll = find.descendant(
+        of: strip,
+        matching: find.byType(ListView),
+      );
+      expect(tester.getTopLeft(scroll).dx, greaterThanOrEqualTo(86));
+      expect(
+        tester.getTopLeft(find.text('Quarterly report.docx')).dx,
+        greaterThanOrEqualTo(86),
+      );
       expect(find.text('Operating budget.xlsx'), findsOneWidget);
       expect(app.host.current.hasChanges, isFalse);
       expect(book.model.snapshot['calculated'][last]['B1'], 24000);
@@ -98,5 +109,6 @@ void main() {
       expect(await app.drive(app.host.prepareCloseAll), isTrue);
       expect(readOpenTabs(app.root.path).active, 0);
     },
+    variant: TargetPlatformVariant({TargetPlatform.macOS}),
   );
 }

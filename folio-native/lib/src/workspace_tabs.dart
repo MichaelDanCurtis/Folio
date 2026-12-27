@@ -12,6 +12,9 @@ import 'working_files.dart';
 
 const lifecycleChannel = MethodChannel('folio/lifecycle');
 
+/// Native window controls sit over Flutter content on macOS.
+const double macWindowControlsWidth = 86;
+
 /// One open workspace. The first tab (`main`) uses the engine's default
 /// session and the data folder's own recovery file.
 class WorkspaceTab extends ChangeNotifier {
@@ -580,6 +583,10 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
       height: 32,
       child: Row(
         children: [
+          // Keep the window controls outside the scrollable viewport so tabs
+          // cannot slide behind Close, Minimize and Zoom.
+          if (Theme.of(context).platform == TargetPlatform.macOS)
+            const SizedBox(width: macWindowControlsWidth),
           Expanded(
             child: ListView(
               scrollDirection: Axis.horizontal,
