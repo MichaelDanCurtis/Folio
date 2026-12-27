@@ -52,7 +52,7 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 | X03.08 | Move rows and columns by drag or cut/insert | M2 | Specified | — | Not built |
 | X03.09 | Group and outline rows and columns (collapse/expand) | M3 | Specified | — | Not built |
 | X03.10 | Structural edits update pivots, external links and drawings | M3 | Specified | — | Depends on X11, X12 |
-| X03.11 | Add a sheet from the sheet tabs | M1 | Implemented | `addSheet` op and tab button | Dedicated test; insert position and naming vs Excel |
+| X03.11 | Add a sheet from the sheet tabs | M1 | Automated verified | [Add, select, Undo, Redo, XLSX save and reopen](../WORKBOOK_EXPORTS.md) | Compare insertion and naming with Excel |
 
 ## X04 Cell formatting and styles
 
@@ -238,7 +238,7 @@ Coverage of Excel's catalog of 514 worksheet functions, measured by `formula_cat
 | X17.04 | XLSM and XLTM with macros preserved | M4 | Specified | — | Rejected today |
 | X17.05 | XLS (97–2003) open | M4 | Specified | — | Not built |
 | X17.06 | XLSB open and save | M4 | Specified | — | Not built |
-| X17.07 | CSV export with correct encoding and quoting | M1 | Implemented | Core CSV export (`workspace.rs`) | Tests; delimiter/locale options |
+| X17.07 | CSV export with correct encoding and quoting | M1 | Automated verified | [UTF-8, BOM, separators, escaping and spill results](../WORKBOOK_EXPORTS.md#export-a-single-sheet) | Locale-specific numbers and Excel import |
 | X17.08 | ODS open and save | M4 | Specified | — | Not built |
 | X17.09 | Per-feature compatibility matrix for workbooks | M1 | Automated verified | Rank 10: [COMPATIBILITY](COMPATIBILITY.md), generated from the engine table and checked by `compatibility_tests.rs`; the Compatibility Report lists the open file by state | Excel comparison of the Verified rows; Print waits for printing (rank 15) |
 | X17.10 | Excel-created workbooks from the corpus open, round-trip and recalculate like Excel | M1 | Automated verified | 282/291 open (the rest are 4 correct refusals and 5 over the size limit); all 282 round-trip; 99.87% of 23,120 formulas match ([CORPUS](CORPUS.md#office-created-corpus-real-files)) | The intersection and union operators; iterative calculation (X08.11); GETPIVOTDATA and HYPERLINK |

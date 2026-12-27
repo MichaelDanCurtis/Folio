@@ -12,6 +12,7 @@ enum WorkspaceFileCommand {
   saveTemplate,
   export,
   exportPdf,
+  exportCsv,
   compatibility,
   newTab,
   openInNewTab,

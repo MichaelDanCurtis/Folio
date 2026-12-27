@@ -1,4 +1,5 @@
 import 'src/compatibility_report.dart';
+import 'src/csv_export.dart';
 import 'src/document_pdf.dart' show exportDocumentPdf;
 import 'src/name_manager.dart';
 import 'src/document_case.dart' show documentText;
@@ -1540,6 +1541,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         WorkspaceFileCommand.saveCopy => saveCopy(),
         WorkspaceFileCommand.export => export(),
         WorkspaceFileCommand.exportPdf => exportPdf(),
+        WorkspaceFileCommand.exportCsv => exportCsv(),
         WorkspaceFileCommand.compatibility => compatibility(),
         WorkspaceFileCommand.newTab ||
         WorkspaceFileCommand.openInNewTab ||
@@ -2407,6 +2409,50 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       preload: (snapshot) => preloadPictures(model, snapshot),
     );
     notice('Saved ${File(path).uri.pathSegments.last}.');
+  }
+
+  Future<void> exportCsv() async {
+    await flush();
+    if (!mounted || !spreadsheet) return;
+    final id = sheetId;
+    final session = model.documentSession;
+    final revision = model.revision;
+    final sheet = currentSheet['name'] as String;
+    final options = await chooseCsvOptions(context, sheet);
+    if (!mounted || options == null) return;
+    final ext = options.extension;
+    final destination = await getSaveLocation(
+      suggestedName: '$sheet.$ext',
+      acceptedTypeGroups: [
+        XTypeGroup(label: ext.toUpperCase(), extensions: [ext]),
+      ],
+    );
+    if (destination == null || !mounted) return;
+    await flush();
+    if (!mounted ||
+        session != model.documentSession ||
+        sheetId != id ||
+        !spreadsheet ||
+        model.revision != revision) {
+      throw StateError('The sheet changed. Review it and export again.');
+    }
+    final path = destination.path.toLowerCase().endsWith('.$ext')
+        ? destination.path
+        : '${destination.path}.$ext';
+    final result = await model.core.call({
+      'op': 'exportCsv',
+      'sheetId': id,
+      'baseRevision': revision,
+      'path': path,
+      'delimiter': options.delimiter,
+      'bom': options.bom,
+      'protectText': options.protect,
+    });
+    final protected = result['protected'] as int;
+    notice(
+      'Exported $sheet to ${File(path).uri.pathSegments.last}.'
+      '${protected == 0 ? '' : ' Protected $protected text values.'}',
+    );
   }
 
   Future<void> export() async {
@@ -4051,6 +4097,11 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                           const PopupMenuItem(
                             value: WorkspaceFileCommand.exportPdf,
                             child: Text('Export PDF…'),
+                          )
+                        else
+                          const PopupMenuItem(
+                            value: WorkspaceFileCommand.exportCsv,
+                            child: Text('Export sheet as CSV or TSV…'),
                           ),
                         const PopupMenuDivider(),
                         const PopupMenuItem(

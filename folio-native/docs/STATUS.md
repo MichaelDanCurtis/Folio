@@ -39,7 +39,7 @@ States are defined in [status/README](status/README.md). `test/status_register_t
 | W17 | [Views, zoom and accessibility checking](status/word.md#w17-views-zoom-and-accessibility-checking) | 4 | 0 | 2 | 1 | 0 | 0 | 7 |
 | X01 | [Selection, editing, clipboard and fill](status/excel.md#x01-selection-editing-clipboard-and-fill) | 6 | 0 | 8 | 4 | 0 | 0 | 18 |
 | X02 | [Find, replace, Go To and navigation](status/excel.md#x02-find-replace-go-to-and-navigation) | 4 | 0 | 3 | 1 | 0 | 0 | 8 |
-| X03 | [Rows, columns and sheets](status/excel.md#x03-rows-columns-and-sheets) | 4 | 2 | 2 | 3 | 0 | 0 | 11 |
+| X03 | [Rows, columns and sheets](status/excel.md#x03-rows-columns-and-sheets) | 4 | 1 | 3 | 3 | 0 | 0 | 11 |
 | X04 | [Cell formatting and styles](status/excel.md#x04-cell-formatting-and-styles) | 4 | 0 | 7 | 2 | 0 | 0 | 13 |
 | X05 | [Views, panes and zoom](status/excel.md#x05-views-panes-and-zoom) | 4 | 0 | 1 | 1 | 0 | 0 | 6 |
 | X06 | [Sort, filter and tables](status/excel.md#x06-sort-filter-and-tables) | 5 | 0 | 1 | 4 | 0 | 0 | 10 |
@@ -53,18 +53,18 @@ States are defined in [status/README](status/README.md). `test/status_register_t
 | X14 | [What-if analysis](status/excel.md#x14-what-if-analysis) | 4 | 0 | 0 | 3 | 0 | 0 | 7 |
 | X15 | [Notes, comments, protection and sharing](status/excel.md#x15-notes-comments-protection-and-sharing) | 4 | 0 | 1 | 0 | 0 | 0 | 5 |
 | X16 | [Macros, add-ins and scripts](status/excel.md#x16-macros-add-ins-and-scripts) | 4 | 0 | 0 | 0 | 0 | 0 | 4 |
-| X17 | [Workbook format fidelity](status/excel.md#x17-workbook-format-fidelity) | 4 | 1 | 7 | 1 | 0 | 0 | 13 |
+| X17 | [Workbook format fidelity](status/excel.md#x17-workbook-format-fidelity) | 4 | 0 | 8 | 1 | 0 | 0 | 13 |
 | X18 | [Page setup, printing and PDF for workbooks](status/excel.md#x18-page-setup-printing-and-pdf-for-workbooks) | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
 | X19 | [Scale and resource limits](status/excel.md#x19-scale-and-resource-limits) | 4 | 0 | 1 | 1 | 0 | 0 | 6 |
-| **All** | | **203** | **5** | **109** | **89** | **0** | **0** | **406** |
+| **All** | | **203** | **3** | **111** | **89** | **0** | **0** | **406** |
 
 ### M1 daily report and budget
 
 | State | Requirements |
 |---|---:|
 | Specified | 7 |
-| Implemented | 3 |
-| Automated verified | 74 |
+| Implemented | 1 |
+| Automated verified | 76 |
 | Native verified | 52 |
 | Office compared | 0 |
 | Accepted | 0 |
@@ -90,7 +90,7 @@ Ordered by what blocks the M1 daily-workflow scenario (ROADMAP §6) first, then 
 | 9 | Keyboard and VoiceOver audit of the daily workflow | D04.01–D04.03 | M | Medium | The Mac |
 | 10 | Compatibility matrix and the pre-save impact report: built and automated-verified ([plan](../../docs/superpowers/plans/2026-09-26-compatibility-report.md), [matrix](status/COMPATIBILITY.md)). Left: Office comparison of the Verified rows, native checks | W16.09, X17.09, D02.17 | S | High | Office baseline (rank 1) |
 | 11 | Proofing accuracy corpus and measurement (ROADMAP §5) | W12.01, W12.04 | L | Medium | Human-reviewed corpus |
-| 12 | [Stale-context review](ASSISTANT_REVIEW.md) is automated. The live budget and grammar samples pass. Verify reconnection, cancellation and native review with the connected report. | D10.01–D10.05 | M | Medium | Live provider runs |
+| 12 | [Connected report](ASSISTANT_REVIEW.md) now covers a live selection, calculated effects, Apply and Undo. Stop, reconnect and grammar pass on the signed-in account. Verify first login and native review. | D10.01–D10.05 | M | Medium | Live provider runs |
 | 13 | Print-layout editing and page-aware layout: widow/orphan, keep rules, floating objects | W05.07–W05.08, W08.04, W01.08 | XL | Low | Risk R1 decision |
 | 14 | References: built and automated-verified ([plan](../../docs/superpowers/plans/2026-09-26-references.md)): footnotes and endnotes, captions, cross-references, tables of contents and Update Fields. Left: notes placed on pages (W11.05), TOC hyperlinks, native checks | W10.03–W10.05, W10.08, W11.01 | S | Medium | Page-aware layout (rank 13) for notes on pages |
 | 15 | Printing and PDF: document PDF export built and automated-verified ([plan](../../docs/superpowers/plans/2026-09-26-pdf-export.md)). Left: the system print dialog (D05.02), tagged tables and lists (D05.07), workbooks (X18) | D05.02, D05.06–D05.07, X18 | L | Medium | The Mac for printing |
@@ -133,6 +133,7 @@ ROADMAP §7 asks for the highest-risk dependencies to be evaluated early. "Evalu
 
 | Date | Change |
 |---|---|
+| 2026-12-27 | X03.11 and X17.07 moved to Automated verified after [sheet tab, workbook reopen and text export tests](WORKBOOK_EXPORTS.md). The [connected report](ASSISTANT_REVIEW.md) now includes formula previews and validation. |
 | 2026-12-27 | D10.05 moved to Automated verified. [Source review](ASSISTANT_REVIEW.md) freezes the selection, verifies source calculations before Apply, and offers an explicit refresh. The M1 counts now use the same rows as the family totals. |
 | 2026-10-30 | Window frame (D01.09): the window reopens where it was left. It was centred after the autosaved frame was restored, and AppKit moved a frame saved on a display without focus onto the focused one; the saved frame is now applied directly while it is on a screen, and the title-bar style no longer shortens it by 32 pt each launch. D01.09 to Native verified. |
 | 2026-09-26 | Native checks on the owner's Mac ([NATIVE_CHECKS_2026-09](NATIVE_CHECKS_2026-09.md)), packaged 0.82 build on macOS 27.0 with Xcode 27.0: D01.07, D05.05, W10.03, W10.04, W10.05, W10.08, X09.02 and X09.05 to Native verified. D01.09 failed (the window frame is not restored) and D05.04 failed (the PDF drops the TOC dot leaders). Word and Excel are not installed on that Mac, so the Office baseline and comparisons are still open. The build now targets arm64 with macOS 12.0 as the minimum, because Xcode 27 rejects 10.15 and Flutter 3.44.7's universal build check. |

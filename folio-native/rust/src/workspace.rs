@@ -1,4 +1,5 @@
 mod assistant;
+mod csv;
 use crate::change_set::ChangeSet;
 use crate::formula::{address, parse_address, COLS, ROWS};
 use crate::json_patch::{Key, Op};
@@ -124,16 +125,6 @@ fn bind_rules(sheets: &mut Value, projection: &Value) {
 }
 fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str, String> {
     v[key].as_str().ok_or(format!("Missing {key}"))
-}
-fn cells(sheet: &Value) -> HashMap<String, String> {
-    sheet["cells"]
-        .as_object()
-        .map(|c| {
-            c.iter()
-                .map(|(a, v)| (a.clone(), v.as_str().unwrap_or("").into()))
-                .collect()
-        })
-        .unwrap_or_default()
 }
 fn document_with_settings(document: &Value, previous: &Value) -> Result<Value, String> {
     let mut next = document.clone();
@@ -4165,45 +4156,7 @@ impl Core {
             "exportHtml" => Ok(
                 json!({"text":format!("<!doctype html><meta charset=\"utf-8\"><title>{}</title><style>body{{max-width:760px;margin:60px auto;font:18px/1.7 Georgia}}table{{border-collapse:collapse}}td,th{{border:1px solid #ccc;padding:8px}}</style>{}",esc(self.workspace["title"].as_str().unwrap()),html(&self.resolved_document()?))}),
             ),
-            "exportCsv" => {
-                let id = text(&r, "sheetId")?;
-                let s = self.workspace["sheets"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .find(|s| s["id"] == id)
-                    .ok_or("Sheet not found")?;
-                let c = cells(s);
-                let used: Vec<_> = c
-                    .iter()
-                    .filter(|(_, v)| !v.is_empty())
-                    .map(|(a, _)| parse_address(a).unwrap())
-                    .collect();
-                let maxr = used.iter().map(|p| p.0).max().unwrap_or(0);
-                let maxc = used.iter().map(|p| p.1).max().unwrap_or(0);
-                if (maxr + 1).saturating_mul(maxc + 1) > 2_000_000 {
-                    return Err(
-                        "CSV export exceeds two million cells; use XLSX for sparse sheets.".into(),
-                    );
-                }
-                let mut lines = vec![];
-                for row in 0..=maxr {
-                    let mut fields = vec![];
-                    for col in 0..=maxc {
-                        let v = self.calculator.values[id][address(row, col)].clone();
-                        let s = v.as_str().map(String::from).unwrap_or_else(|| {
-                            v.as_f64().map(|n| n.to_string()).unwrap_or_default()
-                        });
-                        fields.push(if s.contains([',', '"', '\n', '\r']) {
-                            format!("\"{}\"", s.replace('"', "\"\""))
-                        } else {
-                            s
-                        });
-                    }
-                    lines.push(fields.join(","));
-                }
-                Ok(json!({"text":lines.join("\r\n")}))
-            }
+            "exportCsv" => self.export_csv(&r),
             "exportPdf" => {
                 // PDF export (D05.04, D05.05): the pages the app laid out.
                 let bytes = crate::pdf_export::write(&r)?;
