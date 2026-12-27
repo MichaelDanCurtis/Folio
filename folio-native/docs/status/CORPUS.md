@@ -91,7 +91,11 @@ The next run improved the match count from 23,099 to 23,102 with unchanged impor
 | Workbook | Differences | Remaining investigation |
 |---|---:|---|
 | `clone_sheet.xlsx` | 16 | Formulas such as `L10-(-4,3)` use a comma where the file format expects a decimal point. Formulas → Error Checking offers corrections for review. [The Flutter test](../../test/formula_problems_workspace_test.dart) applied all 16 to a copy and verified the saved results. The original stays in the strict count. |
-| `57535.xlsx` | 2 | Iterative calculations on circular references |
+| `57535.xlsx` | 2 | Iteration converges within the workbook setting. Strict cached results differ by about 0.00007326 each. |
+
+**Circular formulas.** The workbook in `57535.xlsx` enables iteration. Folio starts at zero and uses sheet, row and column order. After five steps the largest change was 0.00066. E5 and E6 reached 1.33326 and 7.33326. Excel saved 1.33333326 and 7.33333326. The comparison retains both differences. The report records iteration settings and convergence separately. [Microsoft describes the default limits](https://support.microsoft.com/en-gb/excel/remove-or-allow-a-circular-reference-in-excel) and [how Office uses the change threshold](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/9a86ba92-3c7d-4538-a7ae-4c262aab614d).
+
+Under **Formulas → Calculation Options** the user can visit the first loop, enable or disable iteration, and set the workbook's limits. The status bar distinguishes convergence, a step limit and unsupported loops. A step limit leaves the last numeric values visible. Dynamic references, array formulas, ranges, names, conditional expressions and volatile calculations in loops remain outside the supported subset. The [round-trip test](../../rust/src/iteration_tests.rs) changes an input and checks both the saved and recalculated values on a copy. Run `cargo test --release iteration_tests -- --include-ignored` from `rust/` after fetching the samples.
 
 **Refusals.** Three files contain a DTD, three have a bad checksum, and five exceed the 32 MB workspace limit. The first two categories each contain one Word file and two Excel files. All five large workspaces are Excel files. No reader protections were relaxed.
 

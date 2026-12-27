@@ -202,7 +202,7 @@ pub(super) fn apply(
     }
     validate(&next["sheets"])?;
     let mut calculator = crate::calculation::WorkbookCalculator::default();
-    calculator.sync_calendar(&next["sheets"], date1904);
+    calculator.sync_workspace(next, date1904, None);
     if let Some(error) = calculator.error {
         return Err(error);
     }

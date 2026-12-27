@@ -200,6 +200,7 @@ pub struct Model<'a> {
     /// Explicit, ephemeral filter results supplied by the host. Reinstall after sheet structure changes.
     pub(crate) filtered_rows: HashMap<u32, std::collections::HashSet<i32>>,
     pub(crate) pivot_views: Vec<crate::pivot::PivotView>,
+    pub(crate) iteration: crate::iteration::Iteration,
     /// A Rust internal representation of an Excel workbook
     pub workbook: Workbook,
     /// A list of parsed formulas
@@ -1713,6 +1714,7 @@ impl<'a> Model<'a> {
                 if let Some(state) = self.cells.get(&key) {
                     match state {
                         CellState::Evaluating => {
+                            self.iteration.encounter(cell_reference);
                             return CalcResult::new_error(
                                 Error::CIRC,
                                 cell_reference,
@@ -1987,6 +1989,7 @@ impl<'a> Model<'a> {
             calculation_clock: None,
             filtered_rows: HashMap::new(),
             pivot_views: Vec::new(),
+            iteration: Default::default(),
             workbook,
             parsed_formulas,
             shared_strings,
@@ -3323,6 +3326,20 @@ impl<'a> Model<'a> {
     /// Phase 2 evaluates every remaining formula in natural order.  Because all spill areas have
     /// already been written, regular cells always read the correct spill values.
     pub fn evaluate(&mut self) {
+        self.iteration.reset();
+        self.evaluate_pass(&[]);
+        if self.iteration.requested() {
+            let fixed = self.solve_cycles();
+            // Recalculate ordinary dependents (including IFERROR and spills)
+            // once, with solved feedback cells held at their final values.
+            if !fixed.is_empty() {
+                self.evaluate_pass(&fixed);
+            }
+        }
+        self.evaluate_conditional_formatting();
+    }
+
+    fn evaluate_pass(&mut self, fixed: &[CellReferenceIndex]) {
         let formulas = self.collect_formula_cells();
 
         let n = self.spill_cells.len();
@@ -3335,6 +3352,10 @@ impl<'a> Model<'a> {
             retry = false;
             self.cells.clear();
             self.support.clear();
+            self.iteration.clear_pending();
+            for c in fixed {
+                self.cells.insert((c.sheet, c.row, c.column), CellState::Evaluated);
+            }
             self.clear_variable_stack();
             self.clear_lambdas();
 
@@ -3369,7 +3390,6 @@ impl<'a> Model<'a> {
         for cell in formulas {
             self.evaluate_cell(cell);
         }
-        self.evaluate_conditional_formatting();
     }
 
     /// Removes the content of every cell in the range but leaves the style.

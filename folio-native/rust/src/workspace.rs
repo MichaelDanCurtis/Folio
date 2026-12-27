@@ -437,6 +437,7 @@ impl Core {
             n["sheets"] = sheets.clone();
             n["officeWorkbook"] =
                 json!({"packageId":id,"sourceId":id,"baseline":sheets,"report":report});
+            crate::iteration::hydrate(&mut n["officeWorkbook"], &package);
         }
         validate(&n)?;
         self.packages.insert(id, Arc::new(package));
@@ -479,7 +480,7 @@ impl Core {
         };
         stage("sync.calc", || {
             self.calculator
-                .sync_changes(&self.workspace["sheets"], date1904, hint)
+                .sync_workspace(&self.workspace, date1904, hint)
         });
         // Overlays depend on calculated values, which change only when the
         // calculator's generation or error state does, and on the rules.
@@ -684,7 +685,7 @@ impl Core {
         let file_states = stage("snapshot.file_states", || self.file_states());
         stage(
             "snapshot.build",
-            || json!({"blankWorkspace":blank,"fileStates":file_states,"workspace":self.workspace,"calculated":self.calculator.values,"formatted":self.calculator.display.values,"spills":self.calculator.spill_ranges(),"conditionalWarnings":self.conditional_warnings,"date1904":self.calculator.display.date1904,"calculationError":self.calculator.error,"cellErrorCounts":self.error_counts(),"canUndo":self.history.can_undo(),"canRedo":self.history.can_redo(),"evaluatedCells":self.calculator.generation,"localCalendarDay":self.calculator.clock.map(|c|c.local_day),"localUtcOffset":self.calculator.clock.map(|c|c.offset_seconds),"rows":ROWS,"columns":COLS,"epoch":self.epoch}),
+            || json!({"blankWorkspace":blank,"fileStates":file_states,"workspace":self.workspace,"calculated":self.calculator.values,"formatted":self.calculator.display.values,"spills":self.calculator.spill_ranges(),"conditionalWarnings":self.conditional_warnings,"date1904":self.calculator.display.date1904,"calculationError":self.calculator.error,"cellErrorCounts":self.error_counts(),"iteration":self.calculator.iteration_status(&self.workspace["sheets"]),"canUndo":self.history.can_undo(),"canRedo":self.history.can_redo(),"evaluatedCells":self.calculator.generation,"localCalendarDay":self.calculator.clock.map(|c|c.local_day),"localUtcOffset":self.calculator.clock.map(|c|c.offset_seconds),"rows":ROWS,"columns":COLS,"epoch":self.epoch}),
         )
     }
     /// The published state as changes from the state the caller holds, when
@@ -734,7 +735,7 @@ impl Core {
         }
         let mut set = json!({
             "canUndo":self.history.can_undo(),"canRedo":self.history.can_redo(),
-            "evaluatedCells":self.calculator.generation,"calculationError":self.calculator.error,"cellErrorCounts":self.error_counts(),
+            "evaluatedCells":self.calculator.generation,"calculationError":self.calculator.error,"cellErrorCounts":self.error_counts(),"iteration":self.calculator.iteration_status(&self.workspace["sheets"]),
             "date1904":self.calculator.display.date1904,
             "localCalendarDay":self.calculator.clock.map(|c|c.local_day),
             "localUtcOffset":self.calculator.clock.map(|c|c.offset_seconds),
@@ -904,6 +905,63 @@ impl Core {
         let mut pkg = source.clone();
         crate::builtin_styles::materialize_document(&mut next["document"], &mut pkg)
     }
+    fn edit_workbook_metadata(
+        &mut self,
+        change: impl FnOnce(&mut crate::office::Package, &Value) -> Result<(),String>,
+    ) -> Result<Value,String> {
+        // Bake the current edits into a package (a new one for a
+        // workbook made in Folio), then write the workbook settings.
+        let mut next = self.workspace.clone();
+        let pkg = self.workspace["officeWorkbook"]["packageId"]
+            .as_str()
+            .and_then(|id| self.packages.get(id))
+            .map(AsRef::as_ref);
+        let bytes = crate::xlsx::export_spilled(
+            &self.workspace["sheets"],
+            &self.calculator.values,
+            &self.calculator.cell_errors,
+            &self.calculator.spill_ranges(),
+            pkg,
+            self.workspace["officeWorkbook"].get("baseline"),
+        )?;
+        let mut updated = crate::office::Package::from_bytes(bytes)?;
+        change(&mut updated, &next["sheets"])?;
+        crate::xlsx_tables::bind_paths(
+            &mut next["sheets"],
+            &crate::xlsx::import(&updated)?.0,
+            true,
+        )?;
+        // A setting change can change results even when no input cell changed.
+        crate::iteration::hydrate(&mut next["officeWorkbook"], &updated);
+        let mut calc = crate::calculation::WorkbookCalculator::default();
+        calc.names = crate::xlsx_names::read(&updated, &next["sheets"]);
+        calc.clock_override = self.calculator.clock;
+        calc.sync_workspace(&next, self.calculator.date1904, None);
+        if let Some(error) = calc.error { return Err(error) }
+        updated =
+            crate::office::Package::from_bytes(crate::xlsx::export_recalculated_spilled(
+                &next["sheets"],
+                &calc.values,
+                &calc.cell_errors,
+                &calc.spill_ranges(),
+                &updated,
+                &next["sheets"],
+            )?)?;
+        updated.original = updated.bytes()?;
+        let id = format!(
+            "package-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        crate::file_state::replace_package(&mut next, "officeWorkbook", &id);
+        next["officeWorkbook"]["baseline"] = next["sheets"].clone();
+        validate(&next)?;
+        self.packages.insert(id, Arc::new(updated));
+        self.commit(next)
+    }
+
     /// Commits `next` after applying a package-level edit to the current
     /// file: the edit sees the package as exported now, and `next` is rebased
     /// on the edited package. Without a source package, just commits.
@@ -948,7 +1006,7 @@ impl Core {
                 adopted.contains(&"officeStyles"),
             )?;
             let mut calc = crate::calculation::WorkbookCalculator::default();
-            calc.sync_calendar(&next["sheets"], self.calculator.date1904);
+            calc.sync_workspace(&next, self.calculator.date1904, None);
             updated = crate::office::Package::from_bytes(crate::xlsx::export_recalculated(
                 &next["sheets"],
                 &calc.values,
@@ -1841,6 +1899,9 @@ impl Core {
         }
         match op {
             "prepareLayoutEdit" => {
+                if r["edit"]["op"] == "setIteration" && r["edit"]["baseEpoch"] != self.epoch {
+                    return Err("The workbook changed. Reopen Calculation Options.".into());
+                }
                 let goal_seek = if r["edit"]["op"] == "goalSeekAccept" {
                     let search = self
                         .goal_seek
@@ -1866,6 +1927,7 @@ impl Core {
                     edit["op"].as_str(),
                     Some(
                         "cells"
+                            | "setIteration"
                             | "scenarioShow"
                             | "scenarioSummary"
                             | "recalculate"
@@ -1949,7 +2011,13 @@ impl Core {
                 if !goal_seek.as_ref().is_some_and(|g| g.unchanged) {
                     // Its own response is discarded; don't build a snapshot.
                     staged.quiet = true;
-                    let edited = staged.dispatch(edit.clone());
+                    let mut staged_edit = edit.clone();
+                    // This request was pinned to the live epoch above. The
+                    // staging core intentionally has a different epoch.
+                    if staged_edit["op"] == "setIteration" {
+                        staged_edit["baseEpoch"] = json!(staged.epoch);
+                    }
+                    let edited = staged.dispatch(staged_edit);
                     staged.quiet = false;
                     edited?;
                 }
@@ -2119,6 +2187,16 @@ impl Core {
                     self.commit_journal(pending.staged.workspace, journal)
                 }
             }
+            "setIteration" => {
+                if r["workspaceId"] != self.workspace["id"] || r["baseRevision"] != self.workspace["revision"] || r["baseEpoch"] != self.epoch {
+                    return Err("The workbook changed. Reopen Calculation Options.".into());
+                }
+                let settings = crate::iteration::Settings::request(&r)?;
+                if settings == crate::iteration::Settings::from_workspace(&self.workspace) {
+                    return Ok(self.snapshot());
+                }
+                self.edit_workbook_metadata(|pkg,_| crate::iteration::write(pkg,settings))
+            }
             "recalculate" | "refreshCalendar" => {
                 if op == "recalculate" {
                     self.calculator.invalidate();
@@ -2178,56 +2256,7 @@ impl Core {
                     .map(|s| s["name"].as_str().unwrap_or("").to_string())
                     .collect();
                 edit.apply(&names, &sheet_names)?;
-                // Bake the current edits into a package (a new one for a
-                // workbook made in Folio), then write the name into it.
-                let mut next = self.workspace.clone();
-                let pkg = self.workspace["officeWorkbook"]["packageId"]
-                    .as_str()
-                    .and_then(|id| self.packages.get(id))
-                    .map(AsRef::as_ref);
-                let bytes = crate::xlsx::export_spilled(
-                    &self.workspace["sheets"],
-                    &self.calculator.values,
-                    &self.calculator.cell_errors,
-                    &self.calculator.spill_ranges(),
-                    pkg,
-                    self.workspace["officeWorkbook"].get("baseline"),
-                )?;
-                let mut updated = crate::office::Package::from_bytes(bytes)?;
-                crate::name_manager::write(&mut updated, &next["sheets"], &edit)?;
-                crate::xlsx_tables::bind_paths(
-                    &mut next["sheets"],
-                    &crate::xlsx::import(&updated)?.0,
-                    true,
-                )?;
-                // Formulas using the name now have other results (#NAME? once
-                // it is deleted). The cell values are unchanged, so an export
-                // returns the package as is: write the new results into it.
-                let mut calc = crate::calculation::WorkbookCalculator::default();
-                calc.names = crate::xlsx_names::read(&updated, &next["sheets"]);
-                calc.sync_calendar(&next["sheets"], self.calculator.date1904);
-                updated =
-                    crate::office::Package::from_bytes(crate::xlsx::export_recalculated_spilled(
-                        &next["sheets"],
-                        &calc.values,
-                        &calc.cell_errors,
-                        &calc.spill_ranges(),
-                        &updated,
-                        &next["sheets"],
-                    )?)?;
-                updated.original = updated.bytes()?;
-                let id = format!(
-                    "package-{}",
-                    SystemTime::now()
-                        .duration_since(UNIX_EPOCH)
-                        .unwrap()
-                        .as_nanos()
-                );
-                crate::file_state::replace_package(&mut next, "officeWorkbook", &id);
-                next["officeWorkbook"]["baseline"] = next["sheets"].clone();
-                validate(&next)?;
-                self.packages.insert(id, Arc::new(updated));
-                self.commit(next)
+                self.edit_workbook_metadata(|pkg,sheets| crate::name_manager::write(pkg, sheets, &edit))
             }
             "definedNames" => {
                 let sheets = self.workspace["sheets"].clone();
@@ -2318,6 +2347,7 @@ impl Core {
                     .as_str()
                     .and_then(|id| packages.get(id))
                 {
+                    crate::iteration::hydrate(&mut w["officeWorkbook"], pkg);
                     crate::xlsx_styles::hydrate(&mut w, pkg)?;
                     for key in ["sheets", "baseline"] {
                         let sheets = if key == "sheets" {
@@ -3567,7 +3597,7 @@ impl Core {
                 }
                 crate::xlsx_tables::bind_paths(&mut next["sheets"], &projection, true)?;
                 let mut calc = crate::calculation::WorkbookCalculator::default();
-                calc.sync_calendar(&next["sheets"], self.calculator.date1904);
+                calc.sync_workspace(&next, self.calculator.date1904, None);
                 updated = crate::office::Package::from_bytes(crate::xlsx::export_recalculated(
                     &next["sheets"],
                     &calc.values,
@@ -3846,7 +3876,7 @@ impl Core {
                         }
                     }
                     let mut calc = crate::calculation::WorkbookCalculator::default();
-                    calc.sync_calendar(&next["sheets"], self.calculator.date1904);
+                    calc.sync_workspace(&next, self.calculator.date1904, None);
                     let bytes = crate::xlsx::export(
                         &next["sheets"],
                         &calc.values,
@@ -4019,7 +4049,7 @@ impl Core {
                         }
                     }
                     let mut calc = crate::calculation::WorkbookCalculator::default();
-                    calc.sync_calendar(&next["sheets"], self.calculator.date1904);
+                    calc.sync_workspace(&next, self.calculator.date1904, None);
                     // Include moved notes and metadata even if the row values
                     // compare equal, as can happen when sorting duplicate rows.
                     updated.original = updated.bytes()?;

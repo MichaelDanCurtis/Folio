@@ -69,7 +69,7 @@ impl Core {
         let mut calc = crate::calculation::WorkbookCalculator::default();
         calc.names = self.calculator.names.clone();
         calc.clock_override = self.calculator.clock;
-        calc.sync_calendar(&next["sheets"], self.calculator.date1904);
+        calc.sync_workspace(&next, self.calculator.date1904, None);
         if calc.error.is_some() || self.calculator.error.is_some() {
             return Err("Resolve the workbook calculation error before changing cells.".into());
         }

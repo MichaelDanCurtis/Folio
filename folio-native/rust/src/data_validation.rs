@@ -349,7 +349,7 @@ pub(crate) fn check_with(
         calc
     } else {
         local = WorkbookCalculator::default();
-        local.sync_calendar(&candidate["sheets"], date1904);
+        local.sync_workspace(candidate, date1904, None);
         &mut local
     };
     if let Some(error) = &calc.error {

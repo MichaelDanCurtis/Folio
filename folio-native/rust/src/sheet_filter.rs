@@ -189,7 +189,7 @@ pub fn structural(
         // cannot be silently interpreted as matching every record.
         if updated["filters"] != old["filters"] {
             let mut calc = crate::calculation::WorkbookCalculator::default();
-            calc.sync_calendar(&next["sheets"], date1904);
+            calc.sync_workspace(&next, date1904, None);
             if let Some(e) = calc.error {
                 return Err(e);
             }

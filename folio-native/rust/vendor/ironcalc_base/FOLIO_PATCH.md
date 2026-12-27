@@ -389,3 +389,15 @@ GETPIVOTDATA resolves one measure against visible labels and saved totals in a
 rectangular view, records its worksheet dependencies, and returns #REF! for
 unsupported or ambiguous requests. Metadata stays outside IronCalc's workbook
 schema. Folio tests cover both new sheets and original Excel packages.
+
+### Circular calculations
+
+Iteration is disabled unless the workbook or user explicitly enables it.
+The normal evaluator detects back edges. A bounded dependency graph in
+iteration.rs orders scalar numeric components by prerequisite, then sheet, row
+and column. Each component starts at zero. The per-run limits are 4,096 graph
+vertices, 65,536 syntax nodes and two million node evaluations. Failed loops
+retain the unmodified result. A step limit publishes the last result with a
+warning. One final pass refreshes dependents while holding solved cells fixed.
+Five tests in that module cover defaults, re-entry, convergence, failures,
+independent cycles, cross-sheet references, spills and the work budget.

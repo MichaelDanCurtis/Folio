@@ -17,6 +17,8 @@ struct FormulaPosition {
 /// changed inputs. IronCalc owns Excel-style formula parsing and evaluation.
 pub struct WorkbookCalculator {
     pub(crate) date1904: bool,
+    iteration: crate::iteration::Settings,
+    iteration_report: ironcalc_base::iteration::Report,
     pub(crate) clock: Option<CalculationClock>,
     pub(crate) clock_override: Option<CalculationClock>,
     force: bool,
@@ -54,6 +56,8 @@ impl Default for WorkbookCalculator {
     fn default() -> Self {
         Self {
             date1904: false,
+            iteration: Default::default(),
+            iteration_report: Default::default(),
             clock: None,
             clock_override: None,
             force: false,
@@ -111,6 +115,7 @@ impl WorkbookCalculator {
             "en",
         )?;
         model.set_date1904(self.date1904);
+        model.set_iteration_options(self.iteration.options())?;
         if let Some(clock) = self.clock {
             model.set_calculation_clock(clock.millis, clock.offset_seconds)?;
         }
@@ -203,27 +208,40 @@ impl WorkbookCalculator {
     pub fn sync(&mut self, sheets: &Value) {
         self.sync_calendar(sheets, false);
     }
+    pub fn sync_workspace(
+        &mut self,
+        workspace: &Value,
+        date1904: bool,
+        hint: Option<&[(usize, String)]>,
+    ) {
+        let settings = crate::iteration::Settings::from_workspace(workspace);
+        if self.iteration != settings {
+            self.iteration = settings;
+            self.force = true;
+        }
+        self.sync_changes(&workspace["sheets"], date1904, hint);
+    }
+
+    pub fn iteration_status(&self, sheets: &Value) -> Value {
+        self.iteration.status(&self.iteration_report, sheets)
+    }
+
     pub fn invalidate(&mut self) {
         self.force = true;
     }
     /// Brings the model up to date with `sheets`, finding changed inputs by
     /// comparing every cell.
+    #[cfg(test)]
     pub fn sync_calendar(&mut self, sheets: &Value, date1904: bool) {
         self.sync_changes(sheets, date1904, None);
     }
-    /// Like `sync_calendar`, but when `hint` is given only those cells can
-    /// have changed input since the last sync, so the rest are not compared.
     /// Changes whenever the calculator evaluates (values, errors or the
     /// calculation clock may have changed).
     pub fn version(&self) -> (u64, u64) {
         (self.instance, self.updates)
     }
-    pub fn sync_changes(
-        &mut self,
-        sheets: &Value,
-        date1904: bool,
-        hint: Option<&[(usize, String)]>,
-    ) {
+    /// When a hint is given only those cells can have changed input.
+    pub(crate) fn sync_changes(&mut self, sheets: &Value, date1904: bool, hint: Option<&[(usize, String)]>) {
         let result = self.update(sheets, date1904, hint);
         if result.is_err() {
             self.updates += 1;
@@ -428,7 +446,9 @@ impl WorkbookCalculator {
         }
         model.set_calculation_clock(clock.millis, clock.offset_seconds)?;
         crate::perf_stages::record("calc.set", started);
+        model.set_iteration_options(self.iteration.options())?;
         crate::perf_stages::time("calc.evaluate", || model.evaluate());
+        self.iteration_report = model.iteration_report().clone();
         let started = Instant::now();
         // Only edited cells and formulas can hold a new value after evaluation.
         // The other cells an array formula fills hold its values.

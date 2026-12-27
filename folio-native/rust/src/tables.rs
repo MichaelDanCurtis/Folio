@@ -696,7 +696,7 @@ pub fn structural(
     }
     if !refilter_ids.is_empty() {
         let mut calc = crate::calculation::WorkbookCalculator::default();
-        calc.sync_calendar(&next["sheets"], date1904);
+        calc.sync_workspace(&next, date1904, None);
         let sheet_id = next["sheets"][si]["id"].as_str().unwrap().to_string();
         if let Some(tables) = next["sheets"][si]
             .get_mut("tables")

@@ -218,7 +218,7 @@ fn volatile_cells(core: &mut Core) -> std::collections::HashSet<(String, String)
 
 /// Formula cells whose recomputed value differs from Excel's cache, and the
 /// number compared.
-fn formula_differences(core: &mut Core) -> (usize, Vec<String>) {
+fn formula_differences(core: &mut Core) -> (usize, Vec<String>, Value) {
     let volatile = volatile_cells(core);
     let snapshot = core.snapshot();
     let mut compared = 0;
@@ -248,7 +248,7 @@ fn formula_differences(core: &mut Core) -> (usize, Vec<String>) {
             }
         }
     }
-    (compared, differences)
+    (compared, differences, snapshot["iteration"].clone())
 }
 
 /// Words in the body of a Word document's XML: w:t text, not deleted text
@@ -346,7 +346,11 @@ fn office_corpus() {
         }
         let before = content(&core, kind);
         if kind == "xlsx" {
-            let (compared, differences) = formula_differences(&mut core);
+            let (compared, differences, iteration) = formula_differences(&mut core);
+            // Record convergence independently of the ordinary strict comparison.
+            if iteration["first"].is_object() || iteration["settings"]["enabled"] == true {
+                result["iteration"] = iteration;
+            }
             formulas += compared;
             formula_differences_total += differences.len();
             if !differences.is_empty() {

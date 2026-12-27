@@ -8,6 +8,7 @@ import 'src/document_pictures.dart' show preloadPictures;
 import 'src/document_page_preview.dart';
 import 'src/formula_inspector.dart';
 import 'src/formula_problems.dart';
+import 'src/iteration.dart';
 import 'src/goal_seek_dialog.dart';
 import 'src/scenario_manager.dart';
 import 'src/watch_window.dart';
@@ -3203,6 +3204,33 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   int get sheetErrorCount =>
       (model.snapshot['cellErrorCounts'] as Map?)?[sheetId] as int? ?? 0;
 
+  Future<void> showIterationOptions() async {
+    if (!spreadsheet || _leavingWorkspace) return;
+    final opened = model.documentEpoch;
+    bool active() =>
+        mounted &&
+        !_leavingWorkspace &&
+        spreadsheet &&
+        opened == model.documentEpoch;
+    await flush();
+    if (!mounted || !active()) return;
+    final epoch = model.snapshot['epoch'];
+    final target = await showDialog<Map>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => IterationDialog(model: model),
+    );
+    if (!active()) return;
+    if (target != null && model.snapshot['epoch'] == epoch) {
+      setState(() => sheetId = target['sheetId']);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!active() || model.snapshot['epoch'] != epoch) return;
+      final (row, column) = parseCell(target['address']);
+      await sheetKey.currentState?.select(row, column, extend: false);
+    }
+    if (active()) sheetKey.currentState?.gridFocus.requestFocus();
+  }
+
   Future<void> showFormulaProblems() async {
     if (!spreadsheet || _leavingWorkspace) return;
     final id = sheetId, opened = model.documentEpoch;
@@ -4395,6 +4423,12 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                 label: const Text('Error Checking'),
               ),
               TextButton.icon(
+                key: const Key('calculation-options-button'),
+                onPressed: () => guard(showIterationOptions),
+                icon: const Icon(Icons.tune_outlined, size: 18),
+                label: const Text('Calculation Options'),
+              ),
+              TextButton.icon(
                 key: const Key('name-manager-button'),
                 onPressed: () => guard(() async {
                   await flush();
@@ -4970,6 +5004,29 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                   style: const TextStyle(fontSize: 9, color: muted),
                 ),
               ),
+            if (spreadsheet)
+              if (model.snapshot['iteration'] case final Map iteration)
+                if (iterationLabel(iteration) case final String label)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 10),
+                    child: Tooltip(
+                      message: iterationDescription(iteration),
+                      child: InkWell(
+                        key: const Key('status-iteration'),
+                        onTap: () => guard(showIterationOptions),
+                        child: Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: label == 'Converged'
+                                ? officeColor
+                                : const Color(0xffa84919),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
             const SizedBox(width: 20),
             Text(
               'Revision ${model.revision}',

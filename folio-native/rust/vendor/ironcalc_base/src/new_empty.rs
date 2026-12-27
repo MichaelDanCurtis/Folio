@@ -683,6 +683,7 @@ impl<'a> Model<'a> {
             calculation_clock: None,
             filtered_rows: HashMap::new(),
             pivot_views: Vec::new(),
+            iteration: Default::default(),
             workbook,
             shared_strings: HashMap::new(),
             parsed_formulas,
