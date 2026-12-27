@@ -54,11 +54,11 @@ fn typed_text_and_logicals_count_as_excel_counts_them() {
         "=STDEV(TRUE,FALSE,TRUE)",
         "=DEVSQ(\"1\",\"2\",2)",
     ]);
-    for (got, want) in
-        close
-            .iter()
-            .zip([0.7071067811865476, 0.5773502691896258, 0.6666666666666666])
-    {
+    for (got, want) in close.iter().zip([
+        std::f64::consts::FRAC_1_SQRT_2,
+        0.5773502691896258,
+        0.6666666666666666,
+    ]) {
         assert!(
             (got.as_f64().unwrap() - want).abs() < 1e-12,
             "{got} vs {want}"
