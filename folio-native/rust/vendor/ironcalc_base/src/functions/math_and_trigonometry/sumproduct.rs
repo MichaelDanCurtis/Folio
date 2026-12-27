@@ -47,6 +47,20 @@ impl<'a> Model<'a> {
                 ref_cols = Some(cols);
             }
 
+            // Folio: Excel treats a one-cell reference as a scalar here.
+            // A text cell, even numeric-looking text, gives #VALUE!. Text
+            // in a larger array continues to count as zero.
+            if rows == 1
+                && cols == 1
+                && matches!(arg, Node::RangeKind { .. } | Node::ReferenceKind { .. })
+                && matches!(&arr[0][0], ArrayNode::String(_))
+            {
+                return CalcResult::new_error(
+                    Error::VALUE,
+                    cell,
+                    "SUMPRODUCT received a text cell".to_string(),
+                );
+            }
             // Coerce to f64: non-numeric → 0.0, errors propagate.
             let mut num_arr: Vec<Vec<f64>> = Vec::with_capacity(rows);
             for row in &arr {

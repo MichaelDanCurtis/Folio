@@ -31,6 +31,16 @@ impl<'a> Model<'a> {
                     }
                 },
                 CalcResult::Number(n) => values.push(n),
+                // Folio: Excel's MODE rejects a blank supplied as a direct
+                // cell argument. Empty cells inside ranges are still ignored.
+                CalcResult::EmptyCell if matches!(arg, Node::ReferenceKind { .. }) => {
+                    return Err(CalcResult::new_error(
+                        Error::VALUE,
+                        cell,
+                        "MODE received an empty cell".to_string(),
+                    ));
+                }
+                error @ CalcResult::Error { .. } => return Err(error),
                 CalcResult::EmptyCell | CalcResult::EmptyArg => {}
                 _ => {}
             }

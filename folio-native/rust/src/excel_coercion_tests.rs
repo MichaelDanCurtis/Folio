@@ -81,3 +81,36 @@ fn paired_sums_and_empty_statistics_follow_excel() {
         assert_eq!(&got, want, "{f}");
     }
 }
+
+#[test]
+fn scalar_and_range_arguments_match_excel_without_discarding_errors() {
+    let formulas = [
+        "2",
+        "'4",
+        "2",
+        "=SUMPRODUCT(A2:A2,A1:A1)",
+        "=SUMPRODUCT(A1:A2,A1:A2)",
+        "=SUMPRODUCT(A1:A1,A3:A3)",
+        "=MODE(A1,2,B1)",
+        "=MODE(A1:B1,2)",
+        "=MODE(A1,2,1/0)",
+        "=T(A1:A3)",
+        "=T(A2)",
+        "=T(1/0)",
+    ];
+    let result = results(&formulas);
+    let expected = [
+        json!("#VALUE!"),
+        json!(4.0),
+        json!(4.0),
+        json!("#VALUE!"),
+        json!(2.0),
+        json!("#DIV/0!"),
+        json!(""),
+        json!("4"),
+        json!("#DIV/0!"),
+    ];
+    for (i, value) in expected.iter().enumerate() {
+        assert_eq!(&result[i + 3], value, "{}", formulas[i + 3]);
+    }
+}

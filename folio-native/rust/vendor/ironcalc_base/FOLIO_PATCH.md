@@ -342,3 +342,12 @@ anchor. The two-phase spill dependency loop, recursion and conditional
 formatting still run. Value reads borrow the stored cell. The adapter in
 `rust/src/calculation.rs` checks numerical results while inspecting spill
 sizes so unchanged numbers do not require a second lookup and conversion.
+
+### Legacy scalar and range arguments
+
+Excel's saved FormulaEvalTestData results distinguish a direct empty MODE
+argument from a blank inside a range. A one-cell SUMPRODUCT text reference
+also returns #VALUE!, while a text entry in a larger array counts as zero.
+The T function accepts a range without inserting an implicit @ on import.
+Explicit @ and ordinary text cells retain their original meanings. See
+`excel_coercion_tests.rs` and `legacy_formula_tests.rs` in Folio.

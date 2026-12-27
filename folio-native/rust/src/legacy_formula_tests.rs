@@ -185,6 +185,8 @@ fn range_arguments_keep_their_ranges() {
         "=SUM(CHOOSE(2,A1:A5,B1:B5))",
         "=ISFORMULA(A1:A5)",
         "=FORMULATEXT(A1:A5)",
+        "=T(A1:A5)",
+        "=T(B2:G2)",
         "=SHEET(A1:A5)",
         "=SHEETS(A1:A5)",
     ] {
