@@ -31,6 +31,23 @@ The independent reader checks the ZIP checksums, the exact comment location, the
 
 The 2026-12-27 run passed all these checks. Microsoft's Open XML SDK reported zero Microsoft 365 schema errors for both exports. Flutter test fonts affect line wrapping. The PDF check covers page breaks and extractable content only.
 
+## Independent edits and reimport
+
+The Microsoft Open XML SDK 3.5.1 writes copies of both files. It changes a December list item, adds a second comment, clears the Sales filter and changes Sales C13 from 21,200 to 21,300. It deliberately removes the cached results of all 39 Summary formulas. The previous Folio visibility metadata remains in the file, so reimport must prefer the current filter over the stale record.
+
+The SDK validated both edited files against the Microsoft 365 schema with zero errors. Reopening them in Folio restored the two comments, the edited list, 12 pages, five sheets, visible Sales rows and input validation. Folio recalculated December net to 2,700, annual net to 44,500 and variance to −15,500. Neither input changed during the test. The two synthetic files under `test/fixtures/daily-exchange` are the regression fixtures.
+
+After the commands above, use a new output directory for the copies.
+
+```sh
+dotnet "$out/openxml/bin/FolioOpenXml/release/FolioOpenXml.dll" \
+  --edit-daily-copies "$out/files" "$out/edited"
+FOLIO_EDITED_INPUT="$out/edited" FOLIO_CORE_PATH="$PWD/rust/target/release/libfolio_core.dylib" \
+  flutter test --no-pub test/daily_workflow_test.dart --plain-name 'M1 Microsoft Open XML'
+```
+
+A separate experiment with openpyxl 3.1.5 dropped the visibility extension and introduced one schema error in its new default font. That experiment is excluded from the fixtures. The original Folio workbook passed validation.
+
 ## Office comparison still required
 
 Record the [Office baseline](status/OFFICE_BASELINE.md). Open copies in Word and Excel. Check for repair prompts, layout differences, the comment range, individual table cells, filter and validation dialogs, and recalculated totals. In Word, reply to the comment and edit the December follow-up. In Excel, clear the filter and change Sales C13 from 21,200 to 21,300. Expect December net of 2,700, annual net of 44,500 and variance of −15,500. Save as new files and open both in Folio. Compare print previews, PDF output, focus and accessibility separately. Keep the original files and record Office build numbers and hashes for the return files.

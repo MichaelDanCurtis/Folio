@@ -2,6 +2,12 @@ using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Validation;
 using System.Text.Json;
+if (args.Length > 0 && args[0] == "--edit-daily-copies") {
+    if (args.Length != 3)
+        throw new ArgumentException("Use --edit-daily-copies <source> <fresh-directory>.");
+    args = DailyCopies.Make(args[1], args[2]);
+}
+
 var results = new List<object>();
 var invalid = false;
 foreach (var file in args) {

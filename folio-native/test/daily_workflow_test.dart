@@ -209,7 +209,10 @@ Future<void> _report(DesktopWorkflow app) async {
   await app.drive(app.screen.flush);
 }
 
-Future<void> _checkReport(DesktopWorkflow app) async {
+Future<void> _checkReport(DesktopWorkflow app, {bool external = false}) async {
+  String task(String month) => external && month == 'December'
+      ? 'Confirm December invoices and receipts.'
+      : 'Confirm $month invoices.';
   final model = app.screen.model;
   final raw = app.tester.state<q.QuillRawEditorState>(
     find.byType(q.QuillRawEditor),
@@ -237,12 +240,17 @@ Future<void> _checkReport(DesktopWorkflow app) async {
     }
   }
   expect(bullets, [
-    for (final month in _months) ...[
-      'Confirm $month invoices.',
-      'Review staffing costs.',
-    ],
+    for (final month in _months) ...[task(month), 'Review staffing costs.'],
   ]);
-  final comment = documentComments(doc).single;
+  final comments = documentComments(doc);
+  expect(comments, hasLength(external ? 2 : 1));
+  if (external) {
+    final other = comments.singleWhere((c) => c['start'] != 3);
+    expect(other['messages'][0]['author'], 'Finance');
+    expect(other['messages'][0]['text'], 'Include receipts.');
+    expect(other['end'] - other['start'], task('December').length);
+  }
+  final comment = comments.singleWhere((c) => c['start'] == 3);
   expect(comment['start'], 3);
   expect(comment['end'], 11);
   expect(comment['messages'][0]['text'], 'Check the sales figures.');
@@ -255,7 +263,7 @@ Future<void> _checkReport(DesktopWorkflow app) async {
     for (var i = 0; i < 12; i++) {
       final page = layout.pages[i].visibleText.replaceAll(RegExp(r'\s+'), ' ');
       expect(page, contains('${_months[i]} operating review'));
-      expect(page, contains('Confirm ${_months[i]} invoices.'));
+      expect(page, contains(task(_months[i])));
       expect(page, contains('${5000 - 200 * (i + 1)} dollars'));
     }
   } finally {
@@ -353,7 +361,7 @@ Future<void> _budget(DesktopWorkflow app) async {
   await app.drive(book.flush);
 }
 
-Future<void> _checkBudget(DesktopWorkflow app) async {
+Future<void> _checkBudget(DesktopWorkflow app, {bool external = false}) async {
   final book = app.screen;
   final model = book.model;
   expect(
@@ -366,16 +374,22 @@ Future<void> _checkBudget(DesktopWorkflow app) async {
   final sales = model.sheets[1];
   final calculated = model.snapshot['calculated'][summary['id']];
   for (var i = 1; i <= 12; i++) {
+    final adjustment = external && i == 12 ? 100 : 0;
     expect(sales['cells']['A${i + 1}'], '$i');
-    expect(sales['cells']['C${i + 1}'], '${20000 + i * 100}');
-    expect(calculated['C${i + 1}'], 5000 - i * 200);
+    expect(sales['cells']['C${i + 1}'], '${20000 + i * 100 + adjustment}');
+    expect(calculated['C${i + 1}'], 5000 - i * 200 + adjustment);
   }
   expect(calculated['B14'], 60000);
-  expect(calculated['C14'], 44400);
-  expect(calculated['D14'], -15600);
-  expect(sales['autoFilter']['filteredRows'], [
-    for (var i = 5; i <= 13; i++) i,
-  ]);
+  expect(calculated['C14'], external ? 44500 : 44400);
+  expect(calculated['D14'], external ? -15500 : -15600);
+  if (external) {
+    expect(sales['autoFilter']['filteredRows'], isEmpty);
+    expect(sales['hiddenRows'] ?? [], isEmpty);
+  } else {
+    expect(sales['autoFilter']['filteredRows'], [
+      for (var i = 5; i <= 13; i++) i,
+    ]);
+  }
   final version = model.revision;
   await app.drive(
     () => expectLater(
@@ -397,6 +411,36 @@ Future<void> _checkBudget(DesktopWorkflow app) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(CoreBridge.initialize);
+  testWidgets(
+    'M1 Microsoft Open XML SDK copies restore review anchors, filters and uncached formulas',
+    (tester) async {
+      final app = DesktopWorkflow(tester);
+      await app.start();
+      final folder =
+          Platform.environment['FOLIO_EDITED_INPUT'] ??
+          'test/fixtures/daily-exchange';
+      final report = File(
+        '$folder/Edited.docx',
+      ).copySync('${app.root.path}/Edited.docx');
+      final budget = File(
+        '$folder/Edited.xlsx',
+      ).copySync('${app.root.path}/Edited.xlsx');
+      final originalReport = report.readAsBytesSync();
+      final originalBudget = budget.readAsBytesSync();
+      app.picked = report.path;
+      await app.command(WorkspaceFileCommand.open);
+      expect(app.screen.activeWorkingFile?.path, report.path);
+      await _checkReport(app, external: true);
+      app.picked = budget.path;
+      await app.command(WorkspaceFileCommand.openInNewTab);
+      expect(app.screen.activeWorkingFile?.path, budget.path);
+      await _checkBudget(app, external: true);
+      expect(await app.drive(app.host.prepareCloseAll), isTrue);
+      expect(report.readAsBytesSync(), originalReport);
+      expect(budget.readAsBytesSync(), originalBudget);
+    },
+    variant: TargetPlatformVariant({TargetPlatform.macOS}),
+  );
   testWidgets(
     'M1 daily report and budget survive Save As, Quit, restart and Office reimport',
     (tester) async {
