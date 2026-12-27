@@ -4062,16 +4062,18 @@ impl Core {
                 self.commit(next)
             }
             "propose" => {
-                self.check_assistant_targets(&r["proposal"])?;
-                self.proposed(&r["proposal"])?;
+                let (_, preview) = self.assistant_candidate(&r["proposal"], true)?;
                 let mut p = r["proposal"].clone();
+                p.as_object_mut().unwrap().remove("_calculationPreview");
+                if let Some(preview) = preview {
+                    p["_calculationPreview"] = preview;
+                }
                 p["_workspaceId"] = self.workspace["id"].clone();
                 p["_calculationGeneration"] = json!(self.calculator.generation);
                 Ok(p)
             }
             "apply" => {
-                self.check_assistant_targets(&r["proposal"])?;
-                let n = self.proposed(&r["proposal"])?;
+                let (n, _) = self.assistant_candidate(&r["proposal"], false)?;
                 self.commit_document(n, r["proposal"].get("textEdits"))
             }
             "undo" | "redo" => {

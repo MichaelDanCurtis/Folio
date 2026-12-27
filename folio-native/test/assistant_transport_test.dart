@@ -83,6 +83,19 @@ void main() {
         await Future.wait([agent.connect(), agent.connect()]);
         expect(agent.signedIn, isTrue);
         expect(server.events.where((e) => e['started'] == true), hasLength(1));
+        expect(
+          server.events.first['options'],
+          containsAll([
+            'app-server',
+            '--stdio',
+            'apps',
+            'shell_tool',
+            'hooks',
+            'memories',
+            'web_search="disabled"',
+            'mcp_servers={}',
+          ]),
+        );
         await agent.send('first');
         await until(() => !agent.busy);
         expect(agent.messages.last.text, 'This arrived first');

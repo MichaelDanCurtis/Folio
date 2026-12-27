@@ -284,6 +284,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   final _reviews = Map<Map<String, dynamic>, ProposalReview>.identity();
   AssistantRequest? _request, _blocked;
   bool _sending = false, _applying = false, _wasAgentBusy = false;
+  bool _reviewingAssistantForms = false;
   ({GrammarScope scope, String prompt})? _refreshedGrammar;
 
   void _clearReviews() {
@@ -291,6 +292,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     proposals.clear();
     _request = _blocked = null;
     _refreshedGrammar = null;
+    _reviewingAssistantForms = false;
   }
 
   bool _spreadsheet = false, restoring = false;
@@ -681,12 +683,28 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       _request = null;
     }
     _wasAgentBusy = agent.busy;
+    if (assistantUi.surfaces.isEmpty) _reviewingAssistantForms = false;
     setState(() {});
+    _scrollAssistant();
+  }
+
+  void _scrollAssistant() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (chatScroll.hasClients) {
-        chatScroll.jumpTo(chatScroll.position.maxScrollExtent);
+      if (!mounted || !chatScroll.hasClients || _reviewingAssistantForms) {
+        return;
       }
+      chatScroll.jumpTo(chatScroll.position.maxScrollExtent);
     });
+  }
+
+  void _toggleAssistantForms() {
+    if (!chatScroll.hasClients) return;
+    setState(() => _reviewingAssistantForms = !_reviewingAssistantForms);
+    if (_reviewingAssistantForms) {
+      chatScroll.jumpTo(chatScroll.position.minScrollExtent);
+    } else {
+      _scrollAssistant();
+    }
   }
 
   void _proofreadingChanged() {
@@ -1301,6 +1319,18 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
           },
         ]);
       }
+      if (args['linkedBlock'] != null && args['textEdits'] is List) {
+        // The engine appends the live block after the exact passage edit.
+        // Journal its logical object + newline at the *old* body length. A
+        // Quill offset would be incorrect for an earlier embedded table.
+        final end = DocumentBookmarkIndex(
+          model.workspace['document'],
+        ).text.length;
+        args['textEdits'] = [
+          ...args['textEdits'],
+          {'start': end, 'end': end, 'text': '\uFFFC\n'},
+        ];
+      }
       args['_calculationGeneration'] = request.generation;
       args['_workspaceId'] = request.workspaceId;
       final p = await model.core.call({'op': 'propose', 'proposal': args});
@@ -1375,7 +1405,8 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       }
       final edit = Map.of(p)
         ..remove('_status')
-        ..remove('_selectionBefore');
+        ..remove('_selectionBefore')
+        ..remove('_calculationPreview');
       if (review.corrections case final choices?) {
         // Always rebuild the checked subset against the original request.
         // An unchecked edit cannot leak in through the full proposal draft.
@@ -2765,6 +2796,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       }
       _blocked = null;
       _refreshedGrammar = null;
+      _reviewingAssistantForms = false;
       if (prompt.text.trim() == text) prompt.clear();
       await agent.send(text, proofreadOnly: grammar != null);
     } finally {
@@ -4829,12 +4861,32 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
             children: [
               const Icon(Icons.auto_awesome_outlined, size: 19, color: accent),
               const SizedBox(width: 10),
-              const Text(
-                'Assistant',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+              const Expanded(
+                child: Text(
+                  'Assistant',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                ),
               ),
               const SizedBox(width: 9),
-              _badge('BETA'),
+              if (assistantUi.surfaces.isEmpty)
+                _badge('BETA')
+              else ...[
+                TextButton(
+                  key: const Key('show-assistant-forms'),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(44, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                  ),
+                  onPressed: _toggleAssistantForms,
+                  child: Text(
+                    _reviewingAssistantForms
+                        ? 'Latest reply'
+                        : 'Forms (${assistantUi.surfaces.length})',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -5204,6 +5256,13 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
               style: const TextStyle(fontSize: 12, height: 1.5),
             ),
             const SizedBox(height: 10),
+            if (status == 'pending' &&
+                conflict == null &&
+                p['_calculationPreview'] is Map)
+              CalculationReview(
+                preview: p['_calculationPreview'],
+                onOpen: openSource,
+              ),
             ExpansionTile(
               initiallyExpanded: choices != null,
               tilePadding: EdgeInsets.zero,
@@ -5241,12 +5300,21 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                     style: const TextStyle(fontSize: 12, height: 1.5),
                   ),
                 ],
-                if (p['linkedBlock'] != null && conflict == null)
+                if (p['linkedBlock'] != null && conflict == null) ...[
+                  if (p['_calculationPreview'] != null)
+                    const Text(
+                      'Current source before applying changes',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   WorkbookBlock(
                     model: model,
                     attributes: p['linkedBlock'],
                     onOpen: openSource,
                   ),
+                ],
                 if (p['replaceDocument'] != null) ...[
                   const Text(
                     'Replace all document content and formatting:',

@@ -298,6 +298,17 @@ pub fn choices(
 /// Check only the cell being entered. Existing invalid cells and later changes
 /// to precedents remain editable; validation is not a recalculation constraint.
 pub fn check(candidate: &Value, request: &Value, date1904: bool) -> Result<Value, String> {
+    check_with(candidate, request, date1904, None)
+}
+
+/// A grouped edit can reuse its own, already evaluated candidate for every
+/// target. Never evaluate individual inputs against a partially changed sheet.
+pub(crate) fn check_with(
+    candidate: &Value,
+    request: &Value,
+    date1904: bool,
+    calculated: Option<&mut WorkbookCalculator>,
+) -> Result<Value, String> {
     let sheet = candidate["sheets"]
         .as_array()
         .unwrap()
@@ -333,8 +344,14 @@ pub fn check(candidate: &Value, request: &Value, date1904: bool) -> Result<Value
     }
     let id = source["id"].as_str().unwrap();
     let kind = rule["type"].as_str().unwrap_or("none");
-    let mut calc = WorkbookCalculator::default();
-    calc.sync_calendar(&candidate["sheets"], date1904);
+    let mut local;
+    let calc = if let Some(calc) = calculated {
+        calc
+    } else {
+        local = WorkbookCalculator::default();
+        local.sync_calendar(&candidate["sheets"], date1904);
+        &mut local
+    };
     if let Some(error) = &calc.error {
         return Err(error.clone());
     }
@@ -404,7 +421,7 @@ pub fn check(candidate: &Value, request: &Value, date1904: bool) -> Result<Value
             _ => return Err("Unknown validation comparison".into()),
         })
     };
-    let (valid, reason) = match evaluate(&mut calc) {
+    let (valid, reason) = match evaluate(calc) {
         Ok(v) => (v, None),
         Err(e) => (
             false,

@@ -37,6 +37,117 @@ impl Core {
         Ok(data)
     }
 
+    /// Evaluate one isolated candidate. Checking a proposal must not consume an
+    /// Undo slot, publish calculated values, or advance the live generation.
+    pub(super) fn assistant_candidate(
+        &self,
+        proposal: &Value,
+        preview: bool,
+    ) -> Result<(Value, Option<Value>), String> {
+        self.check_assistant_targets(proposal)?;
+        let next = self.proposed(proposal)?;
+        // Do not present a draft whose exact text journal cannot be undone.
+        // Apply checks it again through the normal document history path.
+        if let Some(exact) = proposal.get("textEdits").filter(|_| preview) {
+            crate::document_bookmarks::inverse_edits(
+                &self.workspace["document"],
+                &next["document"],
+                exact,
+            )?;
+        }
+        let Some(cells) = proposal["cells"].as_array().filter(|c| !c.is_empty()) else {
+            return Ok((next, None));
+        };
+        if !preview
+            && next["sheets"].as_array().unwrap().iter().all(|s| {
+                s["extendedDataValidations"] != true
+                    && crate::data_validation::rules(s).next().is_none()
+            })
+        {
+            return Ok((next, None));
+        }
+        let mut calc = crate::calculation::WorkbookCalculator::default();
+        calc.names = self.calculator.names.clone();
+        calc.clock_override = self.calculator.clock;
+        calc.sync_calendar(&next["sheets"], self.calculator.date1904);
+        if calc.error.is_some() || self.calculator.error.is_some() {
+            return Err("Resolve the workbook calculation error before changing cells.".into());
+        }
+        let mut inputs: HashMap<&str, HashSet<String>> = HashMap::new();
+        for cell in cells {
+            let id = text(cell, "sheetId")?;
+            let at = text(cell, "address")?.to_uppercase();
+            // Proposals have no validation override. Even an explicit
+            // allowInvalid field must not silence a stop or warning prompt.
+            let entry = json!({"sheetId":id,"address":at});
+            let checked = crate::data_validation::check_with(
+                &next,
+                &entry,
+                self.calculator.date1904,
+                Some(&mut calc),
+            )?;
+            super::entry_allowed(&checked, &entry).map_err(|e| format!("{id}!{at} — {e}"))?;
+            if preview {
+                inputs.entry(id).or_default().insert(at);
+            }
+        }
+        let effects = preview.then(|| self.assistant_effects(&next, &calc, &inputs));
+        Ok((next, effects))
+    }
+
+    /// Scan populated results, including removed spill followers. Count the
+    /// full impact but send only a bounded sample to the review panel. Errors
+    /// take priority, followed by dependent results, then direct inputs.
+    fn assistant_effects(
+        &self,
+        next: &Value,
+        calc: &crate::calculation::WorkbookCalculator,
+        inputs: &HashMap<&str, HashSet<String>>,
+    ) -> Value {
+        const LIMIT: usize = 20;
+        let mut buckets = [Vec::new(), Vec::new(), Vec::new()];
+        let mut count = 0;
+        let mut errors = 0;
+        for sheet in next["sheets"].as_array().unwrap() {
+            let id = sheet["id"].as_str().unwrap();
+            let before = &self.calculator.values[id];
+            let after = &calc.values[id];
+            let added = after
+                .as_object()
+                .into_iter()
+                .flat_map(|m| m.keys())
+                .filter(|at| before.get(*at).is_none());
+            let existing = before.as_object().into_iter().flat_map(|m| m.keys());
+            for at in existing.chain(added) {
+                let was_error = self.calculator.cell_errors[id][at] == true;
+                let is_error = calc.cell_errors[id][at] == true;
+                if before[at] == after[at] && was_error == is_error {
+                    continue;
+                }
+                count += 1;
+                let direct = inputs.get(id).is_some_and(|set| set.contains(at));
+                let priority = if is_error {
+                    errors += 1;
+                    0
+                } else if !direct {
+                    1
+                } else {
+                    2
+                };
+                let bucket = &mut buckets[priority];
+                if bucket.len() < LIMIT {
+                    bucket.push(json!({
+                        "sheetId":id,"sheetName":sheet["name"],"address":at,
+                        "before":before[at],"after":after[at],
+                        "beforeError":was_error,"afterError":is_error,"direct":direct,
+                    }));
+                }
+            }
+        }
+        let changes: Vec<Value> = buckets.into_iter().flatten().take(LIMIT).collect();
+        json!({"count":count,"errors":errors,"changes":changes})
+    }
+
     pub(super) fn check_assistant_targets(&self, p: &Value) -> Result<(), String> {
         if p.get("_calculationGeneration")
             .is_some_and(|g| g.as_u64() != Some(self.calculator.generation))
@@ -136,6 +247,106 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn before_and_after_totals_do_not_change_the_document_until_apply() {
+        let mut c = Core::new();
+        let before = c.workspace.clone();
+        let generation = c.calculator.generation;
+        let p = c
+            .dispatch(json!({"op":"propose","proposal":{
+                "baseRevision":before["revision"],"summary":"Revise the plan",
+                "appendParagraphs":["Revised plan is 20600."],
+                "_calculationPreview":{"count":9999},
+                "cells":[{"sheetId":"budget","address":"b4","value":"3000"}]
+            }}))
+            .unwrap();
+        assert_eq!(c.workspace, before);
+        assert_eq!(c.calculator.generation, generation);
+        assert_eq!(c.calculator.values["budget"]["B9"], 20000.0);
+        let results = &p["_calculationPreview"];
+        assert_eq!(results["errors"], 0);
+        let changed = results["changes"].as_array().unwrap();
+        assert_eq!(results["count"], changed.len());
+        let total = changed.iter().find(|r| r["address"] == "B9").unwrap();
+        assert_eq!(total["direct"], false);
+        assert_eq!(total["before"], 20000.0);
+        assert_eq!(total["after"], 20600.0);
+        assert!(changed
+            .iter()
+            .any(|r| r["direct"] == true && r["address"] == "B4"));
+        let applied = c.dispatch(json!({"op":"apply","proposal":p})).unwrap();
+        assert_eq!(applied["calculated"]["budget"]["B9"], total["after"]);
+        assert_ne!(applied["workspace"]["document"], before["document"]);
+        let undo = c.dispatch(json!({"op":"undo"})).unwrap();
+        assert_eq!(undo["workspace"]["document"], before["document"]);
+        assert_eq!(undo["calculated"]["budget"]["B9"], 20000.0);
+    }
+
+    #[test]
+    fn preview_counts_all_effects_prioritizes_errors_and_reports_vanished_spills() {
+        let mut c = Core::new();
+        let mut cells = (1..=24)
+            .map(|row| json!({"sheetId":"budget","address":format!("M{row}"),"value":"=$L$1*2"}))
+            .collect::<Vec<_>>();
+        for (at, value) in [("L1", "3"), ("O1", "=SEQUENCE(L1)"), ("P1", "=5/(L1-1)")] {
+            cells.push(json!({"sheetId":"budget","address":at,"value":value}));
+        }
+        c.dispatch(json!({"op":"cells","cells":cells})).unwrap();
+        assert_eq!(c.calculator.values["budget"]["O3"], 3.0);
+        let p = c
+            .dispatch(json!({"op":"propose","proposal":{
+                "baseRevision":c.workspace["revision"],"summary":"Shrink the series",
+                "cells":[{"sheetId":"budget","address":"L1","value":"1"}]
+            }}))
+            .unwrap();
+        let impact = &p["_calculationPreview"];
+        // One direct change, 24 formulas, two removed followers and one error.
+        assert_eq!(impact["count"], 28);
+        assert_eq!(impact["changes"].as_array().unwrap().len(), 20);
+        assert_eq!(impact["errors"], 1);
+        assert_eq!(impact["changes"][0]["address"], "P1");
+        assert_eq!(impact["changes"][0]["afterError"], true);
+        assert_eq!(impact["changes"][0]["after"], "#DIV/0!");
+        assert_eq!(c.calculator.values["budget"]["O3"], 3.0);
+        assert_ne!(c.calculator.cell_errors["budget"]["P1"], true);
+    }
+
+    #[test]
+    fn proposal_cannot_bypass_validation_and_checks_the_whole_candidate() {
+        let mut c = Core::new();
+        c.dispatch(
+            json!({"op":"dataValidation","sheetId":"budget","baseRevision":c.workspace["revision"],
+            "range":"H1:H2","action":"set","rule":{"type":"whole","operator":"lessThanOrEqual",
+            "formula1":"$G$1","showErrorMessage":true,"errorStyle":"warning"}}),
+        )
+        .unwrap();
+        let before = c.workspace.clone();
+        let mut proposal = json!({
+            "baseRevision":before["revision"],"summary":"Check limits","appendParagraphs":["New plan"],
+            "allowInvalid":true,
+            "cells":[{"sheetId":"budget","address":"G1","value":"10"},
+                     {"sheetId":"budget","address":"H1","value":"5"},
+                     {"sheetId":"budget","address":"h2","value":"11","allowInvalid":true}]
+        });
+        let edit = json!({"op":"apply","proposal":proposal});
+        for req in [
+            json!({"op":"propose","proposal":proposal}),
+            edit.clone(),
+            json!({"op":"prepareLayoutEdit","edit":edit}),
+        ] {
+            let error = c.dispatch(req).unwrap_err();
+            assert!(error.contains("H2"), "{error}");
+            assert_eq!(before, c.workspace);
+        }
+        proposal["cells"][0]["value"] = json!("11");
+        let checked = c
+            .dispatch(json!({"op":"propose","proposal":proposal}))
+            .unwrap();
+        c.dispatch(json!({"op":"apply","proposal":checked}))
+            .unwrap();
+        assert_eq!(c.calculator.values["budget"]["H2"], 11.0);
+    }
+
     #[test]
     fn recalculation_invalidates_an_approved_revision_even_in_a_layout_edit() {
         let mut c = Core::new();

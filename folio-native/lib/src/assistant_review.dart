@@ -208,6 +208,88 @@ List<String> sourceComparison(
   ];
 }
 
+/// Only the engine can supply this read-only sample. The open action navigates
+/// to the current worksheet without committing the proposed inputs.
+class CalculationReview extends StatelessWidget {
+  const CalculationReview({
+    super.key,
+    required this.preview,
+    required this.onOpen,
+  });
+  final Map preview;
+  final void Function(String, String) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final count = preview['count'] as int;
+    final changes = preview['changes'] as List;
+    final errors = preview['errors'] as int;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        key: const Key('calculation-preview'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            count == 0
+                ? 'No calculated values would change'
+                : '$count ${count == 1 ? 'value' : 'values'} would change',
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+          if (errors > 0)
+            Text(
+              '$errors ${errors == 1 ? 'result would be an error' : 'results would be errors'}.',
+              style: const TextStyle(fontSize: 12, color: Color(0xffa3312a)),
+            ),
+          if (count > 0)
+            Text(
+              'Current → proposed · raw values${count > changes.length ? ' · ${changes.length} shown' : ''}',
+              style: const TextStyle(fontSize: 11, color: Color(0xff616161)),
+            ),
+          for (final change in changes.cast<Map>()) _result(change),
+          if (count > 0)
+            const Text(
+              'Time-based and random formulas can change again when applied.',
+              style: TextStyle(fontSize: 10, color: Color(0xff616161)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _result(Map change) {
+    final label = "${change['sheetName']}!${change['address']}";
+    final before = _shown(change['before'], null, null, change['beforeError']);
+    final after = _shown(change['after'], null, null, change['afterError']);
+    final input = change['direct'] == true;
+    final warning = change['afterError'] == true;
+    return TextButton(
+      key: ValueKey("effect-${change['sheetId']}-${change['address']}"),
+      style: TextButton.styleFrom(
+        foregroundColor: warning
+            ? const Color(0xffa3312a)
+            : const Color(0xff185abd),
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 3),
+      ),
+      onPressed: () => onOpen(change['sheetId'], change['address']),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$label · ${input ? 'Input' : 'Calculated'}',
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+          ),
+          Text(
+            '$before → $after',
+            style: const TextStyle(fontSize: 12, height: 1.45),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class SourceReview extends StatelessWidget {
   const SourceReview({
     super.key,

@@ -38,7 +38,7 @@ def call(identifier, name="read_workspace", **extra):
     })
 
 
-record({"started": True})
+record({"started": True, "options": sys.argv[1:]})
 for line in sys.stdin:
     request = json.loads(line)
     method = request.get("method")

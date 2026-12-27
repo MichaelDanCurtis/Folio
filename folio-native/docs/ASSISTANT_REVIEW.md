@@ -50,10 +50,37 @@ The opt-in provider checks in `test/live_agent_test.dart` and `test/live_grammar
 
 With the pinned Codex 0.154.0 runtime the signed-in account listed a different default from the unavailable model selected at thread startup. Folio now retains configured models listed by OpenAI and uses the account catalog's visible default when necessary. Other providers are left alone. This applies only to this assistant thread. It does not edit account or CLI settings.
 
-The two synthetic provider tests passed after the change. The budget sample called all four tools, created the preview surface, kept the workspace unchanged before Apply, moved the total from 20,000 to 20,600 and restored it on Undo. The grammar sample corrected a spelling error and an article while keeping bold text, $25,000 and the untouched paragraph. This checks one example of each workflow. A larger, independently reviewed quality corpus is still needed.
+The original two synthetic provider tests passed after the change. The budget sample called all four tools, created the preview surface, kept the workspace unchanged before Apply, moved the total from 20,000 to 20,600 and restored it on Undo. The grammar sample corrected a spelling error and an article while keeping bold text, $25,000 and the untouched paragraph. This checks one example of each workflow. A larger, independently reviewed quality corpus is still needed.
 
 ```sh
 FOLIO_CODEX_PATH="$PWD/runtime/package/vendor/aarch64-apple-darwin/bin/codex" \
   flutter test --no-pub --dart-define=FOLIO_LIVE_TEST=true --concurrency=1 \
-  test/live_agent_test.dart test/live_grammar_test.dart test/live_stop_test.dart
+  test/live_agent_test.dart test/live_grammar_test.dart test/live_stop_test.dart test/live_connected_report_test.dart
 ```
+
+## What changes in the workbook
+
+A proposal that edits cells runs through an isolated copy of Folio's calculation engine. The preview counts changed values across sheets and shows up to 20 examples, with changed errors first and dependent results ahead of inputs. Click a result to inspect its cell. The numbers are raw calculated values. Random and time-dependent results can change on another calculation. Input edits are also listed under **Review changes**. A linked table in this view shows the current live source until Apply.
+
+Folio checks the candidate as a group, including worksheet validation, protected cells, spill and array boundaries. A validation alert blocks a proposed edit even when manual entry would allow an explicit override. Dismiss makes no edit. Replacing the passage, inserting a table and editing the budget form one history entry, including the embedded object's position in the document. This matters for comments and bookmarks after the paragraph.
+
+Use **Forms** at the top of the assistant to see A2UI forms while a response is streaming. Use **Latest reply** to return to the current proposal. If several forms are open, scroll through the list or close the ones you no longer need.
+
+## Connected report check
+
+The deterministic workflow uses Flutter's macOS test variant, real local Rust sessions and a disposable data folder. It calls the same tools as the assistant. It verifies the A2UI comparison, opens a dependent result, dismisses once and applies the revised proposal. Undo restores the original numbers and text. Redo, a restart and a clean open of the saved workspace reproduce the approved document, live table and workbook. Office exports contain a static table and a formula with its cached result. The Word table has no live link back to Folio. Session messages and pending proposals expire.
+
+Use a fresh directory for each run. The read-only verifier needs python-docx and openpyxl.
+
+```sh
+export FOLIO_CORE_PATH="$PWD/rust/target/release/libfolio_core.dylib"
+FOLIO_CONNECTED_OUTPUT="$PWD/build/connected-check" flutter test --no-pub test/connected_report_test.dart
+python3 scripts/verification/verify_connected_report.py build/connected-check
+```
+
+The sample uses planned spending of 15,000. Updating actuals from 12,000 to 14,500 moves the variance from 3,000 to 500. The independent readers found 500 in the revised paragraph, the Word table and the result of `=A2-B2` in C2. Microsoft's Open XML validator reported zero errors in both files. Actual Office interactions, editability and layout remain open.
+
+
+## Runtime scope
+
+The pinned App Server child receives per-process options disabling the shell, web search, plugins, hooks, personal memories, browser and computer use, image tools and additional agents. The application requests no execution environments. The Code Mode dispatcher remains available because the provider used it to reach Folio's dynamic tools in the live tests. Disabling that dispatcher prevented model-driven edits even though text-only responses worked. Folio checks the schema for every incoming tool and declines external approval requests. These options do not edit the user's global settings. They have been tested with the bundled runtime and the current account. They do not establish isolation on every provider or a full review of all possible integrations.
