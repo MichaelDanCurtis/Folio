@@ -844,6 +844,51 @@ pub(crate) fn section(xml: &str, name: &str, entry: &str) -> Result<(String, usi
         ))
     }
 }
+const FONT_ORDER: &[&str] = &[
+    "b",
+    "i",
+    "strike",
+    "condense",
+    "extend",
+    "outline",
+    "shadow",
+    "u",
+    "vertAlign",
+    "sz",
+    "color",
+    "name",
+    "rFont",
+    "family",
+    "charset",
+    "scheme",
+];
+// Workbook producers sometimes emit these in display order. A transferred
+// font is a new record. Write known properties in schema order and leave the
+// source bytes and any vendor extension children intact.
+pub(crate) fn transferred_font(record: String) -> Result<String, String> {
+    let d = parse(&record)?;
+    let root = d.root_element();
+    let mut children = root.children().collect::<Vec<_>>();
+    let rank = |n: &roxmltree::Node| {
+        if n.tag_name().namespace() != Some(S) {
+            return usize::MAX;
+        }
+        FONT_ORDER
+            .iter()
+            .position(|key| *key == n.tag_name().name())
+            .unwrap_or(usize::MAX)
+    };
+    if children.windows(2).all(|p| rank(&p[0]) <= rank(&p[1])) {
+        return Ok(record);
+    }
+    children.sort_by_key(rank);
+    let content = children
+        .iter()
+        .map(|n| raw(&record, *n))
+        .collect::<String>();
+    Ok(replace_inner(&record, root, &content))
+}
+
 // Change a direct font child while preserving all other fields and extensions.
 fn font_property(xml: &str, name: &str, value: Option<String>) -> Result<String, String> {
     let d = parse(xml)?;
@@ -857,24 +902,7 @@ fn font_property(xml: &str, name: &str, value: Option<String>) -> Result<String,
         // CT_Font and CT_RPrElt put style toggles before size/color/name.
         // Appending a new bold/underline child after the font name produces an
         // invalid font record even though tolerant readers still display it.
-        let order = [
-            "b",
-            "i",
-            "strike",
-            "condense",
-            "extend",
-            "outline",
-            "shadow",
-            "u",
-            "vertAlign",
-            "sz",
-            "color",
-            "name",
-            "rFont",
-            "family",
-            "charset",
-            "scheme",
-        ];
+        let order = FONT_ORDER;
         let rank = order
             .iter()
             .position(|n| *n == name)
@@ -1661,7 +1689,22 @@ pub fn transfer(source: &Package, target: &mut Package, id: &str) -> Result<Stri
                     id.parse().map_err(|_| "Invalid copied format")?,
                 )
                 .ok_or("Copied format dependency missing")?;
-                let (xml, mapped) = section(target, collection, &scoped_record(source, item))?;
+                let mut record = scoped_record(source, item);
+                // Reuse an existing record byte-for-byte, including imported
+                // workbooks that used a noncanonical property order. Normalize
+                // only when the transfer actually creates a new font.
+                if collection == "fonts" {
+                    let dest = parse(target)?;
+                    let source_font = signature(item);
+                    let present = child(dest.root_element(), "fonts").is_some_and(|list| {
+                        list.children()
+                            .any(|n| n.is_element() && signature(n) == source_font)
+                    });
+                    if !present {
+                        record = transferred_font(record)?;
+                    }
+                }
+                let (xml, mapped) = section(target, collection, &record)?;
                 *target = xml;
                 updates.push((attribute, Some(mapped.to_string())));
             }

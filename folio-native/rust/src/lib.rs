@@ -212,6 +212,9 @@ mod sheet_sort;
 mod sheet_sort_tests;
 mod sheet_spans;
 mod sheet_text;
+mod sheet_transfer;
+#[cfg(test)]
+mod sheet_transfer_tests;
 mod sheet_view;
 #[cfg(test)]
 mod sheet_view_tests;

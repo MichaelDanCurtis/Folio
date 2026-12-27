@@ -1,6 +1,7 @@
 mod assistant;
 mod csv;
 mod formula_problems;
+mod transfer;
 use crate::change_set::ChangeSet;
 use crate::formula::{address, parse_address, COLS, ROWS};
 use crate::json_patch::{Key, Op};

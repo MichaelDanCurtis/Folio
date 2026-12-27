@@ -3,33 +3,48 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, OnceLock};
-static CORE: OnceLock<Mutex<Core>> = OnceLock::new();
+static CORE: OnceLock<Arc<Mutex<Core>>> = OnceLock::new();
 /// Other open files (D01.07): each tab's engine, by the `session` its
 /// requests carry. Requests without one use the first engine.
 static SESSIONS: OnceLock<Mutex<HashMap<String, Arc<Mutex<Core>>>>> = OnceLock::new();
 
-/// The session a request names, and whether it closes that session, read
-/// without parsing the whole request.
-fn session_of(request: &str) -> Option<(String, bool)> {
-    #[derive(serde::Deserialize)]
-    struct Envelope {
-        session: Option<String>,
-        op: Option<String>,
-    }
-    let envelope: Envelope = serde_json::from_str(request).ok()?;
-    let closing = envelope.op.as_deref() == Some("closeSession");
-    envelope.session.map(|s| (s, closing))
+/// Read only the envelope on ordinary requests. A transfer must resolve two
+/// existing sessions without ever opening a replacement for a closed file.
+#[derive(serde::Deserialize, Default)]
+struct Envelope {
+    session: Option<String>,
+    op: Option<String>,
+}
+
+fn main_core() -> &'static Arc<Mutex<Core>> {
+    CORE.get_or_init(|| Arc::new(Mutex::new(Core::new())))
 }
 
 // flutter_rust_bridge runs this on its worker pool. No calculation or file IO on Flutter's UI thread.
 pub fn dispatch(request: String) -> String {
-    let Some((session, closing)) = session_of(&request) else {
-        return dispatch_on(CORE.get_or_init(|| Mutex::new(Core::new())), &request);
+    let envelope: Envelope = serde_json::from_str(&request).unwrap_or_default();
+    if envelope.op.as_deref() == Some("transferSheet") {
+        let result = catch_unwind(AssertUnwindSafe(|| transfer(&request, envelope.session)))
+            .unwrap_or_else(|_| Err(INTERNAL_ERROR.into()));
+        return response(result);
+    }
+    let Some(session) = envelope.session else {
+        return dispatch_on(main_core(), &request);
     };
+    let closing = envelope.op.as_deref() == Some("closeSession");
     let sessions = SESSIONS.get_or_init(|| Mutex::new(HashMap::new()));
     let mut map = sessions.lock().unwrap_or_else(|p| p.into_inner());
     if closing {
-        map.remove(&session);
+        // A pending two-file edit holds the same session lock until publication.
+        let existing = map.get(&session).cloned();
+        drop(map);
+        if let Some(existing) = existing {
+            let _guard = existing.lock().unwrap_or_else(|p| p.into_inner());
+            let mut map = sessions.lock().unwrap_or_else(|p| p.into_inner());
+            if map.get(&session).is_some_and(|c| Arc::ptr_eq(c, &existing)) {
+                map.remove(&session);
+            }
+        }
         return json!({"ok":true,"value":{"closed":true}}).to_string();
     }
     if map.len() >= 64 && !map.contains_key(&session) {
@@ -42,6 +57,58 @@ pub fn dispatch(request: String) -> String {
     // Other sessions stay usable while this one works.
     drop(map);
     dispatch_on(&core, &request)
+}
+
+fn transfer(request: &str, source: Option<String>) -> Result<Value, String> {
+    let r: Value = serde_json::from_str(request).map_err(|e| e.to_string())?;
+    let target = match r.get("targetSession") {
+        Some(Value::Null) => None,
+        Some(Value::String(s)) => Some(s.clone()),
+        _ => return Err("Choose a destination workbook.".into()),
+    };
+    if source == target {
+        return Err("Choose another workbook, or use Duplicate sheet.".into());
+    }
+    let sessions = SESSIONS.get_or_init(|| Mutex::new(HashMap::new()));
+    let resolve = |key: &Option<String>| -> Result<Arc<Mutex<Core>>, String> {
+        match key {
+            None => CORE.get().cloned(),
+            Some(key) => sessions
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .get(key)
+                .cloned(),
+        }
+        .ok_or_else(|| "A workbook has closed. Choose the destination again.".to_string())
+    };
+    let forward = source < target;
+    let (a, b) = if forward {
+        (&source, &target)
+    } else {
+        (&target, &source)
+    };
+    let (first, second) = (resolve(a)?, resolve(b)?);
+    // Always lock by session key. Neither file can close or be edited while
+    // both results are checked. Other files keep working throughout.
+    let mut first_guard = first.lock().unwrap_or_else(|p| p.into_inner());
+    let mut second_guard = second.lock().unwrap_or_else(|p| p.into_inner());
+    if !Arc::ptr_eq(&first, &resolve(a)?) || !Arc::ptr_eq(&second, &resolve(b)?) {
+        return Err("A workbook has changed. Select the destination again.".into());
+    }
+    if r["preview"] != true
+        && !r["targetRecovery"].as_str().is_some_and(|s| {
+            std::path::Path::new(s)
+                .file_name()
+                .is_some_and(|f| f == "workspace.folio")
+        })
+    {
+        return Err("Destination recovery is unavailable. Open the workbook again.".into());
+    }
+    if forward {
+        first_guard.transfer_sheet(&mut second_guard, &r)
+    } else {
+        second_guard.transfer_sheet(&mut first_guard, &r)
+    }
 }
 
 const INTERNAL_ERROR: &str = "Folio hit an internal error and did not finish this action. \
@@ -70,6 +137,10 @@ pub(crate) fn dispatch_on(core: &Mutex<Core>, request: &str) -> String {
             }
         }
     })();
+    response(result)
+}
+
+fn response(result: Result<Value, String>) -> String {
     match result {
         Ok(v) => json!({"ok":true,"value":v}).to_string(),
         Err(e) => json!({"ok":false,"error":e}).to_string(),

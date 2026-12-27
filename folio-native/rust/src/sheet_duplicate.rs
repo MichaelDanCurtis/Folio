@@ -40,7 +40,7 @@ pub fn copy_name(name: &str, taken: &[String]) -> String {
 
 /// A table name not in `taken`: the name's stem plus the next number, as
 /// Excel names a copied table ("Sales" → "Sales2").
-fn table_name(name: &str, taken: &HashSet<String>) -> String {
+pub(crate) fn table_name(name: &str, taken: &HashSet<String>) -> String {
     let stem = name.trim_end_matches(|c: char| c.is_ascii_digit());
     let stem = if stem.is_empty() { name } else { stem };
     (2..)
