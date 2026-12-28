@@ -148,6 +148,7 @@ void main() {
       'docs/ASSISTANT_REVIEW.md',
       'docs/DAILY_WORKFLOW.md',
       'docs/DOCUMENT_HOME.md',
+      'docs/DOCUMENT_LINKS.md',
       'docs/DOCUMENT_STATUS.md',
       'docs/FORMAT_PAINTER.md',
       'docs/KEYBOARD_ACCESS.md',

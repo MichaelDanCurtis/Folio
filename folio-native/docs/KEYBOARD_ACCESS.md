@@ -12,6 +12,8 @@ Press **F1** in the document or worksheet for a short guide to the current edito
 | Space or Enter | Use the focused command. In a menu, use arrow keys to choose an item. |
 | Escape | Dismiss the open menu or dialog first. From a workspace control, return to the editor. |
 | Ctrl+F6 or Ctrl+Shift+F6 | Switch to the next or previous open file. |
+| Command+K on Mac or Ctrl+K | Insert or edit a [hyperlink](DOCUMENT_LINKS.md) in the body, table cell, header or footer. |
+| Option+Return on Mac or Alt+Enter | Follow the link at the caret in the document. |
 | Shift+F10 | In a worksheet, open the menu for the selected cells, row or column. In the document, open the spelling menu at the selected word. |
 | Command+Option+C and Command+Option+V on Mac, Ctrl+Alt+C and Ctrl+Alt+V elsewhere | [Pick up and apply formatting](FORMAT_PAINTER.md) in a document or workbook. Repeat on other selections, then press Escape. |
 

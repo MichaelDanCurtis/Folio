@@ -186,3 +186,18 @@ The Open XML SDK found zero schema errors. Python-docx and openpyxl checked all 
 ```sh
 python3 scripts/verification/verify_native_home.py "/path/to/Document Home"
 ```
+
+## Document links
+
+On 28 December 2026 UTC, the packaged Mac app with the code in f4fb8a4 opened a synthetic two-page Garden links report with one budget sheet. The check used the private clipboard and an isolated data folder, with at most one preview running. The local `release/workbook-verification/Document links` folder contains 28 captures, the original and saved workspaces, DOCX and XLSX files, independent results, manifest and checksums.
+
+1. Select the title. Hover over **survey** and right-click it. The ScreenTip disappears and the menu offers actions for the link. Remove it and Undo. Use Command+K to change just the address and then just the note. Hover after each edit and check that the visible address and note update without changing the italic label.
+2. Select **Budget and forecast** backwards. Link it to **Order summary** with a note. Undo and Redo, click the link and press Option+Return. Folio selects the heading on page two. Link **Return to introduction** to the title and Command-click it.
+3. Enter `office@example.org` on **Contact the office**. Check the mail address on hover and the bold red first word. Link **Project** in the first table cell to **Order summary**. The draft stays at revision 9 until Apply. Command-click the label on the page and check the page-two selection.
+4. In Layout → Headers & footers use the link button to add a site to **Garden team**. Apply. Save Word, workspace and Excel separately. Quit, restart, check both website tips and click **Project** normally to edit the cell. Cancel and Command-click it to jump. Quit and verify zero previews.
+
+The Open XML SDK reported zero errors for both exports. The [independent check](../scripts/verification/verify_native_links.py) covers 22 paragraphs, nine cells, the two exact bookmark ranges, every linked run and note, the header's separate relationship, removal of the former URL, unchanged formatting, the matching Word package inside the workspace and all 33 cells and eight saved formula results in the workbook. The test never opened a browser or mail client. Desktop Word comparison is still open.
+
+```sh
+python3 scripts/verification/verify_native_links.py "/path/to/Document links"
+```

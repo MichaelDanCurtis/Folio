@@ -1,5 +1,11 @@
 # Folio Native validation
 
+## Document links, 2026-12-28 UTC
+
+W01.14 has [Mac evidence](docs/NATIVE_CHECKS_2026-12.md#document-links) from f4fb8a4. Link editing, removal, heading creation, Undo and Redo, keyboard and mouse navigation, table and header drafts and saved ScreenTips passed. The check reproduced and verified fixes for a stale URL on hover and right-clicking outside an earlier selection. The [independent reader](scripts/verification/verify_native_links.py) matched the DOCX, workspace and spreadsheet. The Open XML SDK returned no schema errors. Web and mail dispatch used test handlers. Opening external apps and desktop Word comparison remain open.
+
+Rust passed 611 tests in Mac debug, Mac release and Linux debug, with nine ignored. The release Office corpus retained the same results on all 387 inputs. Mac and Linux each passed 618 Flutter checks with six skipped before the final menu, shortcut and hover fixes. The 73 focused checks passed on each platform with those fixes, including proofreading, table editing and tabbed labels. Flutter analysis passed.
+
 ## Home text commands, 2026-12-28 UTC
 
 W01.13 has [Mac evidence](docs/NATIVE_CHECKS_2026-12.md#document-home) for font choice, half points, highlighting over custom shading, case, Clear Formatting, copy and paste, keyboard changes, Undo, save and reopen. The packaged check caught shifted punctuation producing the logical keys `>` and `<`, the first mouse drag opening a touch menu, and Escape leaving a right-click menu onscreen. The final 83cb48f pass retained the selection and the saved formats. `release/workbook-verification/Document Home` contains 25 screenshots, the starting workspace, the three saved files, manifest, independent readback, SDK results and checksums.
