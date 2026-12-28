@@ -52,7 +52,7 @@ void main() {
       tester.view.physicalSize = const Size(1100, 1000);
       await tester.pumpAndSettle();
       checkActive();
-      expect(await app.drive(app.host.prepareCloseAll), isTrue);
+      expect(await app.prepareQuit(), isTrue);
       await app.stop();
       await app.launch();
       expect(app.host.current.id, last);
@@ -171,7 +171,7 @@ void main() {
       await app.command(WorkspaceFileCommand.closeTab);
       await app.select(1);
       final bookId = app.host.current.id;
-      expect(await app.drive(app.host.prepareCloseAll), isTrue);
+      expect(await app.prepareQuit(), isTrue);
       expect(readOpenTabs(app.root.path).active, 1);
       await app.stop();
       await app.launch();
@@ -194,7 +194,7 @@ void main() {
         app.screen.editor.document.toPlainText(),
         contains('Forecast. Revenue and expenses'),
       );
-      expect(await app.drive(app.host.prepareCloseAll), isTrue);
+      expect(await app.prepareQuit(), isTrue);
       expect(readOpenTabs(app.root.path).active, 0);
     },
     variant: TargetPlatformVariant({TargetPlatform.macOS}),

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:folio_native/main.dart';
 import 'package:folio_native/src/core.dart';
+import 'desktop_workflow.dart';
 
 void main() {
   testWidgets('desktop layout edits the real Rust workbook with shared undo', (
@@ -172,14 +173,7 @@ void main() {
     screen.editor.formatText(6, 8, q.Attribute.bold);
     await drive(screen.flush);
     final beforeProofread = model.workspace['document'];
-    await drive(screen.proofreading.checkNow);
-    for (var i = 0; i < 500 && screen.proofreading.busy; i++) {
-      await tester.pump(const Duration(milliseconds: 20));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
-    }
-    expect(screen.proofreading.error, isNull);
+    await DesktopWorkflow(tester).checkWriting(screen.proofreading);
     final spelling = screen.proofreading.issues.firstWhere(
       (i) => i.text == 'recieved',
     );

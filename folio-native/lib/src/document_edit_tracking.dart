@@ -165,8 +165,9 @@ class DocumentEditCapture {
     return bookmarkDeltaEdits(first, change);
   }
 
-  /// A table is a single Quill embed. Supply its verified internal operations
-  /// so replacing that embed does not delete every bookmark inside the table.
+  /// Retain the verified logical edit for a correction or a table operation.
+  /// A table is one Quill embed, so replacing it without that information
+  /// could remove every bookmark inside the table.
   static void apply(
     q.QuillController controller,
     LogicalTextEdits? edits,

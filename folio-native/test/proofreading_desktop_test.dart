@@ -13,15 +13,6 @@ import 'package:folio_native/src/workspace_file_commands.dart';
 import 'desktop_workflow.dart';
 import 'proofreading_test.dart' show editorFor, resultFor;
 
-Future<void> _check(DesktopWorkflow app) async {
-  final proof = app.screen.proofreading;
-  // The first real Harper check builds the dictionary in the Rust worker.
-  // A debug engine on a shared runner can take longer than the UI budget.
-  await app.drive(proof.checkNow, timeout: const Duration(seconds: 30));
-  await app.until(() => !proof.busy);
-  expect(proof.error, isNull);
-}
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(CoreBridge.initialize);
@@ -189,7 +180,7 @@ void main() {
         q.ChangeSource.local,
       );
       await app.drive(screen.flush);
-      await _check(app);
+      await app.checkWriting(app.screen.proofreading);
       final before = screen.model.workspace['document'];
       await tester.sendKeyEvent(LogicalKeyboardKey.f7);
       await tester.pumpAndSettle();
@@ -237,7 +228,7 @@ void main() {
       app.type('They recieved mail.');
       await app.drive(second.flush);
       final secondRev = second.model.revision;
-      await _check(app);
+      await app.checkWriting(app.screen.proofreading);
       final raw = tester.state<q.QuillRawEditorState>(
         find.byType(q.QuillRawEditor),
       );
@@ -259,7 +250,7 @@ void main() {
       await tester.tap(learn, kind: PointerDeviceKind.mouse);
       await app.until(() => first.proofreading.words.contains('recieved'));
       expect(second.proofreading.words, contains('recieved'));
-      await _check(app);
+      await app.checkWriting(app.screen.proofreading);
       expect(
         second.proofreading.issues.map((i) => i.text),
         isNot(contains('recieved')),
@@ -268,7 +259,7 @@ void main() {
         find.descendant(of: find.byType(SnackBar), matching: find.text('Undo')),
       );
       await app.until(() => !first.proofreading.words.contains('recieved'));
-      await _check(app);
+      await app.checkWriting(app.screen.proofreading);
       expect(
         second.proofreading.issues.map((i) => i.text),
         contains('recieved'),

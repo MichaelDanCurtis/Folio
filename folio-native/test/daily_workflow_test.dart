@@ -136,9 +136,7 @@ Future<void> _editIntroduction(DesktopWorkflow app) async {
   await app.drive(screen.flush);
   final before = screen.model.workspace['document'];
   expect(nodeText(before), 'We recieved the budget.');
-  await app.drive(screen.proofreading.checkNow);
-  await app.until(() => !screen.proofreading.busy);
-  expect(screen.proofreading.error, isNull);
+  await app.checkWriting(screen.proofreading);
   expect(screen.proofreading.issues.map((i) => i.text), contains('recieved'));
   final raw = tester.state<q.QuillRawEditorState>(
     find.byType(q.QuillRawEditor),
@@ -439,7 +437,7 @@ void main() {
       await app.command(WorkspaceFileCommand.openInNewTab);
       expect(app.screen.activeWorkingFile?.path, budget.path);
       await _checkBudget(app, external: true);
-      expect(await app.drive(app.host.prepareCloseAll), isTrue);
+      expect(await app.prepareQuit(), isTrue);
       expect(report.readAsBytesSync(), originalReport);
       expect(budget.readAsBytesSync(), originalBudget);
     },
@@ -464,7 +462,7 @@ void main() {
       app.picked = budget;
       await app.command(WorkspaceFileCommand.saveAs);
       expect(app.screen.activeWorkingFile?.path, budget);
-      expect(await app.drive(app.host.prepareCloseAll), isTrue);
+      expect(await app.prepareQuit(), isTrue);
       await app.stop();
       await app.launch();
       expect(app.host.tabs, hasLength(2));
@@ -490,7 +488,7 @@ void main() {
       await app.command(WorkspaceFileCommand.openInNewTab);
       expect(app.screen.activeWorkingFile?.path, budget);
       await _checkBudget(app);
-      expect(await app.drive(app.host.prepareCloseAll), isTrue);
+      expect(await app.prepareQuit(), isTrue);
       final output = Platform.environment['FOLIO_DAILY_OUTPUT'];
       if (output != null && output.isNotEmpty) {
         final directory = Directory(output);

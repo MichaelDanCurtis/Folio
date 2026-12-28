@@ -206,7 +206,7 @@ void main() {
         ),
         isTrue,
       );
-      expect(await app.drive(app.host.prepareCloseAll), isTrue);
+      expect(await app.prepareQuit(), isTrue);
       await app.stop();
       await app.launch();
       void check() {
@@ -247,7 +247,7 @@ void main() {
           ).copySync('$output/Connected.$extension');
         }
       }
-      expect(await app.drive(app.host.prepareCloseAll), isTrue);
+      expect(await app.prepareQuit(), isTrue);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
     timeout: const Timeout(Duration(minutes: 2)),

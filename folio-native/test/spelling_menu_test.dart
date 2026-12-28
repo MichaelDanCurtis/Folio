@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:folio_native/main.dart';
 import 'package:folio_native/src/core.dart';
 import 'package:folio_native/src/document_codec.dart';
+import 'desktop_workflow.dart';
 
 void main() {
   var bridgeReady = false;
@@ -80,33 +82,7 @@ void main() {
           model = WorkspaceModel(core, '${dir.path}/workspace.folio');
           await model.initialize();
         });
-        Future<T> drive<T>(Future<T> Function() job) async {
-          var done = false;
-          T? value;
-          Object? error;
-          unawaited(
-            Future.sync(job).then(
-              (v) {
-                value = v;
-                done = true;
-              },
-              onError: (Object e) {
-                error = e;
-                done = true;
-              },
-            ),
-          );
-          for (var i = 0; i < 500 && !done; i++) {
-            await tester.pump(const Duration(milliseconds: 20));
-            await tester.runAsync(
-              () => Future<void>.delayed(const Duration(milliseconds: 10)),
-            );
-          }
-          if (!done) throw StateError('Native operation did not finish');
-          if (error != null) throw error!;
-          return value as T;
-        }
-
+        final app = DesktopWorkflow(tester);
         await tester.pumpWidget(
           FolioApp(model: model, agentDirectory: '${dir.path}/agent'),
         );
@@ -114,13 +90,7 @@ void main() {
         final screen = tester.state<WorkspaceScreenState>(
           find.byType(WorkspaceScreen),
         );
-        await drive(screen.proofreading.checkNow);
-        for (var i = 0; i < 500 && screen.proofreading.busy; i++) {
-          await tester.pump(const Duration(milliseconds: 20));
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
-        }
+        await app.checkWriting(screen.proofreading);
         expect(
           screen.proofreading.issues.any((i) => i.text == 'recieved'),
           isTrue,
@@ -162,8 +132,24 @@ void main() {
         // A real mouse waits between press and release. The editor must not dismiss
         // its menu on pointer-down and discard the pending button activation.
         expect(find.text('received'), findsOneWidget);
+        // Hold the engine queue across mouse-up. A following save must
+        // observe the correction even if an earlier operation is still busy.
+        final release = Completer<void>();
+        final held = model.core.transaction((_) => release.future);
         await mouse.up();
-        await drive(screen.flush);
+        final save = screen.flush();
+        try {
+          expect(
+            screen.editor.document.toPlainText(),
+            '${prefix}received a letter.\n',
+          );
+          expect(screen.editor.selection.extentOffset, prefix.length + 8);
+          expect(model.workspace['document'], before);
+        } finally {
+          release.complete();
+        }
+        await app.drive(() => held);
+        await app.drive(() => save);
         await tester.pumpAndSettle();
         expect(
           nodeText(model.workspace['document']),
@@ -176,16 +162,44 @@ void main() {
           ),
           isTrue,
         );
+        final saved =
+            jsonDecode(File(model.recoveryPath).readAsStringSync()) as Map;
+        expect(nodeText(saved['document']), '${prefix}received a letter.');
         expect(find.text('received'), findsNothing);
-        await drive(() => screen.history(false));
+        await app.drive(() => screen.history(false));
         expect(model.workspace['document'], before);
-        await drive(screen.proofreading.checkNow);
+        await app.checkWriting(screen.proofreading);
         // Rechecking creates new diagnostic objects. An unchanged correction from
         // an already-open menu remains valid; validation compares content, not identity.
         expect(screen.proofreading.issues.contains(menuIssue), isFalse);
-        await drive(() => screen.fixWriting(menuIssue, 'received'));
-        expect(nodeText(model.workspace['document']), contains('received'));
-        await drive(() => screen.history(false));
+        final fixed = screen.fixWriting(menuIssue, 'received');
+        expect(
+          screen.editor.document.toPlainText(),
+          '${prefix}received a letter.\n',
+        );
+        if (tabbed) {
+          final end = screen.editor.selection.extentOffset;
+          screen.editor.replaceText(
+            end,
+            0,
+            ' safely',
+            TextSelection.collapsed(offset: end + 7),
+          );
+          await app.drive(screen.flush);
+          expect(
+            nodeText(model.workspace['document']),
+            '${prefix}received safely a letter.',
+          );
+          await app.drive(() => screen.history(false));
+          expect(
+            nodeText(model.workspace['document']),
+            '${prefix}received a letter.',
+          );
+        }
+        // On the first variant, Undo starts in the very same turn.
+        final undo = screen.history(false);
+        await app.drive(() => fixed);
+        await app.drive(() => undo);
         expect(model.workspace['document'], before);
         await tester.pumpAndSettle();
         final ordinaryPoint = raw.renderEditor.localToGlobal(
@@ -212,7 +226,7 @@ void main() {
         expect(screen.editor.selection.start, 0);
         expect(screen.editor.selection.end, screen.editor.document.length - 1);
         expect(tester.takeException(), isNull);
-        await drive(screen.flush);
+        await app.drive(screen.flush);
         await tester.pumpWidget(const SizedBox());
         model.dispose();
         await tester.runAsync(() => dir.delete(recursive: true));

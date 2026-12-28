@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -7,6 +6,7 @@ import 'package:flutter_quill/flutter_quill.dart' as q;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:folio_native/main.dart';
 import 'package:folio_native/src/core.dart';
+import 'desktop_workflow.dart';
 
 void main() {
   testWidgets(
@@ -72,32 +72,7 @@ void main() {
         await model.initialize();
         await model.flush();
       });
-      Future<void> drive(Future<void> Function() action) async {
-        var done = false;
-        Object? error;
-        unawaited(
-          Future.sync(action).then(
-            (_) => done = true,
-            onError: (Object e) {
-              error = e;
-              done = true;
-            },
-          ),
-        );
-        for (var i = 0; i < 500; i++) {
-          await t.pump(const Duration(milliseconds: 20));
-          await t.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 6)),
-          );
-          if (done && find.byType(LinearProgressIndicator).evaluate().isEmpty) {
-            break;
-          }
-        }
-        if (error != null) throw error!;
-        expect(done, true);
-        await t.pumpAndSettle();
-      }
-
+      final app = DesktopWorkflow(t);
       await t.pumpWidget(
         FolioApp(model: model, agentDirectory: '${folder.path}/agent'),
       );
@@ -108,6 +83,7 @@ void main() {
       addTearDown(() async {
         await t.pumpWidget(const SizedBox());
         model.dispose();
+        folder.deleteSync(recursive: true);
       });
       Map first() => model.workspace['document']['content'][0] as Map;
       List marks(int run) => [
@@ -128,10 +104,10 @@ void main() {
       await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await t.sendKeyEvent(LogicalKeyboardKey.f3);
       await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-      await drive(screen.flush);
+      await app.drive(screen.flush);
       expect(first()['content'].map((r) => r['text']).join(), 'Loud Link');
       expect(marks(1), containsAll(['italic', 'link']));
-      await drive(() => screen.history(false));
+      await app.drive(() => screen.history(false));
       expect(jsonDecode(jsonEncode(model.workspace['document'])), original);
 
       screen.editor.updateSelection(
@@ -139,13 +115,13 @@ void main() {
         q.ChangeSource.local,
       );
       await t.tap(find.byKey(const Key('document-clear-formatting')));
-      await drive(screen.flush);
+      await app.drive(screen.flush);
       expect(first()['type'], 'paragraph');
       expect(marks(0), isEmpty);
       expect(marks(1), ['link']);
       expect(first()['content'][1]['text'], 'link');
 
-      await t.runAsync(() async {
+      await app.drive(() async {
         await model.core.call({
           'op': 'exportOffice',
           'format': 'docx',
@@ -153,25 +129,25 @@ void main() {
         });
       });
 
-      await drive(() => screen.history(false));
+      await app.drive(() => screen.history(false));
       expect(jsonDecode(jsonEncode(model.workspace['document'])), original);
 
       // The reopened bridge shares the engine, so it is checked last.
-      await t.runAsync(() async {
+      final p = await app.drive(() async {
         final reopened = CoreBridge();
         final imported = await reopened.call({
           'op': 'importOffice',
           'path': '${folder.path}/cleared.docx',
         });
-        final p = imported['workspace']['document']['content'][0] as Map;
-        expect(p['type'], 'paragraph');
-        expect(p['content'].map((r) => r['text']).join(), 'loud link');
-        final runMarks = [
-          for (final r in p['content'])
-            [for (final m in r['marks'] ?? []) m['type']],
-        ];
-        expect(runMarks.expand((m) => m).toSet(), {'link'});
+        return imported['workspace']['document']['content'][0] as Map;
       });
+      expect(p['type'], 'paragraph');
+      expect(p['content'].map((r) => r['text']).join(), 'loud link');
+      final runMarks = [
+        for (final r in p['content'])
+          [for (final m in r['marks'] ?? []) m['type']],
+      ];
+      expect(runMarks.expand((m) => m).toSet(), {'link'});
       await t.pump(const Duration(seconds: 5));
     },
   );

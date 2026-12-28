@@ -892,8 +892,13 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   Future<void> fixWriting(WritingIssue issue, String replacement) async {
-    await flush();
-    if (!proofreading.isCurrent() ||
+    if (!mounted ||
+        !widget.active ||
+        spreadsheet ||
+        editor.readOnly ||
+        _leavingWorkspace ||
+        _applying ||
+        !proofreading.isCurrent() ||
         !proofreading.issues.any(
           (current) =>
               current.key == issue.key &&
@@ -909,17 +914,23 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         'replacement': replacement,
       },
     ]);
-    await model.mutate({
-      'op': 'document',
-      'document': document,
-      'textEdits': _exactDocumentEdits(document, [
-        {'start': issue.start, 'end': issue.end, 'text': replacement},
-      ]),
-    }, refreshDocument: true);
-    editor.updateSelection(
-      TextSelection.collapsed(offset: issue.start + replacement.length),
-      q.ChangeSource.local,
-    );
+    final journal = _exactDocumentEdits(document, [
+      {'start': issue.start, 'end': issue.end, 'text': replacement},
+    ]);
+    // Publish a single local edit before the first await. Otherwise Save,
+    // Undo or a keystroke just after mouse-up can pass the correction in
+    // the engine queue. The verified copy supplies the original run styles.
+    final end = issue.start + replacement.length;
+    final fragment = documentToDelta(document).slice(issue.start, end);
+    final edit = (Delta()..retain(issue.start)).concat(fragment)
+      ..delete(issue.end - issue.start);
+    final caret = TextSelection.collapsed(offset: end);
+    DocumentEditCapture.apply(editor, journal, () {
+      editor.compose(edit, caret, q.ChangeSource.local);
+      editor.updateSelection(caret, q.ChangeSource.local);
+    });
+    await _documentPending;
+    await _historyPending;
   }
 
   Future<void> changeSheetGeometry(Map<String, dynamic> action) async {

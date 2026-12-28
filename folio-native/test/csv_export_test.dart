@@ -53,7 +53,7 @@ void main() {
         'New sheet',
       ]);
       expect(app.screen.activeWorkingFile?.kind, WorkingFileKind.xlsx);
-      expect(await app.drive(app.host.prepareCloseAll), isTrue);
+      expect(await app.prepareQuit(), isTrue);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );

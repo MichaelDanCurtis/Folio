@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:folio_native/main.dart';
 import 'package:folio_native/src/document_clipboard.dart';
+import 'package:folio_native/src/proofreading.dart';
 import 'package:folio_native/src/working_files.dart';
 import 'package:folio_native/src/workspace_file_commands.dart';
 import 'package:folio_native/src/workspace_tabs.dart';
@@ -139,6 +140,21 @@ class DesktopWorkflow {
     if (error != null) Error.throwWithStackTrace(error!, trace!);
     return result;
   }
+
+  /// A cold Harper check builds the native dictionary. Its first response
+  /// can take longer than ordinary editor actions on shared debug runners.
+  Future<void> checkWriting(ProofreadingController proof) async {
+    await drive(proof.checkNow, timeout: const Duration(seconds: 30));
+    await until(() => !proof.busy);
+    expect(proof.error, isNull);
+  }
+
+  /// Quit serially stages, renders and saves each tab before releasing any
+  /// of them. Give each tab the same deadline as a single file operation.
+  Future<bool> prepareQuit() => drive(
+    host.prepareCloseAll,
+    timeout: Duration(seconds: 10 * host.tabs.length),
+  );
 
   Future<void> command(WorkspaceFileCommand command) =>
       drive(() => screen.fileCommand(command));
