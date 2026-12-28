@@ -151,3 +151,22 @@ On 28 December UTC, the 0.82.0 Mac preview built from the sources in `98581ed` o
 - The Mac accessibility snapshots contained 73 named application buttons on document Home, 65 on worksheet Home and 71 on Formulas. The count excludes the three system window controls. Zoom reported 100%. The focused formula field exposed its text. The grid sent five [verified announcement payloads](../scripts/verification/verify_grid_announcements.swift) for A3, A4, A3:A4, A2:A4 and the return to the grid. The preview alone exposed its accessibility tree. VoiceOver and global settings were left alone.
 
 Local evidence under `release/workbook-verification/Keyboard access` includes 16 screenshots, 13 Mac accessibility snapshots, the notification log, [readback](../scripts/verification/verify_workspace_focus.py) and checksums. To replay the announcement check, compile the Swift script with `swiftc`, pass the packaged preview PID and follow the six keystrokes at the top of the script while Mac accessibility is active. The test checks the exact values on a synthetic Budget sheet. The broader D04 command audit, VoiceOver speech and custom-action delivery remain open.
+
+## Format Painter
+
+On 28 December UTC, the ad hoc Apple silicon build ran the synthetic **Pier estimates** report and budget with one isolated workspace, a private clipboard and a single app process. These checks cover D03.10 and X04.12. The [instructions](FORMAT_PAINTER.md) describe the commands and limits.
+
+1. Pick up the bold green word **Budget** and paint **Materials** and **Deck**. In keyboard mode drag backwards across the linked word **survey** and apply with Command+Option+V. Undo restores the original italic link. Redo restores its bold green formatting.
+2. Copy F2 (`=B2+C2`, orange, three decimals) normally. Select the green and blue source B2:B3. Drag from D6 to C2 and inspect the preview before release. One Undo restores all ten cells. Redo repeats the two-row pattern and stops at row 6. Paste in F4. The result is `=B4+C4` and displays 490.000.
+3. Pick up B2 with Command+Option+C. Select B8:C8 with Shift-click and B10:C10 with Shift+Right. Apply with Command+Option+V at each stop. Escape ends the tool. Check that D6 still reads `=C6-B6` and displays -140.00.
+4. Save the report as DOCX, the workbook as XLSX and a workspace copy as Folio. Quit and reopen. Check the painted words, hyperlink, alternating styles and formulas. The first run exposed a false save prompt for an unchanged workbook after restart. Saving at the prompt produced an identical XLSX. The regression tests now cover first Paste or Paint, a newly added sheet, a real edit and Undo.
+
+The repeat, saved as **Pier audit** on d91d422, reopened with both files marked Saved and quit without prompting. Both Office files were byte-identical to the first run. All three output checksums were unchanged by the restart. The app process returned to zero after each quit.
+
+The Open XML SDK found zero errors in the DOCX and XLSX. Python-docx and openpyxl independently checked the exact four formatted words, the external hyperlink destination, all 34 populated cells and nine cached results, along with number formats, colours, fills, adjacent unpainted cells and the matching workspace. To replay the readback with the three files together, run the command below with Python, python-docx and openpyxl.
+
+```sh
+python3 scripts/verification/verify_native_painter.py "/path/to/Format Painter" --name "Pier audit"
+```
+
+The local evidence is in `release/workbook-verification/Format Painter`. Desktop Word and Excel comparison is still open.

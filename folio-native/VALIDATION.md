@@ -1,5 +1,15 @@
 # Folio Native validation
 
+## Format Painter and clean workbook restarts, 2026-12-28 UTC
+
+D03.10 and X04.12 have [packaged Mac evidence](docs/NATIVE_CHECKS_2026-12.md#format-painter) on d91d422. A reversed rectangle displayed C2:D6 before release and painted ten cells in one edit. Formula paste, link preservation, Undo and Redo, repeated keyboard application, Save As and a clean restart passed. The test used synthetic documents, a private pasteboard and at most one Folio process. Checksums for the three saved files and 16 screenshots are in the local Format Painter archive. The SDK found zero DOCX or XLSX errors. [Independent readback](scripts/verification/verify_native_painter.py) checked all nine saved formula results, the painted words and the link.
+
+Two failures reproduced before the fixes. Mouse-up followed immediately by Undo in a document could undo the preceding edit. An untouched workbook could request another save on restart when an edit assigned its first worksheet paths. The regression checks cover immediate Undo and Save As, newly added sheets, tables, rename, painting, paste and real dirty-state changes followed by Undo.
+
+Rust 1.98.1 passed 606 library tests with nine opt-in skips in Mac debug and release and Linux debug. Formatting and analysis passed. Mac and Linux each passed 604 Flutter tests with six opt-in skips and both sample workbooks enabled. The 387-file corpus retained 376 stable round trips, 11 safety refusals and 18 strict differences across 23,120 formulas. Desktop Office comparisons remain open.
+
+The [Ubuntu check on 01eaa7a](https://github.com/MichaelDanCurtis/Folio/actions/runs/52213874867) also passed after the table conversion test began waiting for real history dispatch and completion. That run predates Format Painter.
+
 ## Daily keyboard navigation and Mac announcements, 2026-12-28 UTC
 
 The [packaged check](docs/NATIVE_CHECKS_2026-12.md#keyboard-navigation-and-accessibility) covers daily D04.01 routes and five exact Mac selection events for D04.02. [Keyboard shortcuts](docs/KEYBOARD_ACCESS.md) include return to the editor, the context menu, formula entry and moving between files. The Mac Quit path now remembers an approved close across AppKit callbacks. Cancelling still requires a fresh decision. A second Quit from the test workspace exited without calling the stopped engine.

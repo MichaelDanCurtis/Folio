@@ -148,6 +148,8 @@ void main() {
       'docs/ASSISTANT_REVIEW.md',
       'docs/DAILY_WORKFLOW.md',
       'docs/DOCUMENT_STATUS.md',
+      'docs/FORMAT_PAINTER.md',
+      'docs/KEYBOARD_ACCESS.md',
       'docs/NATIVE_CHECKS_2026-12.md',
       'docs/PROOFING.md',
       'docs/WORKBOOK_EXPORTS.md',

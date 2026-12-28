@@ -13,6 +13,7 @@ Press **F1** in the document or worksheet for a short guide to the current edito
 | Escape | Dismiss the open menu or dialog first. From a workspace control, return to the editor. |
 | Ctrl+F6 or Ctrl+Shift+F6 | Switch to the next or previous open file. |
 | Shift+F10 | In a worksheet, open the menu for the selected cells, row or column. In the document, open the spelling menu at the selected word. |
+| Command+Option+C and Command+Option+V on Mac, Ctrl+Alt+C and Ctrl+Alt+V elsewhere | [Pick up and apply formatting](FORMAT_PAINTER.md) in a document or workbook. Repeat on other selections, then press Escape. |
 
 ## Try a report and budget
 
