@@ -102,3 +102,22 @@ In a single packaged Mac process, two isolated workspaces each had a month tab a
 A move to the same destination removed April from the source, leaving Rates. Undo in the source restored the original total. Undo in the destination removed the received tab. Redo in each restored the move. The self-reference became `='April (2)'!B6`. Both XLSX files, Folio workspace copies and their companion DOCX reports were saved through the native choosers. On restart the data was correct, but the target incorrectly asked for a second save. Saving the synthetic file again produced identical bytes.
 
 After the recovery fix, a new May pair repeated the move, Undo, Redo, save, Quit and restart. Both workbooks reopened marked **Saved** and Quit required no additional save. The [independent check](../scripts/verification/verify_native_sheet_transfer.py) verified the two reports, tabs, formulas and cached 408, 458 and 408 in both runs. The Open XML SDK reported no errors in the four XLSX and four DOCX files. Screenshots and checksums are in the local release folder under `workbook-verification/Worksheet transfer`. The preview guard showed zero processes before launch, one during use and zero after normal Quit. This is Mac evidence for X03.12.
+
+## Cell formatting and document comments
+
+On 28 December UTC, two local 0.82.0+1 sandboxed builds exercised one synthetic budget and report. Each started from zero Folio processes and ended with a normal quit and a zero-process check. File panels wrote to a dedicated folder. The second launch used the first workspace and its saved files.
+
+1. **Font, alignment and numbers (X04.01, X04.03, X04.04).** In `1c1ca32`, set A1:D1 to bold green Georgia 13, centred both ways and wrapped. Apply a pale green solid fill. Use the custom currency code in [Cell formats](CELL_FORMATS.md) on B2:D5. The grid shows a $408.95 budget, $399.00 actual and a red ($9.95) variance. The formulas still calculate.
+2. **Fill and borders (X04.07, X04.08).** Apply a medium dashed green line under the heading and above totals and a double green line below totals. In B7:B9 use an orange hatch on cream, a 47° three-stop white, green and blue gradient and a centred white-to-blue gradient. Draw a double green grid across C7:D9, erase the C8/D8 boundary, Undo, then Redo. Save `June formats.xlsx`.
+3. **Body comment (W13.01).** Select “June budget” in the first sentence, press Command+Option+A and post a comment. Add a reply, edit, resolve and reopen the thread. Delete the reply and undo. Delete the thread and undo. Resolve and use **Go to text**. Only “June budget” is selected. Save `June formats.docx` and a workspace copy, then quit.
+4. **Restart and characters (X04.02).** The resolved comment and reply persisted. In `8350f6d`, shared double edges display as one pair of lines. Select the first three letters of “Approved” in A8 through **Font → Format selected characters** and apply bold green. Draw a second double grid across F7:G9. Save `June details.xlsx` and a second workspace copy. Quit.
+
+The independent reader found the three formulas and caches in both spreadsheets, the erased edge on both sides, and precisely two runs in the second A8. Only “App” has the new formatting. Both workspaces have the same resolved thread. The DOCX has the expected authors, reply link and exact range at offsets 4 through 15 (exclusive). Open XML SDK found zero schema errors in the three Office files. No desktop Office comparison was made.
+
+With python-docx 1.2.0 and openpyxl 3.1.5, run the following against the local exercise archive. The SHA-256 of `SHA256SUMS` is `aa3093c35c4953fa1387ffada4ee2035cb0008789e33afaeb0e804b1456c3e09`.
+
+```sh
+folder='release/workbook-verification/Cell formatting'
+python3 scripts/verification/verify_native_formats.py "$folder"
+(cd "$folder" && shasum -a 256 -c SHA256SUMS)
+```

@@ -1,5 +1,11 @@
 # Folio Native validation
 
+## Cell formats and document comments, 2026-12-28
+
+[Formatting a budget](docs/CELL_FORMATS.md) and the [packaged Mac check](docs/NATIVE_CHECKS_2026-12.md#cell-formatting-and-document-comments) cover X04.01–X04.04, X04.07, X04.08 and W13.01. The first build `1c1ca32` passed 598 release Rust tests with nine optional tests excluded, and 573 Flutter tests with six skipped. The 387-file run retained 376 stable imports, 11 guarded refusals and 18 stored formula differences among 23,120 comparisons. Both 38-cell formatting samples passed independent openpyxl checks before and after an unrelated edit and Open XML SDK validation.
+
+The grid drew both halves of a shared double border twice. Build `8350f6d` fixes that and adds a paint regression test. All 574 Flutter tests passed with six skipped, including the two enabled workbook samples. Flutter analysis passed. Independent readers checked five saved files after the packaged exercise. Open XML SDK reported zero schema errors on the two XLSX files and one DOCX. The ad hoc Mac ZIPs passed extraction and signature verification. Their SHA-256 values are `2ff0d343a7a2add6ec808eeb5cf7c102d544e335ed29df6ddae67f8346333f0e` for `1c1ca32` and `114813978218ea1fecbfedb7e1d7b9fe79ea2b29982bcd3d044383260712aee5` for `8350f6d`.
+
 ## Worksheet transfers and recovery, 2026-12-27
 
 [Move or copy to workbook](docs/SHEET_TRANSFERS.md) has [Mac evidence](docs/NATIVE_CHECKS_2026-12.md#worksheet-transfers) for X03.12. Build `b0b4d11` passed 589 debug and release Rust tests (nine opt-in tests excluded) and 568 Flutter tests (six skipped). The separate 387-file run had 376 stable imports, 11 guarded refusals, and the same 18 stored formula differences among 23,120 comparisons. An independent reader and Open XML SDK checked the real sample transfers. The local sandboxed arm64 ZIP had SHA-256 `2f7e29cce91fe43c9301bc104edaad30940350d87d0bdaf4649012969644d19e`.

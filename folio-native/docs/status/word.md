@@ -175,7 +175,7 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 
 | ID | Requirement | M | State | Evidence | Gap / next step |
 |---|---|---|---|---|---|
-| W13.01 | Comment threads on body text: add, reply, edit, resolve, reopen, delete, navigate | M1 | Automated verified | 0.57 ([COMMENTS](../COMMENTS.md)) | Native qualification; margin balloons |
+| W13.01 | Comment threads on body text: add, reply, edit, resolve, reopen, delete, navigate | M1 | Native verified | 0.57 ([COMMENTS](../COMMENTS.md)) · [0.82 Mac](../NATIVE_CHECKS_2026-12.md#cell-formatting-and-document-comments) | Margin balloons and Word comparison |
 | W13.02 | Comments in tables, headers, footers and notes | M2 | Specified | — | Body only |
 | W13.03 | Review imported revisions: insertions, deletions, formatting; accept/reject one or filtered all | M2 | Native verified | 0.59–0.61 ([TRACK_CHANGES](../TRACK_CHANGES.md), [REVIEW_DISPLAY](../REVIEW_DISPLAY.md)) | Other revision types; balloons |
 | W13.04 | Record tracked changes while typing and formatting, with author identity | M2 | Native verified | 0.60 ([TRACK_CHANGES_AUTHORING](../TRACK_CHANGES_AUTHORING.md)) | Structures, annotations, performance |

@@ -1,6 +1,6 @@
 # Folio status register
 
-The latest implementation evidence is from 2026-12-27. Older entries retain their original test dates. The detailed register is in [status/](status/README.md): 46 families, each split into bounded child requirements with a state and evidence. [PARITY.md](../PARITY.md) keeps the family map and release history; [VALIDATION.md](../VALIDATION.md) keeps the evidence.
+The latest implementation evidence is from 2026-12-28. Older entries retain their original test dates. The detailed register is in [status/](status/README.md): 46 families, each split into bounded child requirements with a state and evidence. [PARITY.md](../PARITY.md) keeps the family map and release history; [VALIDATION.md](../VALIDATION.md) keeps the evidence.
 
 **Outcome so far: 0 of 46 families accepted, and 0 of 20 additional AI features accepted.** No child requirement is "Office compared" yet, because the Office reference baseline has not been recorded ([OFFICE_BASELINE](status/OFFICE_BASELINE.md)).
 
@@ -34,7 +34,7 @@ States are defined in [status/README](status/README.md). `test/status_register_t
 | W10 | [Fields, captions, cross-references, TOC and indexes](status/word.md#w10-fields-captions-cross-references-toc-and-indexes) | 3 | 0 | 1 | 4 | 0 | 0 | 8 |
 | W11 | [Footnotes, endnotes, citations and bibliography](status/word.md#w11-footnotes-endnotes-citations-and-bibliography) | 4 | 0 | 1 | 0 | 0 | 0 | 5 |
 | W12 | [Proofing](status/word.md#w12-proofing) | 4 | 0 | 3 | 3 | 0 | 0 | 10 |
-| W13 | [Comments, track changes, compare and merge](status/word.md#w13-comments-track-changes-compare-and-merge) | 3 | 0 | 4 | 2 | 0 | 0 | 9 |
+| W13 | [Comments, track changes, compare and merge](status/word.md#w13-comments-track-changes-compare-and-merge) | 3 | 0 | 3 | 3 | 0 | 0 | 9 |
 | W14 | [Mail merge, labels and envelopes](status/word.md#w14-mail-merge-labels-and-envelopes) | 4 | 0 | 0 | 0 | 0 | 0 | 4 |
 | W15 | [Forms, restricted editing, protection and macros](status/word.md#w15-forms-restricted-editing-protection-and-macros) | 4 | 0 | 0 | 0 | 0 | 0 | 4 |
 | W16 | [Document format fidelity](status/word.md#w16-document-format-fidelity) | 6 | 0 | 4 | 0 | 0 | 0 | 10 |
@@ -42,7 +42,7 @@ States are defined in [status/README](status/README.md). `test/status_register_t
 | X01 | [Selection, editing, clipboard and fill](status/excel.md#x01-selection-editing-clipboard-and-fill) | 4 | 0 | 6 | 8 | 0 | 0 | 18 |
 | X02 | [Find, replace, Go To and navigation](status/excel.md#x02-find-replace-go-to-and-navigation) | 4 | 0 | 3 | 1 | 0 | 0 | 8 |
 | X03 | [Rows, columns and sheets](status/excel.md#x03-rows-columns-and-sheets) | 4 | 0 | 2 | 6 | 0 | 0 | 12 |
-| X04 | [Cell formatting and styles](status/excel.md#x04-cell-formatting-and-styles) | 4 | 0 | 7 | 2 | 0 | 0 | 13 |
+| X04 | [Cell formatting and styles](status/excel.md#x04-cell-formatting-and-styles) | 4 | 0 | 1 | 8 | 0 | 0 | 13 |
 | X05 | [Views, panes and zoom](status/excel.md#x05-views-panes-and-zoom) | 4 | 0 | 1 | 1 | 0 | 0 | 6 |
 | X06 | [Sort, filter and tables](status/excel.md#x06-sort-filter-and-tables) | 5 | 0 | 1 | 4 | 0 | 0 | 10 |
 | X07 | [Data validation and conditional formatting](status/excel.md#x07-data-validation-and-conditional-formatting) | 3 | 0 | 2 | 5 | 0 | 0 | 10 |
@@ -58,7 +58,7 @@ States are defined in [status/README](status/README.md). `test/status_register_t
 | X17 | [Workbook format fidelity](status/excel.md#x17-workbook-format-fidelity) | 4 | 0 | 7 | 2 | 0 | 0 | 13 |
 | X18 | [Page setup, printing and PDF for workbooks](status/excel.md#x18-page-setup-printing-and-pdf-for-workbooks) | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
 | X19 | [Scale and resource limits](status/excel.md#x19-scale-and-resource-limits) | 4 | 0 | 1 | 1 | 0 | 0 | 6 |
-| **All** | | **198** | **2** | **98** | **109** | **0** | **0** | **407** |
+| **All** | | **198** | **2** | **91** | **116** | **0** | **0** | **407** |
 
 ### M1 daily report and budget
 
@@ -66,8 +66,8 @@ States are defined in [status/README](status/README.md). `test/status_register_t
 |---|---:|
 | Specified | 4 |
 | Implemented | 0 |
-| Automated verified | 62 |
-| Native verified | 71 |
+| Automated verified | 56 |
+| Native verified | 77 |
 | Office compared | 0 |
 | Accepted | 0 |
 | **Total** | **137** |
@@ -83,8 +83,8 @@ Ordered by what blocks the M1 daily-workflow scenario (ROADMAP §6) first, then 
 |---:|---|---|---|---|---|
 | 1 | Capture reference Office builds, exchange the [report and budget](DAILY_WORKFLOW.md) in Word and Excel, and compare layout and interaction. The SDK-edited copies now reopen and recalculate in Folio. | [Office baseline](status/OFFICE_BASELINE.md), [corpus](status/CORPUS.md) | S | High | Licensed Office installations |
 | 2 | [18 of 23,120 formulas differ across two workbooks](status/CORPUS.md#office-created-corpus-real-files). Review 16 malformed expressions in Formulas → Error Checking. The two circular results now fall within the workbook tolerance. Compare iteration order in Excel. | X08.08, X08.11, X08.03 | M | Medium | Excel baseline for ambiguous cases |
-| 3 | Extend the [Mac checks](NATIVE_CHECKS_2026-12.md) to formatting dialogs and Word comments. Repeat the Phase 2 Linux save cases separately. | D03.04, X04.01–X04.04, W13.01 and others | M | High | The packaged Mac build and a Linux runner |
-| 4 | Workbook editing essentials: built and automated-verified ([plan](../../docs/superpowers/plans/2026-09-25-m1-workbook-editing-essentials.md)). [Duplicating a worksheet](WORKSHEET_COPIES.md), [moving or copying it to another workbook](SHEET_TRANSFERS.md) and pointing across tabs have packaged Mac checks. Remaining work includes border rendering, whole rows and columns, and comparison in Excel. | X03.06, X03.12, X01.06, X04.07 | M | High | The Mac for native checks |
+| 3 | Repeat the Phase 2 Linux save cases and extend [packaged Mac checks](NATIVE_CHECKS_2026-12.md) to document status, word count, zoom, keyboard focus and assistive technology. | D01.05, W12.09, W17.02, D04.01, D04.03 | M | High | The packaged Mac build and a Linux runner |
+| 4 | [Workbook editing](../../docs/superpowers/plans/2026-09-25-m1-workbook-editing-essentials.md) has Mac checks for [duplicates](WORKSHEET_COPIES.md), [transfers](SHEET_TRANSFERS.md), cross-tab pointing and [cell formatting](CELL_FORMATS.md). Extend range limits and compare formatting in Excel. | X03.06, X03.12, X01.06, X04.07, X04.08 | M | High | Excel reference and large-range editing |
 | 5 | Compare [formatted document and table exchange](DOCUMENT_CLIPBOARD.md) with Word and Excel. The Mac checks cover HTML, RTF, TSV and plain text. | D03.05, X01.11 | L | Medium | Office comparison |
 | 6 | Document editing essentials: built and automated-verified ([plan](../../docs/superpowers/plans/2026-09-26-document-editing-essentials.md)). Left: the rest of the Home-tab text commands, a Draft view, native checks | W01.13, W01.14, W12.09, W17.02, W17.07, W07.06, D03.10, X04.12 | S | High | The Mac for native checks |
 | 7 | Pictures in documents: inline pictures render and insert ([plan](../../docs/superpowers/plans/2026-09-26-document-pictures.md)). Left: floating pictures (risk R1), pictures in tables and headers, paste and drag, native checks | W08.01–W08.02 | S | Medium | Risk R1 for floating pictures |
@@ -107,7 +107,7 @@ The M4/M5 breadth (formats beyond DOCX/XLSX, macros, data connectors, co-authori
 
 ### First delivery package
 
-**Rank 4, workbook editing essentials, is built.** Its [plan](../../docs/superpowers/plans/2026-09-25-m1-workbook-editing-essentials.md) moved X01.03, X01.06, X01.13, X01.17, X01.18, X02.04, X02.05, X04.07, X04.08, X05.03 and D01.06 to Automated verified. X03.06, X03.12 and D01.06 now have packaged Mac evidence. Other checks continue under rank 3.
+**Rank 4, workbook editing essentials, is built.** Its [plan](../../docs/superpowers/plans/2026-09-25-m1-workbook-editing-essentials.md) moved X01.03, X01.06, X01.13, X01.17, X01.18, X02.04, X02.05, X04.07, X04.08, X05.03 and D01.06 to Automated verified. X03.06, X03.12, X01.06, X04.07, X04.08 and D01.06 now have packaged Mac evidence. Other checks continue under rank 3.
 
 **Rank 6, document editing essentials, is built.** Its [plan](../../docs/superpowers/plans/2026-09-26-document-editing-essentials.md) moved W01.13, W01.14, W07.06, W12.09, W17.02, W17.07, D03.10 and X04.12 to Automated verified. Its native checks join the rank 3 sweep.
 
@@ -135,6 +135,7 @@ ROADMAP §7 asks for the highest-risk dependencies to be evaluated early. "Evalu
 
 | Date | Change |
 |---|---|
+| 2026-12-28 | [Cell formatting and comments](NATIVE_CHECKS_2026-12.md#cell-formatting-and-document-comments) moved X04.01–X04.04, X04.07, X04.08 and W13.01 to Native verified. Independent readers checked the saved workbooks, the resolved thread and the two workspaces. |
 | 2026-12-27 | [Worksheet transfers](SHEET_TRANSFERS.md) moved X03.12 to Native verified. Two workbooks retained the right totals and independent Undo. Both reopened as saved. The release also fixes a table style timing issue and overlapping proofreading requests. |
 | 2026-12-27 | [Formatted clipboard](NATIVE_CHECKS_2026-12.md#formatted-clipboard) moved D03.04, D03.05 and X01.11 to Native verified. Mac AppKit exercised the clipboard formats. A selected range became a document table and came back to a new range after a header edit. Word and Excel comparison is still open. |
 | 2026-12-27 | [Cut and Paste](CUT_AND_PASTE.md) moved X01.10 to Native verified. A report, totals, a note and a resolved comment followed a cross-sheet move. Cancel, Undo, Redo and reopen were checked in the packaged app. |
