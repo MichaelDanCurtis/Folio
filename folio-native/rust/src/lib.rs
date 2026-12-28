@@ -225,6 +225,7 @@ mod table_refs;
 mod tables;
 mod xlsx_colors;
 mod xlsx_drawings;
+mod xlsx_fills;
 mod xlsx_names;
 #[cfg(test)]
 mod xlsx_names_tests;

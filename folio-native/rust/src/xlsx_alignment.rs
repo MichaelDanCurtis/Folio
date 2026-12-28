@@ -70,10 +70,10 @@ pub fn hydrate_defaults(target: &mut Value, source: &Value) {
         let Some(target) = target.as_object_mut() else {
             return;
         };
-        for (key, _) in KEYS {
-            if !target.contains_key(*key) {
-                if let Some(value) = source.get(*key) {
-                    target.insert((*key).into(), value.clone());
+        for key in KEYS.iter().map(|(key, _)| *key).chain(["fill", "border"]) {
+            if !target.contains_key(key) {
+                if let Some(value) = source.get(key) {
+                    target.insert(key.into(), value.clone());
                 }
             }
         }

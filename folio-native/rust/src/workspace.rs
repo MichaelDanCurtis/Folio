@@ -3755,7 +3755,7 @@ impl Core {
                     sheet["cellStyles"] = json!({})
                 }
                 let style = r["style"].as_object().ok_or("Invalid format")?;
-                crate::xlsx_styles::validate_format(style)?;
+                crate::xlsx_styles::validate_cell_format(style)?;
                 for a in addresses {
                     let a = a.as_str().ok_or("Invalid address")?;
                     parse_address(a)?;

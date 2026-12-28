@@ -133,6 +133,12 @@ List<PopupMenuEntry<String>> borderMenu(
       ),
     ),
   const PopupMenuDivider(),
+  const PopupMenuItem(
+    key: Key('border-more-color'),
+    height: 32,
+    value: 'custom',
+    child: Text('More Line Colors…'),
+  ),
   SwatchGrid(valuePrefix: 'color:', colors: standardColors, selected: color),
   const PopupMenuDivider(),
   for (final (line, label) in borderLineStyles)

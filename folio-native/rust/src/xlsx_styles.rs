@@ -311,22 +311,15 @@ fn project(root: roxmltree::Node, xf: roxmltree::Node, colors: &Colors) -> Value
         .and_then(|n| child(n, "vertAlign"))
         .and_then(|n| attr(n, "val"))
         .unwrap_or("baseline"));
-    for (key, node) in [
-        ("color", font.and_then(|n| child(n, "color"))),
-        (
-            "fill",
-            fill.and_then(|n| child(n, "patternFill"))
-                .filter(|n| attr(*n, "patternType") == Some("solid"))
-                .and_then(|n| child(n, "fgColor")),
-        ),
-    ] {
-        if key == "color" && node.is_some_and(|n| matches!(attr(n, "auto"), Some("1" | "true"))) {
-            spec[key] = json!("automatic");
-            continue;
+    if let Some(node) = font.and_then(|n| child(n, "color")) {
+        if matches!(attr(node, "auto"), Some("1" | "true")) {
+            spec["color"] = json!("automatic");
+        } else if let Some(color) = colors.resolve(node) {
+            spec["color"] = json!(color);
         }
-        if let Some(color) = node.and_then(|n| colors.resolve(n)) {
-            spec[key] = json!(color);
-        }
+    }
+    if let Some(value) = fill.and_then(|node| crate::xlsx_fills::project(node, colors)) {
+        spec["fill"] = value;
     }
     let border = component(root, xf, "borderId", "applyBorder")
         .parse()
@@ -1273,12 +1266,8 @@ pub fn add(pkg: &mut Package, spec: &Value, base: Option<&str>) -> Result<String
         updates.push(("fontId", Some(id.to_string())));
         updates.push(("applyFont", Some("1".into())));
     }
-    if let Some(color) = changed("fill").and_then(Value::as_str) {
-        let fill = if color == "none" {
-            format!("<fill xmlns=\"{S}\"><patternFill patternType=\"none\"/></fill>")
-        } else {
-            format!("<fill xmlns=\"{S}\"><patternFill patternType=\"solid\"><fgColor rgb=\"FF{}\"/><bgColor indexed=\"64\"/></patternFill></fill>",esc(color.trim_start_matches('#')))
-        };
+    if let Some(value) = changed("fill") {
+        let fill = crate::xlsx_fills::record(value)?;
         let (next, id) = section(&xml, "fills", &fill)?;
         xml = next;
         updates.push(("fillId", Some(id.to_string())));
@@ -1472,6 +1461,14 @@ fn validate_border(v: &Value) -> Result<(), String> {
 }
 
 pub fn validate_format(style: &serde_json::Map<String, Value>) -> Result<(), String> {
+    validate_properties(style, false)
+}
+
+pub fn validate_cell_format(style: &serde_json::Map<String, Value>) -> Result<(), String> {
+    validate_properties(style, true)
+}
+
+fn validate_properties(style: &serde_json::Map<String, Value>, cell: bool) -> Result<(), String> {
     for (key, v) in style {
         match key.as_str() {
             "bold" | "italic" | "strike" => {
@@ -1515,6 +1512,7 @@ pub fn validate_format(style: &serde_json::Map<String, Value>) -> Result<(), Str
                 crate::number_format::validate(v.as_str().ok_or("Invalid number format")?)?;
             }
             "border" => validate_border(v)?,
+            "fill" if cell && v.is_object() => crate::xlsx_fills::validate(v)?,
             "color" | "fill" => {
                 if (key == "color" && v == "automatic") || (key == "fill" && v == "none") {
                     continue;

@@ -29,6 +29,8 @@ import 'sheet_column_metrics.dart';
 import 'sheet_editing_keys.dart';
 import 'sheet_navigation.dart';
 import 'sheet_borders.dart';
+import 'sheet_fills.dart';
+import 'sheet_fill_dialog.dart';
 import 'sheet_border_drawing.dart';
 import 'sheet_fill_handle.dart';
 import 'sheet_formula_point.dart';
@@ -2069,6 +2071,12 @@ class SheetViewState extends State<SheetView> {
   }
 
   Future<void> applyBorders(String choice) async {
+    if (choice == 'custom') {
+      final chosen = await chooseBorderColor(context, borderColor);
+      if (mounted && chosen != null) setState(() => borderColor = chosen);
+      if (mounted && _borderTool != null) gridFocus.requestFocus();
+      return;
+    }
     if (choice.startsWith('line:')) {
       setState(() => borderLine = choice.substring(5));
       if (_borderTool != null) gridFocus.requestFocus();
@@ -3047,6 +3055,45 @@ class SheetViewState extends State<SheetView> {
     }
   }
 
+  Future<void> _chooseFill(String choice) async {
+    _finishDrawing();
+    if (choice != 'custom') return format({'fill': choice});
+    if (widget.onFormat == null) return;
+    final scope = (widget.workspaceId, widget.sheet['id'], selectedRange);
+    bool current() =>
+        mounted &&
+        scope == (widget.workspaceId, widget.sheet['id'], selectedRange);
+    try {
+      final addresses = selectedAddresses();
+      if (!await commit() || !await commitFormula()) return;
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !current()) return;
+      final revision = widget.revision;
+      Object? base(String a) => cellStyle(widget.sheet, a)['fill'] ?? 'none';
+      final initial = base(addresses.first);
+      final mixed = addresses
+          .skip(1)
+          .any((a) => !sameCellFill(base(a), initial));
+      final fill = await showDialog<Object>(
+        context: context,
+        builder: (_) =>
+            SheetFillDialog(initial: initial, range: scope.$3, mixed: mixed),
+      );
+      if (!mounted || fill == null) return;
+      if (!current() || widget.revision != revision) {
+        throw StateError(
+          'The selection or workbook changed. Open Fill again to review the cells.',
+        );
+      }
+      if (!mixed && sameCellFill(fill, initial)) return;
+      await widget.onFormat!(addresses, {'fill': fill}, baseRevision: revision);
+    } catch (e) {
+      fail(e);
+    } finally {
+      if (mounted && current()) gridFocus.requestFocus();
+    }
+  }
+
   Future<void>? _fontDialogTask;
   Future<void> editFont() => _fontDialogTask ??= _editFont().whenComplete(
     () => _fontDialogTask = null,
@@ -3975,10 +4022,7 @@ class SheetViewState extends State<SheetView> {
         cellStyle(widget.sheet, cellAddress(r, c)),
         displayAt(cellAddress(r, c)),
       );
-      var background = color(style['fill']) ?? const Color(0xffffffff);
-      if (active || selectedArea?.contains(r, c) == true) {
-        background = Color.alphaBlend(const Color(0x18107c41), background);
-      }
+      final selected = active || selectedArea?.contains(r, c) == true;
       var targetRect = target.bounds.shift(offset);
       if (active) targetRect = targetRect.deflate(1.6);
       for (final fragment in clipOverflowFragments(fragments)) {
@@ -4004,7 +4048,16 @@ class SheetViewState extends State<SheetView> {
         for (final region in regions) {
           final clip = region.intersect(fragment.ink);
           if (clip.isEmpty) continue;
-          context.canvas.drawRect(clip, Paint()..color = background);
+          context.canvas.save();
+          context.canvas.clipRect(clip);
+          paintCellFill(
+            context.canvas,
+            target.bounds.shift(offset),
+            style['fill'],
+            Colors.white,
+            selected: selected,
+          );
+          context.canvas.restore();
           painter.paintWithClip(context, origin, clip);
         }
       }
@@ -4273,12 +4326,17 @@ class SheetViewState extends State<SheetView> {
                                   Icons.format_color_fill,
                                   size: 19,
                                 ),
-                                onSelected: (fill) => format({'fill': fill}),
+                                onSelected: _chooseFill,
                                 itemBuilder: (_) => [
                                   const PopupMenuItem(
                                     key: Key('fill-none'),
                                     value: 'none',
                                     child: Text('No Fill'),
+                                  ),
+                                  const PopupMenuItem(
+                                    key: Key('fill-custom'),
+                                    value: 'custom',
+                                    child: Text('More Colors and Effects…'),
                                   ),
                                   const SwatchGrid(
                                     valuePrefix: '',
@@ -5574,13 +5632,10 @@ class SheetViewState extends State<SheetView> {
                                 (active && frame != null
                                     ? const ActiveBorderOutline()
                                     : null),
-                            decoration: BoxDecoration(
-                              color: active || inRange
-                                  ? Color.alphaBlend(
-                                      const Color(0x18107c41),
-                                      color(style['fill']) ?? fill,
-                                    )
-                                  : color(style['fill']) ?? fill,
+                            decoration: cellFill(
+                              style['fill'],
+                              fallback: fill,
+                              selected: active || inRange,
                               border: active && frame == null
                                   ? Border.all(
                                       color: const Color(0xff107c41),
