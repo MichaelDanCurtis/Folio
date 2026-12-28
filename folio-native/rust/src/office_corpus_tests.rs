@@ -367,25 +367,75 @@ fn office_corpus() {
             result["wordOverlap"] = json!(word_overlap(&expected, &actual));
         }
         if kind == "docx" {
-            // Inline pictures that import as editable pictures, and whether
-            // each one's bytes can be read from the package.
-            let mut sources = vec![];
-            fn walk(n: &Value, out: &mut Vec<String>) {
+            // Count projected nodes and bounded first-frame decodes separately.
+            // Only a live editor or preview run can demonstrate rendering.
+            let mut items = vec![];
+            fn walk(
+                n: &Value,
+                table: bool,
+                area: &str,
+                out: &mut Vec<(String, String, bool, bool)>,
+            ) {
                 if n["type"] == "image" {
-                    out.push(n["attrs"]["src"].as_str().unwrap_or("").to_string());
+                    out.push((
+                        n["attrs"]["src"].as_str().unwrap_or("").to_owned(),
+                        area.to_owned(),
+                        table,
+                        false,
+                    ));
+                }
+                if n["type"] == "officeBlock" {
+                    for p in n["attrs"]["previewPictures"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                    {
+                        out.push((
+                            p["attrs"]["src"].as_str().unwrap_or("").to_owned(),
+                            area.to_owned(),
+                            table || n["attrs"]["label"] == "Preserved Word tbl",
+                            true,
+                        ));
+                    }
                 }
                 for c in n["content"].as_array().into_iter().flatten() {
-                    walk(c, out);
+                    walk(c, table || n["type"] == "table", area, out);
                 }
             }
-            walk(&core.workspace["document"], &mut sources);
-            let readable = sources
-                .iter()
-                .filter(|src| call(&mut core, json!({"op":"documentImage","src":src})).is_ok())
-                .count();
-            pictures += sources.len();
-            unreadable_pictures += sources.len() - readable;
-            result["pictures"] = json!(sources.len());
+            walk(&core.workspace["document"], false, "body", &mut items);
+            result["pictures"] = json!(items.len());
+            // Header/footer stories can recur in later sections. Count the
+            // occurrences by section and variant, independent of pagination.
+            match call(&mut core, json!({"op":"documentPagePreview"})) {
+                Ok(preview) => {
+                    for section in preview["sections"].as_array().into_iter().flatten() {
+                        for kind in ["header", "footer"] {
+                            for variant in ["default", "first", "even"] {
+                                walk(&section[kind][variant], false, kind, &mut items);
+                            }
+                        }
+                    }
+                }
+                Err(e) => result["previewError"] = json!(e),
+            }
+            let mut seen = HashMap::new();
+            for (src, area, in_table, preserved) in items {
+                let decoded = *seen.entry(src.clone()).or_insert_with(|| {
+                    call(&mut core, json!({"op":"documentImage","src":src})).is_ok()
+                });
+                if area == "body" {
+                    pictures += 1;
+                    unreadable_pictures += usize::from(!decoded);
+                }
+                let list = result
+                    .as_object_mut()
+                    .unwrap()
+                    .entry("pictureDetails")
+                    .or_insert(json!([]));
+                list.as_array_mut()
+                    .unwrap()
+                    .push(json!({"src":src,"area":area,"table":in_table,"decoded":decoded,"preserved":preserved}));
+            }
         }
         // The Compatibility Report runs on every file.
         match call(&mut core, json!({"op":"compatibilityReport"})) {
@@ -449,7 +499,7 @@ fn office_corpus() {
         "documents with text compared: {}, below 99% word overlap: {low}",
         overlaps.len()
     );
-    println!("inline pictures shown: {pictures} ({unreadable_pictures} unreadable)");
+    println!("body pictures projected: {pictures} ({unreadable_pictures} without a supported first frame)");
     println!(
         "files with each feature: {}",
         features

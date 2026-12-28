@@ -2,12 +2,16 @@ import 'command_buttons.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'document_page_layout.dart';
+import 'document_pictures.dart';
+import 'core.dart';
 
 class DocumentPagePreview extends StatefulWidget {
   final Map snapshot;
+  final WorkspaceModel? model;
   final int initialPage;
   const DocumentPagePreview({
     required this.snapshot,
+    this.model,
     this.initialPage = 1,
     super.key,
   });
@@ -17,6 +21,7 @@ class DocumentPagePreview extends StatefulWidget {
 
 class _DocumentPagePreviewState extends State<DocumentPagePreview> {
   DocumentPageLayout? layout;
+  PreviewPictures? images;
   String? error;
   bool started = false;
   int page = 0;
@@ -28,12 +33,21 @@ class _DocumentPagePreviewState extends State<DocumentPagePreview> {
     if (started) return;
     started = true;
     final locale = Localizations.maybeLocaleOf(context);
-    Future<void>(() {
+    Future<void>(() async {
       if (!mounted) return;
       try {
+        if (widget.model case final model?) {
+          final frames = await preloadPictures(model, widget.snapshot);
+          if (!mounted) {
+            frames.dispose();
+            return;
+          }
+          images = frames;
+        }
         final result = DocumentPageLayout.build(
           widget.snapshot,
           locale: locale,
+          images: images,
         );
         if (!mounted) {
           result.dispose();
@@ -54,6 +68,7 @@ class _DocumentPagePreviewState extends State<DocumentPagePreview> {
   @override
   void dispose() {
     layout?.dispose();
+    images?.dispose();
     horizontal.dispose();
     vertical.dispose();
     super.dispose();

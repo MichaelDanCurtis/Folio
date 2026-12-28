@@ -501,14 +501,23 @@ pub fn write(request: &Value) -> Result<Vec<u8>, String> {
 
     // Pictures: RGB with an alpha mask when any pixel is translucent.
     for (key, image) in request["images"].as_object().into_iter().flatten() {
-        let (w, h) = (
-            image["width"].as_u64().unwrap_or(0) as u32,
-            image["height"].as_u64().unwrap_or(0) as u32,
-        );
-        let Ok(rgba) = STANDARD.decode(image["rgba"].as_str().unwrap_or("")) else {
+        let dimension = |v: &Value| {
+            v.as_u64()
+                .filter(|n| (1..=32768).contains(n))
+                .map(|n| n as u32)
+        };
+        let (Some(w), Some(h)) = (dimension(&image["width"]), dimension(&image["height"])) else {
             continue;
         };
-        if w == 0 || h == 0 || rgba.len() != (w * h * 4) as usize {
+        let count = w as usize * h as usize;
+        let encoded = image["rgba"].as_str().unwrap_or("");
+        if count > 32 * 1024 * 1024 || encoded.len() != (count * 4).div_ceil(3) * 4 {
+            continue;
+        }
+        let Ok(rgba) = STANDARD.decode(encoded) else {
+            continue;
+        };
+        if rgba.len() != count * 4 {
             continue;
         }
         let rgb: Vec<u8> = rgba.chunks(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
@@ -600,7 +609,9 @@ pub fn write(request: &Value) -> Result<Vec<u8>, String> {
                 "image" => {
                     let key = op["image"].as_str().unwrap_or("");
                     if !images.contains_key(key) {
-                        continue;
+                        return Err(
+                            "A page picture could not be written. The PDF was not saved.".into(),
+                        );
                     }
                     let (x0, y0, w, h) = rect(&op["rect"]);
                     let n = used_images

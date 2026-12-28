@@ -250,7 +250,7 @@ extension _TablePageFlow on _PageFlow {
         final nodes = p.cell['content'] as List? ?? [];
         final f = _fragmentCell(
           nodes,
-          math.max(1, g.xs[p.col + p.cols] - g.xs[p.col] - 16),
+          cellContentWidth(g.xs[p.col + p.cols] - g.xs[p.col]),
           remaining - 16,
           math.max(1, capacity - 16),
           old,
@@ -292,7 +292,7 @@ extension _TablePageFlow on _PageFlow {
         );
         // Whole rows retain their original vertical alignment. Continuations
         // begin at the top so no source lines disappear in an artificial gap.
-        final offset = Offset(g.xs[p.col] + 8, 8);
+        final offset = Offset(g.xs[p.col] + cellHorizontalInset(rect.width), 8);
         rowPieces.text.addAll(
           f.block.text.map((t) => t.shifted(offset, within: rect)),
         );

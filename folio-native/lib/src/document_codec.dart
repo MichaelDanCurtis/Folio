@@ -25,6 +25,34 @@ String nodeText(Map node) => node['type'] == 'hardBreak'
                 : '',
           );
 
+/// Display a preserved drawing at its UTF-16 position without making a
+/// fallback chart into a second editable image or changing logical text.
+List<Map> preservedInlines(Map block) {
+  final text = nodeText(block);
+  final result = <Map>[];
+  var offset = 0;
+  for (final image
+      in (block['attrs']?['previewPictures'] as List? ?? const [])
+          .whereType<Map>()) {
+    final next = image['offset'];
+    if (next is! int ||
+        next < offset ||
+        next > text.length ||
+        image['type'] != 'image') {
+      continue;
+    }
+    if (next > offset) {
+      result.add({'type': 'text', 'text': text.substring(offset, next)});
+    }
+    result.add(image);
+    offset = next;
+  }
+  if (offset < text.length) {
+    result.add({'type': 'text', 'text': text.substring(offset)});
+  }
+  return result;
+}
+
 /// The status bar and Word Count use the same body text. A line break
 /// separates words but stays in its paragraph. Paragraphs in table cells
 /// count once, including cells represented by a single editor embed.

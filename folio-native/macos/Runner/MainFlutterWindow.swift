@@ -443,10 +443,18 @@ class MainFlutterWindow: NSWindow {
           result(nil)
         case "read": result(try FolioCellPasteboard.read(from: cells.board))
         case "writeDocument":
-          result(try FolioRichClipboard.write(call.arguments as? [String: Any], to: cells.board))
+          var args = call.arguments as? [String: Any]
+          if let picture = args?["picture"] as? FlutterStandardTypedData {
+            args?["picture"] = picture.data
+          }
+          result(try FolioRichClipboard.write(args, to: cells.board))
         case "readDocument":
           let args = call.arguments as? [String: Any]
-          result(try FolioRichClipboard.read(from: cells.board, plain: args?["plain"] as? Bool == true))
+          var item = try FolioRichClipboard.read(from: cells.board, plain: args?["plain"] as? Bool == true)
+          if let picture = item?["picture"] as? Data {
+            item?["picture"] = FlutterStandardTypedData(bytes: picture)
+          }
+          result(item)
         default: result(FlutterMethodNotImplemented)
         }
       } catch {

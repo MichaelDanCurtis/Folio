@@ -103,12 +103,15 @@ fn a_document_becomes_a_tagged_pdf_with_fonts_pictures_links_and_an_outline() {
 fn empty_or_invalid_requests_are_refused() {
     assert!(write(&json!({"pages":[]})).is_err());
     assert!(write(&json!({})).is_err());
-    // Unknown operations and bad pictures are skipped, not fatal.
+    // Do not publish an incomplete PDF when a page names a missing image.
     let pdf = write(&json!({"pages":[{"width":100,"height":100,"ops":[
         {"op":"mystery"},
         {"op":"image","image":"missing","rect":[0,0,10,10]},
         {"op":"text","x":1,"y":20,"width":0,"text":"   ","size":10},
-    ]}],"images":{"bad":{"width":5,"height":5,"rgba":"AAAA"}}}))
-    .unwrap();
-    assert!(pdf.starts_with(b"%PDF-"));
+    ]}],"images":{"bad":{"width":5,"height":5,"rgba":"AAAA"}}}));
+    assert!(pdf.unwrap_err().contains("picture"));
+    let overflow = json!({"pages":[{"width":100,"height":100,"ops":[
+        {"op":"image","image":"bad","rect":[0,0,5,10]}
+    ]}],"images":{"bad":{"width":4294967297u64,"height":1,"rgba":"AAAAAAAA"}}});
+    assert!(write(&overflow).is_err());
 }

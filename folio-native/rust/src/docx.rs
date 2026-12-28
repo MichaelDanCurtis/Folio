@@ -120,8 +120,14 @@ pub fn import(pkg: &Package) -> Result<(Value, Value), String> {
     warnings.dedup();
     Ok((document, report("DOCX", warnings, pkg.entries.len())))
 }
-fn relations(pkg: &Package) -> HashMap<String, String> {
-    let mut r = HashMap::new();
+#[derive(Default)]
+pub(crate) struct Relations {
+    targets: HashMap<String, String>,
+    pictures: HashMap<String, String>,
+}
+
+fn relations(pkg: &Package) -> Relations {
+    let mut r = Relations::default();
     if let Ok(xml) = pkg.text("word/_rels/document.xml.rels") {
         if let Ok(d) = parse(xml) {
             for n in d
@@ -129,7 +135,19 @@ fn relations(pkg: &Package) -> HashMap<String, String> {
                 .filter(|n| n.tag_name().name() == "Relationship")
             {
                 if let (Some(id), Some(target)) = (attr(n, "Id"), attr(n, "Target")) {
-                    r.insert(id.into(), target.into());
+                    let duplicate = r.targets.insert(id.into(), target.into()).is_some();
+                    if duplicate {
+                        r.pictures.remove(id);
+                    } else if n.has_tag_name((REL_NS, "Relationship"))
+                        && attr(n, "Type").is_some_and(|t| t.ends_with("/image"))
+                        && attr(n, "TargetMode").unwrap_or("Internal") == "Internal"
+                    {
+                        if let Some(src) = crate::docx_pictures::part_of(target)
+                            .filter(|part| pkg.entries.contains_key(part))
+                        {
+                            r.pictures.insert(id.into(), src);
+                        }
+                    }
                 }
             }
         }
@@ -158,12 +176,17 @@ pub(crate) fn preview_elements<'a, 'input: 'a>(
                 child.has_tag_name((MC, "Choice")) || child.has_tag_name((MC, "Fallback"))
             });
             let first = branches.clone().next();
+            let fallback = branches.clone().find(|b| {
+                b.has_tag_name((MC, "Fallback"))
+                    && b.descendants().any(|n| n.has_tag_name((W, "drawing")))
+            });
             if let Some(chosen) = branches
                 .find(|branch| {
                     branch.descendants().any(|n| {
                         n.tag_name().name() == "t" && n.text().is_some_and(|t| !t.trim().is_empty())
                     })
                 })
+                .or(fallback)
                 .or(first)
             {
                 stack.push((chosen, false));
@@ -177,8 +200,10 @@ pub(crate) fn preview_elements<'a, 'input: 'a>(
 
 /// A preserved object remains one read-only embed. Keep real paragraph
 /// boundaries in its preview without splitting words at formatting changes.
-fn preserved_text(block: roxmltree::Node, attrs: &mut Value) -> String {
+fn preserved_text(block: roxmltree::Node, attrs: &mut Value, rels: &Relations) -> String {
     let mut text = String::new();
+    let mut preview_pictures = vec![];
+    let mut offset = 0;
     // A text box can be inside a paragraph that also has ordinary body
     // runs. Keep the two stories separate for Word Count without flattening
     // the surrounding text or counting the alternate representation twice.
@@ -190,6 +215,11 @@ fn preserved_text(block: roxmltree::Node, attrs: &mut Value) -> String {
     let (mut last_body, mut last_box) = (None, None);
     let mut paragraph = None;
     for node in preview_elements(block) {
+        if node.has_tag_name((W, "drawing")) {
+            if let Some(picture) = crate::docx_pictures::preview(node, &rels.pictures, offset) {
+                preview_pictures.push(picture);
+            }
+        }
         let chunk = if node.tag_name().name() == "t" {
             node.text().unwrap_or("")
         } else if let Some(separator) = run_separator(node) {
@@ -202,8 +232,10 @@ fn preserved_text(block: roxmltree::Node, attrs: &mut Value) -> String {
         let owner = node.ancestors().find(|p| p.has_tag_name((W, "p")));
         if !text.is_empty() && owner != paragraph {
             text.push('\n');
+            offset += 1;
         }
         paragraph = owner;
+        offset += chunk.encode_utf16().count();
         text.push_str(chunk);
         if boxes {
             let (lines, previous) = if node.ancestors().any(|n| n.has_tag_name((W, "txbxContent")))
@@ -219,6 +251,9 @@ fn preserved_text(block: roxmltree::Node, attrs: &mut Value) -> String {
             lines.last_mut().unwrap().push_str(chunk);
         }
     }
+    if !preview_pictures.is_empty() {
+        attrs["previewPictures"] = json!(preview_pictures);
+    }
     if !boxed.is_empty() {
         attrs["bodyParagraphs"] = json!(body);
         attrs["textBoxParagraphs"] = json!(boxed);
@@ -228,7 +263,7 @@ fn preserved_text(block: roxmltree::Node, attrs: &mut Value) -> String {
 
 pub(crate) fn read_block(
     node: roxmltree::Node,
-    rels: &HashMap<String, String>,
+    rels: &Relations,
     numbering: &crate::docx_numbering::Catalog,
     tabs: &crate::docx_tabs::Catalog,
     id: &str,
@@ -273,7 +308,7 @@ pub(crate) fn read_block(
         && !node.descendants().any(|n| {
             n.is_element()
                 && n.tag_name().name() == "drawing"
-                && !crate::docx_pictures::is_inline_picture(n)
+                && !crate::docx_pictures::can_read(n, &rels.pictures)
         })
         && !node.descendants().any(|n| {
             n.is_element()
@@ -393,7 +428,7 @@ pub(crate) fn read_block(
                 // file. It must not turn into a jump in the current document.
                 let anchor = link.attribute((W, "anchor")).filter(|s| !s.is_empty());
                 let href = match link.attribute((R, "id")) {
-                    Some(id) => rels.get(id).map(|target| match anchor {
+                    Some(id) => rels.targets.get(id).map(|target| match anchor {
                         Some(a) if !target.contains('#') => format!("{target}#{a}"),
                         _ => target.clone(),
                     }),
@@ -428,7 +463,7 @@ pub(crate) fn read_block(
                         }
                     }
                     "drawing" => {
-                        if let Some(mut image) = crate::docx_pictures::read(part, rels) {
+                        if let Some(mut image) = crate::docx_pictures::read(part, &rels.pictures) {
                             if !marks.is_empty() {
                                 image["marks"] = json!(marks);
                             }
@@ -475,7 +510,7 @@ pub(crate) fn read_block(
         }
     }
     let mut attrs = json!({"officeId":id,"label":format!("Preserved Word {typ}")});
-    let text = preserved_text(node, &mut attrs);
+    let text = preserved_text(node, &mut attrs, rels);
     json!({"type":"officeBlock","attrs":attrs,"content":[{"type":"paragraph","content":[{"type":"text","text":text}]}]})
 }
 pub fn export(
@@ -511,8 +546,8 @@ fn export_impl(
     let numbered = crate::docx_numbering::prepare(document, &mut result)?;
     let original_xml = result.text("word/document.xml")?.to_string();
     let projected = crate::docx_bookmarks::project(&numbered, &original_xml)?;
-    let commented = crate::docx_comments::project(&projected, baseline, &mut result)?;
-    let document = &commented;
+    let mut commented = crate::docx_comments::project(&projected, baseline, &mut result)?;
+    let document = &mut commented;
     let mut managed = crate::docx_bookmarks::source_ids(baseline);
     managed.extend(crate::docx_bookmarks::source_ids(Some(document)));
     let xml = crate::docx_bookmarks::strip(&original_xml, &managed)?;
@@ -540,7 +575,9 @@ fn export_impl(
         }
     }
     let namespaces = extra_namespaces(body);
-    let mut links = relations(&result);
+    let rels = relations(&result);
+    crate::docx_pictures::prepare(document, &dom, &rels.pictures)?;
+    let mut links = rels.targets;
     let relationship_path = "word/_rels/document.xml.rels";
     let rels = result
         .text(relationship_path)
@@ -970,12 +1007,7 @@ fn write_inline(n: &Value, links: &HashMap<String, String>) -> String {
         return crate::docx_notes::write(n, &marks);
     }
     if n["type"] == "image" {
-        // Drawing ids must be unique in a document; new ones count up from
-        // well above Word's own.
-        static NEXT: std::sync::atomic::AtomicUsize =
-            std::sync::atomic::AtomicUsize::new(1_000_000);
-        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        return crate::docx_pictures::write(n, &marks, id);
+        return wrap_hyperlink(n, links, crate::docx_pictures::write(n, &marks));
     }
     let text = n["text"].as_str().unwrap_or("");
     let mut inline = String::new();
@@ -1002,6 +1034,10 @@ fn write_inline(n: &Value, links: &HashMap<String, String>) -> String {
         }
     }
     let run = format!("<w:r><w:rPr>{marks}</w:rPr>{inline}</w:r>");
+    wrap_hyperlink(n, links, run)
+}
+
+fn wrap_hyperlink(n: &Value, links: &HashMap<String, String>, run: String) -> String {
     let Some(link) = n["marks"]
         .as_array()
         .and_then(|a| a.iter().find(|m| m["type"] == "link"))

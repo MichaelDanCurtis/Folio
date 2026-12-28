@@ -2,6 +2,13 @@ import 'dart:math' as math;
 
 import 'document_tables.dart';
 
+/// Some Word files use a one-pixel column for a spacer image. Fixed
+/// eight-pixel margins would push its entire content outside the cell.
+double cellHorizontalInset(double width) => ((width - 1) / 2).clamp(0.0, 8.0);
+
+double cellContentWidth(double width) =>
+    math.max(.01, width - 2 * cellHorizontalInset(width));
+
 /// The editor and print preview use the same horizontal geometry, in
 /// unzoomed logical pixels. Only left alignment uses the stored Word inset.
 ({double left, double width}) documentTableBounds(

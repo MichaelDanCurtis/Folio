@@ -9,6 +9,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'core.dart';
 import 'document_page_layout.dart';
+import 'document_pictures.dart';
 
 String _hex(Color c) =>
     '#${(c.toARGB32() & 0xffffff).toRadixString(16).padLeft(6, '0')}';
@@ -288,10 +289,20 @@ Future<Map<String, dynamic>> documentPdfRequest(
   }
   final images = <String, Map<String, dynamic>>{};
   for (final src in pictures) {
-    final image = previewPictures[src];
-    if (image == null) continue;
-    final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-    if (bytes == null) continue;
+    final image = layout.images?[src];
+    if (image == null) {
+      throw FormatException(
+        'The PDF would be missing a picture ($src). Replace that picture and try again.',
+      );
+    }
+    final bytes = await image.toByteData(
+      format: ui.ImageByteFormat.rawStraightRgba,
+    );
+    if (bytes == null) {
+      throw const FormatException(
+        'A picture could not be included in the PDF.',
+      );
+    }
     images[src] = {
       'width': image.width,
       'height': image.height,
@@ -312,20 +323,22 @@ Future<void> exportDocumentPdf(
   WorkspaceModel model,
   String path, {
   Locale? locale,
-  Future<void> Function(Map snapshot)? preload,
 }) async {
   await model.flush();
   final snapshot = await model.core.call({'op': 'documentPagePreview'});
-  await preload?.call(snapshot);
-  final layout = DocumentPageLayout.build(snapshot, locale: locale);
+  final images = await preloadPictures(model, snapshot);
+  DocumentPageLayout? layout;
   try {
+    layout = DocumentPageLayout.build(snapshot, locale: locale, images: images);
     final request = await documentPdfRequest(
       snapshot,
       layout,
       title: '${model.workspace['title'] ?? 'Document'}',
     );
+    checkPictureSnapshot(model, snapshot);
     await model.core.call({'op': 'exportPdf', 'path': path, ...request});
   } finally {
-    layout.dispose();
+    layout?.dispose();
+    images.dispose();
   }
 }

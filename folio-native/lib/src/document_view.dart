@@ -97,6 +97,9 @@ class DocumentView extends StatefulWidget {
   final q.QuillController controller;
   final VoidCallback undo, redo;
   final VoidCallback? onBookmarks;
+  final Future<void> Function()? onFlush;
+  final Future<void> Function(Map<String, dynamic>)? onInsertPicture;
+  final bool Function()? isActive;
   final WorkspaceModel? model;
   final void Function(String)? onContextAction;
   final void Function(String, String)? onOpenSource;
@@ -115,6 +118,9 @@ class DocumentView extends StatefulWidget {
     required this.undo,
     required this.redo,
     this.onBookmarks,
+    this.onFlush,
+    this.onInsertPicture,
+    this.isActive,
     this.model,
     this.onContextAction,
     this.onOpenSource,
@@ -574,52 +580,130 @@ class DocumentViewState extends State<DocumentView> {
     }
   }
 
-  /// Insert › Picture (W08.02): stores the file's picture in the document
-  /// and puts it at the caret, scaled to the text width, in one Undo step.
+  bool _pickingPicture = false;
+
+  /// Capture the destination before crossing the system file picker. A
+  /// delayed picker must never edit another tab, document, or selection.
   Future<void> insertPicture() async {
-    if (model == null) return;
+    await _insertPicture();
+  }
+
+  Future<bool> pastePicture(Uint8List bytes, {String alt = ''}) =>
+      _insertPicture(bytes: bytes, alt: alt);
+
+  Future<bool> _insertPicture({Uint8List? bytes, String alt = ''}) async {
+    final target = model;
+    final editor = controller;
+    if (target == null ||
+        editor.readOnly ||
+        _pickingPicture ||
+        widget.isActive?.call() == false) {
+      return false;
+    }
+    _pickingPicture = true;
     try {
-      final picked = await choosePictureFile();
-      if (picked == null || !mounted) return;
-      if (picked.bytes.length > maxPictureBytes) {
+      final session = target.documentSession;
+      final initialDoc = editor.document;
+      final selection = editor.selection;
+      final before = initialDoc.toDelta();
+      final id = target.workspace['id'];
+      void validateTarget() {
+        if (!mounted ||
+            !identical(target, model) ||
+            target.workspace['id'] != id ||
+            target.documentSession != session ||
+            !identical(controller, editor) ||
+            editor.readOnly ||
+            widget.isActive?.call() == false ||
+            !identical(editor.document, initialDoc) ||
+            editor.selection != selection ||
+            editor.document.toDelta() != before) {
+          throw const FormatException(
+            'The selection changed. Choose where to insert the picture again.',
+          );
+        }
+      }
+
+      await (widget.onFlush ?? target.flush)();
+      validateTarget();
+      final revision = target.revision;
+      bytes ??= (await choosePictureFile())?.bytes;
+      if (bytes == null || !mounted) return false;
+      if (bytes.length > maxPictureBytes) {
         throw const FormatException('Pictures are limited to 10 MB.');
       }
-      await model!.flush();
-      if (!mounted) return;
-      final selection = controller.selection;
-      final revision = model!.revision;
-      final start = selection.start.clamp(0, controller.document.length - 1);
-      final end = selection.end.clamp(start, controller.document.length - 1);
+      validateTarget();
+      if (target.revision != revision) {
+        throw const FormatException(
+          'The document changed. Insert the picture again.',
+        );
+      }
+      final start = selection.start.clamp(0, initialDoc.length - 1);
+      final end = selection.end.clamp(start, initialDoc.length - 1);
       final change = Delta()
         ..retain(start)
         ..delete(end - start)
-        ..insert({'folioImage': jsonEncode(pendingPicture())});
+        ..insert({'folioImage': jsonEncode(pendingPicture(alt: alt))});
       final document = deltaToDocument(
-        controller.document.toDelta().compose(change),
-        attributes: model!.workspace['document']['attrs'] as Map?,
+        before.compose(change),
+        attributes: target.workspace['document']['attrs'] as Map?,
       );
       final geometry = _geometry;
-      await model!.mutate({
+      final request = <String, dynamic>{
         'op': 'documentImageAdd',
         'document': document,
-        'bytes': base64Encode(picked.bytes),
+        'bytes': base64Encode(bytes),
+        'textEdits': ?bookmarkDeltaEdits(before, change),
         'maxWidth': geometry.width - geometry.margins.horizontal,
         'baseRevision': revision,
-      }, refreshDocument: true);
-      if (!mounted) return;
-      controller.updateSelection(
+        'workspaceId': id,
+      };
+      final insert = widget.onInsertPicture;
+      if (insert == null) {
+        await target.mutate(request, refreshDocument: true);
+      } else {
+        await insert(request);
+      }
+      if (!mounted ||
+          !identical(editor, controller) ||
+          !identical(target, model) ||
+          target.documentSession != session ||
+          target.workspace['id'] != id ||
+          widget.isActive?.call() == false) {
+        return true;
+      }
+      // A later keystroke can arrive while a large picture is decoding.
+      // Let the queued edit keep the user's new caret in that case.
+      if (target.revision != revision + 1 ||
+          editor.document.toDelta() !=
+              documentToDelta(target.workspace['document'])) {
+        return true;
+      }
+      editor.updateSelection(
         TextSelection.collapsed(
-          offset: (start + 1).clamp(0, controller.document.length - 1),
+          offset: (start + 1).clamp(0, editor.document.length - 1),
         ),
         q.ChangeSource.local,
       );
       _focus.requestFocus();
+      return true;
     } catch (e) {
-      if (mounted) {
+      if (mounted && widget.isActive?.call() != false) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e is FormatException ? e.message : '$e')),
+          SnackBar(
+            content: Text(
+              e is FormatException
+                  ? e.message
+                  : e is StateError
+                  ? e.message
+                  : '$e',
+            ),
+          ),
         );
       }
+      return false;
+    } finally {
+      _pickingPicture = false;
     }
   }
 
@@ -1140,7 +1224,9 @@ class DocumentViewState extends State<DocumentView> {
                   commandButton(
                     key: const Key('insert-picture'),
                     tooltip: 'Insert picture',
-                    onPressed: model == null ? null : insertPicture,
+                    onPressed: model == null || controller.readOnly
+                        ? null
+                        : insertPicture,
                     icon: const Icon(Icons.image_outlined, size: 19),
                   ),
                   commandMenu<String>(
@@ -1467,7 +1553,15 @@ class FolioEmbedBuilder extends q.EmbedBuilder {
   final void Function(String, String)? onOpen;
   final ValueChanged<String>? onFollow;
   final DocumentLinkTips? tips;
-  FolioEmbedBuilder({this.model, this.onOpen, this.onFollow, this.tips});
+  // A header draft can read media without gaining access to body commands.
+  final WorkspaceModel? pictureModel;
+  FolioEmbedBuilder({
+    this.model,
+    this.pictureModel,
+    this.onOpen,
+    this.onFollow,
+    this.tips,
+  });
   @override
   String get key => 'folioNode';
   @override
@@ -1499,6 +1593,7 @@ class FolioEmbedBuilder extends q.EmbedBuilder {
           children: [
             DocumentTableView(
               node: node,
+              pictureModel: pictureModel ?? model,
               onFollow: onFollow,
               tips: tips,
               onCell: (row, col) =>
@@ -1549,6 +1644,10 @@ class FolioEmbedBuilder extends q.EmbedBuilder {
               spans: node['attrs']['revisionPreview'],
               selectable: false,
             )
+          else if (node['attrs']?['previewPictures'] is List)
+            DocumentBlockContent({
+              'content': [node],
+            }, pictureModel: pictureModel ?? model)
           else
             Text(nodeText(node), style: const TextStyle(fontSize: 14)),
         ],
@@ -1606,7 +1705,12 @@ class FolioEmbedBuilder extends q.EmbedBuilder {
         col: col,
         initialSelection: initialSelection,
         onTextEdits: (edits) => tableEdits = edits,
-        embedBuilders: [const PageFieldEmbedBuilder(), this],
+        pictureModel: pictureModel ?? model,
+        embedBuilders: [
+          const PageFieldEmbedBuilder(),
+          DocumentPictureBuilder(model: pictureModel ?? model),
+          this,
+        ],
       ),
     );
     if (context.mounted && parentEditor?.mounted == true) {

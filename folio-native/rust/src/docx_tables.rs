@@ -108,7 +108,7 @@ pub fn grid(table: &Value) -> Result<(usize, Vec<Cell>), String> {
 
 pub fn read(
     node: roxmltree::Node,
-    rels: &HashMap<String, String>,
+    rels: &docx::Relations,
     numbering: &Catalog,
     tabs: &crate::docx_tabs::Catalog,
     id: &str,

@@ -1,5 +1,6 @@
 import 'command_buttons.dart';
 import 'document_named_styles.dart';
+import 'document_pictures.dart';
 import 'document_revisions.dart';
 import 'document_styles.dart';
 import 'core.dart';
@@ -31,6 +32,7 @@ import 'document_table_sort.dart';
 import 'document_table_sort_dialog.dart';
 
 class DocumentTableView extends StatelessWidget {
+  final WorkspaceModel? pictureModel;
   final Map node;
   final Map<Map, String>? listLabels;
   final void Function(String href)? onFollow;
@@ -42,6 +44,7 @@ class DocumentTableView extends StatelessWidget {
   /// Called with the table after a border is dragged (W07.06).
   final void Function(Map<String, dynamic> next)? onResize;
   const DocumentTableView({
+    this.pictureModel,
     super.key,
     required this.node,
     this.listLabels,
@@ -89,7 +92,7 @@ class DocumentTableView extends StatelessWidget {
               excludeFromSemantics: true,
               key: ValueKey('table-cell-${p.row}-${p.col}'),
               onTap: onCell == null ? null : () => onCell!(p.row, p.col),
-              child: Container(
+              child: DecoratedBox(
                 decoration: BoxDecoration(
                   border: Border.all(color: const Color(0xffb9c1cc), width: .5),
                 ),
@@ -99,13 +102,19 @@ class DocumentTableView extends StatelessWidget {
                     minHeight: 0,
                     maxHeight: double.infinity,
                     fit: OverflowBoxFit.deferToChild,
-                    child: Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: DocumentBlockContent(
-                        p.cell,
-                        listLabels: labels,
-                        onFollow: onFollow,
-                        tips: tips,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => Padding(
+                        padding: EdgeInsets.symmetric(
+                          vertical: 8.5,
+                          horizontal: cellHorizontalInset(constraints.maxWidth),
+                        ),
+                        child: DocumentBlockContent(
+                          p.cell,
+                          pictureModel: pictureModel,
+                          listLabels: labels,
+                          onFollow: onFollow,
+                          tips: tips,
+                        ),
                       ),
                     ),
                   ),
@@ -148,6 +157,7 @@ class DocumentTableView extends StatelessWidget {
 
 /// Shared static document renderer for table cells and review projections.
 class DocumentBlockContent extends StatefulWidget {
+  final WorkspaceModel? pictureModel;
   final Map cell;
   final Widget Function(Map block, Widget content)? decorate;
   final Map<Map, String>? listLabels;
@@ -155,6 +165,7 @@ class DocumentBlockContent extends StatefulWidget {
   final DocumentLinkTips? tips;
   const DocumentBlockContent(
     this.cell, {
+    this.pictureModel,
     super.key,
     this.decorate,
     this.listLabels,
@@ -216,6 +227,7 @@ class _DocumentBlockContentState extends State<DocumentBlockContent> {
       final content = block['type'] == 'table'
           ? DocumentTableView(
               node: block,
+              pictureModel: widget.pictureModel,
               listLabels: labels,
               onFollow: widget.onFollow,
               tips: widget.tips,
@@ -242,6 +254,10 @@ class _DocumentBlockContentState extends State<DocumentBlockContent> {
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: RevisionPreview(spans: block['attrs']['revisionPreview']),
       );
+    }
+    if (block['type'] == 'officeBlock' &&
+        block['attrs']?['previewPictures'] is List) {
+      block = {'type': 'paragraph', 'content': preservedInlines(block)};
     }
     if (!['paragraph', 'heading'].contains(block['type'])) {
       return Text(nodeText(block), style: const TextStyle(fontSize: 14));
@@ -306,6 +322,24 @@ class _DocumentBlockContentState extends State<DocumentBlockContent> {
       style = directRunStyle(inheritedRun, direct, style);
       final href = direct['link'];
       final linked = href is String && href.isNotEmpty;
+      if (inline['type'] == 'image') {
+        final picture = DocumentPicture(
+          node: inline,
+          model: widget.pictureModel,
+        );
+        spans.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.bottom,
+            child: linked && widget.onFollow != null
+                ? GestureDetector(
+                    onTap: () => widget.onFollow!(href),
+                    child: picture,
+                  )
+                : picture,
+          ),
+        );
+        continue;
+      }
       final span = TextSpan(
         text: inline['type'] == 'hardBreak'
             ? '\n'
@@ -507,6 +541,7 @@ class _RenderSpanTable extends RenderBox
 }
 
 class DocumentTableDialog extends StatefulWidget {
+  final WorkspaceModel? pictureModel;
   final WorkspaceModel? model;
   final Map node;
   final int row, col;
@@ -514,6 +549,7 @@ class DocumentTableDialog extends StatefulWidget {
   final void Function(LogicalTextEdits?)? onTextEdits;
   final List<q.EmbedBuilder> embedBuilders;
   const DocumentTableDialog({
+    this.pictureModel,
     super.key,
     required this.node,
     this.model,
@@ -1018,6 +1054,7 @@ class _DocumentTableDialogState extends State<DocumentTableDialog> {
               child: SingleChildScrollView(
                 child: DocumentTableView(
                   node: node,
+                  pictureModel: widget.pictureModel ?? widget.model,
                   selection: selection,
                   onCell: select,
                   // Accessible activation has no pointer event to refresh

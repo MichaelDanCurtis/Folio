@@ -56,6 +56,9 @@ class _Copied {
   final Delta selection;
   final String text;
   final Map<String, dynamic>? finalParagraph;
+  final String? sourcePackage;
+  final bool containsPictures;
+  final String alt;
   _Copied(
     this.token,
     this.generation,
@@ -63,6 +66,9 @@ class _Copied {
     this.selection,
     this.text,
     this.finalParagraph,
+    this.sourcePackage,
+    this.containsPictures,
+    this.alt,
   );
 }
 
@@ -74,6 +80,9 @@ class FolioDocumentController extends q.QuillController {
   final int Function() session;
   final void Function(String) notice;
   final String Function(Map attrs)? displayWorkbook;
+  final String? Function()? currentPackage;
+  final Future<Uint8List> Function(String src)? pictureReader;
+  final Future<bool> Function(Uint8List bytes, String alt)? pastePicture;
   _Copied? _copy;
   bool _disposed = false;
   Future<bool>? _pasting;
@@ -89,6 +98,9 @@ class FolioDocumentController extends q.QuillController {
     required this.session,
     required this.notice,
     this.displayWorkbook,
+    this.currentPackage,
+    this.pictureReader,
+    this.pastePicture,
   }) {
     _watch();
   }
@@ -190,6 +202,38 @@ class FolioDocumentController extends q.QuillController {
         finalParagraph: finalParagraph,
         displayWorkbook: displayWorkbook,
       );
+      final package = currentPackage?.call();
+      final operations = part.toList();
+      final hasPictures = operations.any((op) {
+        final v = op.data;
+        if (v is! Map) return false;
+        if (v.containsKey('folioImage')) return true;
+        final block = v['folioNode'];
+        return block is String && block.contains('"type":"image"');
+      });
+      String alt = '';
+      if (hasPictures && operations.length == 1 && pictureReader != null) {
+        final value = operations.single.data;
+        if (value is Map && value['folioImage'] is String) {
+          final attrs = jsonDecode(value['folioImage'])['attrs'];
+          alt = attrs['alt'] as String? ?? '';
+          try {
+            data['picture'] = await pictureReader!(attrs['src'] as String);
+          } catch (_) {
+            if (cut) {
+              throw const FormatException(
+                'The picture could not be copied. The selection is unchanged.',
+              );
+            }
+            // An unsupported Word object can still be copied in this document.
+          }
+          if (_disposed ||
+              session() != captured.session ||
+              currentPackage?.call() != package) {
+            return;
+          }
+        }
+      }
       final generation = await clipboard.write(data, token);
       if (_disposed) return;
       if (session() == captured.session) {
@@ -200,6 +244,9 @@ class FolioDocumentController extends q.QuillController {
           part,
           data['text'],
           finalParagraph,
+          package,
+          hasPictures,
+          alt,
         );
       }
       if (!cut) return;
@@ -248,7 +295,7 @@ class FolioDocumentController extends q.QuillController {
       final item = await clipboard.read(plain: plain);
       if (!selected.current(this)) return false;
       if (item == null) {
-        notice('Copy text or a table first.');
+        notice('Copy text, a table or a picture first.');
         return false;
       }
       final copied = _copy;
@@ -256,14 +303,26 @@ class FolioDocumentController extends q.QuillController {
       final markup = item['html'];
       Delta? rich;
       Map<String, dynamic>? finalParagraph;
-      if (!plain &&
+      final local =
+          !plain &&
           copied != null &&
           session() == copied.session &&
           item['generation'] == copied.generation &&
           item['token'] == copied.token &&
-          text == copied.text) {
+          text == copied.text;
+      final picture = item['picture'];
+      if (local &&
+          (!copied.containsPictures ||
+              copied.sourcePackage == currentPackage?.call())) {
         rich = copied.selection;
         finalParagraph = copied.finalParagraph;
+      } else if (!plain && picture is Uint8List && pastePicture != null) {
+        final ok = await pastePicture!(picture, local ? copied.alt : '');
+        if (ok && !_disposed && active()) then?.call();
+        return ok;
+      } else if (local && copied.containsPictures) {
+        notice('The picture source changed. Copy the selection again.');
+        return false;
       } else if (!plain && markup is String) {
         rich = markup.length > 32000
             ? await compute(decodeDocumentHtml, markup)

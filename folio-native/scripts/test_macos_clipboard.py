@@ -123,7 +123,40 @@ for bad in [Data("plain".utf8), Data("{\\rtf1\\ansi\\object bad}".utf8),
     fatalError("Rejected RTF should not replace a selection")
   } catch is Cells.Failure {}
 }
-print("Cell and document transfer verified on a private macOS pasteboard.")
+let bitmap=NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:16,pixelsHigh:8,bitsPerSample:8,
+  samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.calibratedRGB,bytesPerRow:0,bitsPerPixel:0)!
+bitmap.setColor(NSColor(calibratedRed:1,green:0,blue:0,alpha:1),atX:5,y:4)
+let png=bitmap.representation(using:.png,properties:[:])!
+let pictureCount=try Rich.write(["text":"[Image]","html":"<span>[Image]</span>","token":"pic",
+    "runs":[["text":"[Image]"]],"picture":png],to:board)
+let received = try Rich.read(from:board,plain:false)!
+precondition(received["generation"] as? Int == pictureCount && received["picture"] as? Data == png)
+precondition(board.data(forType:.png)==png)
+let plainPicture=try Rich.read(from:board,plain:true)!
+precondition(plainPicture["picture"]==nil && plainPicture["text"] as? String=="[Image]")
+for type in [NSPasteboard.PasteboardType.png,.tiff] {
+  board.clearContents()
+  let image=NSPasteboardItem()
+  let bytes = type == .png ? png : bitmap.representation(using:.tiff,properties:[:])!
+  precondition(image.setData(bytes,forType:type))
+  precondition(board.writeObjects([image]))
+  let input = try Rich.read(from:board,plain:false)!
+  let converted=NSBitmapImageRep(data:input["picture"] as! Data)!
+  precondition(converted.pixelsWide==16 && converted.pixelsHigh==8)
+  let red = converted.colorAt(x:5,y:4)!.usingColorSpace(.sRGB)!
+  precondition(red.alphaComponent == 1 && red.redComponent > 0.9 && red.greenComponent < 0.2)
+  let plain=try Rich.read(from:board,plain:true)
+  precondition(plain==nil)
+}
+for bad in [Data("No PNG".utf8),Data(repeating:1,count:10*1024*1024+1)] {
+  board.clearContents()
+  precondition(board.setData(bad,forType:.png))
+  do {
+    _ = try Rich.read(from:board,plain:false)
+    fatalError("Refuse invalid and oversize pictures")
+  } catch is Cells.Failure {}
+}
+print("Cell, document and picture transfer verified on private macOS pasteboards.")
 '''
 with tempfile.TemporaryDirectory(prefix="folio-private-board-") as directory:
     script = Path(directory) / "main.swift"

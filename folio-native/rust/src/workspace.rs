@@ -236,6 +236,40 @@ pub(crate) fn document_validate(v: &Value, depth: usize, count: &mut usize) -> R
 pub fn validate(w: &Value) -> Result<(), String> {
     validate_sized(w).map(drop)
 }
+/// A native document can use a blank Word package just to store pictures.
+/// Its empty body is not an imported baseline. Hydrating from it used to
+/// change saved signatures on the first launch, then write a baseline with
+/// no type that could not load again. Recognize only Folio's own empty body
+/// and the exact metadata the previous loader synthesized. Keep the actual
+/// document (including any saved styling) intact.
+fn native_word_storage(w: &mut Value, pkg: &crate::office::Package) -> Result<bool, String> {
+    let state = &w["officeDocument"];
+    if state.get("tracking").is_some()
+        || state.get("report").is_some()
+        || !state["sourceId"]
+            .as_str()
+            .is_some_and(|id| id.ends_with(":docx"))
+        || state["baseline"].get("type").is_some()
+        || pkg.entries.get("word/document.xml")
+            != crate::docx::new_package().entries.get("word/document.xml")
+        || crate::docx_tracking::read_settings(pkg)?["enabled"] != false
+    {
+        return Ok(false);
+    }
+    if !state["baseline"].is_null() {
+        let source = crate::docx::import(pkg)?.0;
+        let legacy = json!({"attrs":source["attrs"],"content":null});
+        if state["baseline"] != legacy {
+            return Ok(false);
+        }
+        w["officeDocument"]
+            .as_object_mut()
+            .unwrap()
+            .remove("baseline");
+    }
+    Ok(true)
+}
+
 /// Checks the shape of a loaded file's Office state before hydration and
 /// export walk it, so a damaged `.folio` is an error rather than a panic.
 /// `validate` covers the rest once hydration is done.
@@ -1133,7 +1167,144 @@ impl Core {
     fn commit(&mut self, next: Value) -> Result<Value, String> {
         self.commit_document(next, None)
     }
-    fn commit_document(&mut self, mut next: Value, exact: Option<&Value>) -> Result<Value, String> {
+    fn insert_picture(&mut self, r: &Value) -> Result<Value, String> {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        if r["baseRevision"] != self.workspace["revision"]
+            || r.get("workspaceId")
+                .is_some_and(|id| *id != self.workspace["id"])
+        {
+            return Err("The document changed. Insert the picture again.".into());
+        }
+        // The change recorder works with text and formatting. Do not write
+        // a picture only into the editable projection of a tracked file.
+        if self.workspace["officeDocument"].get("tracking").is_some() {
+            return Err("Inserting a picture in a tracked document is not supported yet.".into());
+        }
+        if self.workspace["officeDocument"]["recordingRequested"] == true {
+            return Err("This Word file requests Track Changes. Choose a review author in Recording settings before editing.".into());
+        }
+        let encoded = text(r, "bytes")?;
+        if encoded.len() > crate::docx_pictures::MAX_BYTES.div_ceil(3) * 4 {
+            return Err("Pictures are limited to 10 MB.".into());
+        }
+        let bytes = STANDARD
+            .decode(encoded)
+            .map_err(|_| "The picture could not be read.")?;
+        let (w, h) = crate::docx_pictures::check_insert(&bytes)?;
+        let mut pkg = match self.workspace["officeDocument"]["packageId"].as_str() {
+            Some(id) => self
+                .packages
+                .get(id)
+                .ok_or("The Word source package is missing.")?
+                .as_ref()
+                .clone(),
+            None => crate::docx::new_package(),
+        };
+        let (part, rid) = crate::docx_pictures::add(&mut pkg, &bytes)?;
+        let max = r["maxWidth"].as_f64().filter(|m| *m > 0.0).unwrap_or(624.0);
+        let scale = (max / w as f64).min(1.0);
+        let size = |v: u32| ((v as f64 * scale * 100.0).round() / 100.0).max(0.01);
+        let (width, height) = (size(w), size(h));
+        let mut document = r["document"].clone();
+        document_validate(&document, 0, &mut 0)?;
+        fn fill(n: &mut Value, attrs: &Value, paragraph: bool) -> Result<usize, String> {
+            if n["type"] == "image" && n["attrs"]["src"] == "pending" {
+                if !paragraph || n["attrs"].get("officeXml").is_some() {
+                    return Err("Choose a position inside a paragraph for the picture.".into());
+                }
+                let alt = n["attrs"]["alt"].as_str().unwrap_or("").to_string();
+                n["attrs"] = attrs.clone();
+                n["attrs"]["alt"] = json!(alt);
+                return Ok(1);
+            }
+            let paragraph = matches!(n["type"].as_str(), Some("paragraph" | "heading"));
+            let mut found = 0;
+            if let Some(content) = n.get_mut("content").and_then(Value::as_array_mut) {
+                for child in content {
+                    found += fill(child, attrs, paragraph)?;
+                }
+            }
+            Ok(found)
+        }
+        let attrs = json!({"src":part,"rId":rid,"width":width,"height":height});
+        if fill(&mut document, &attrs, false)? != 1 {
+            return Err("Choose one place for the picture.".into());
+        }
+        let mut request = json!({"document": document,"baseRevision":r["baseRevision"]});
+        if let Some(edits) = r.get("textEdits") {
+            request["textEdits"] = edits.clone();
+        }
+        let mut result = self.edit_document(&request, Some(pkg))?;
+        result["picture"] = json!({"src":part,"width":width,"height":height});
+        Ok(result)
+    }
+
+    fn edit_document(
+        &mut self,
+        r: &Value,
+        media: Option<crate::office::Package>,
+    ) -> Result<Value, String> {
+        let mut n = self.workspace.clone();
+        if r.get("baseRevision")
+            .is_some_and(|v| *v != self.workspace["revision"])
+        {
+            return Err("The document changed. Reopen its settings and try again.".into());
+        }
+        let mut document = r["document"].clone();
+        if !document.is_object()
+            || document
+                .get("attrs")
+                .is_some_and(|a| !a.is_null() && !a.is_object())
+        {
+            return Err("Invalid document attributes".into());
+        }
+        if r["inheritStyleCatalog"] == true {
+            // Queued editor snapshots can predate automatic heading
+            // creation. This flag can only retain the current catalog;
+            // it never accepts declarations from the request.
+            if let Some(catalog) = n["document"]["attrs"].get(crate::docx_styles::KEY) {
+                document["attrs"][crate::docx_styles::KEY] = catalog.clone();
+            } else if let Some(attrs) = document.get_mut("attrs").and_then(Value::as_object_mut) {
+                attrs.remove(crate::docx_styles::KEY);
+            }
+        }
+        n["document"] = document_with_settings(&document, &n["document"])?;
+        self.materialize_document_styles(&mut n)?;
+        crate::document_bookmarks::rebase(
+            &self.workspace["document"],
+            &mut n["document"],
+            r.get("textEdits"),
+        )?;
+        crate::document_comments::rebase(
+            &self.workspace["document"],
+            &mut n["document"],
+            r.get("textEdits"),
+        )?;
+        if let Some(target) = r.get("linkHeading") {
+            if r["workspaceId"] != self.workspace["id"]
+                || r["baseRevision"] != self.workspace["revision"]
+            {
+                return Err("The document changed. Select the link again.".into());
+            }
+            crate::document_bookmarks::link_heading(
+                &self.workspace["document"],
+                &mut n["document"],
+                target,
+            )?;
+        }
+        self.commit_document_with_media(n, r.get("textEdits"), media)
+    }
+
+    fn commit_document(&mut self, next: Value, exact: Option<&Value>) -> Result<Value, String> {
+        self.commit_document_with_media(next, exact, None)
+    }
+
+    fn commit_document_with_media(
+        &mut self,
+        mut next: Value,
+        exact: Option<&Value>,
+        media: Option<crate::office::Package>,
+    ) -> Result<Value, String> {
         if self.workspace["officeDocument"]["packageId"] == next["officeDocument"]["packageId"]
             && self.workspace["document"]["attrs"].get(crate::docx_page_setup::KEY)
                 != next["document"]["attrs"].get(crate::docx_page_setup::KEY)
@@ -1199,6 +1370,50 @@ impl Core {
         if self.workspace["officeDocument"]["packageId"] == next["officeDocument"]["packageId"] {
             crate::docx_revisions::check_model(&self.workspace["document"], &next["document"])?;
             crate::docx_page_setup::check_model(&self.workspace["document"], &next["document"])?;
+        }
+        let mut media = media;
+        if self.workspace["officeDocument"]["packageId"] == next["officeDocument"]["packageId"]
+            && self.workspace["document"] != next["document"]
+            && self.workspace["officeDocument"]["packageId"].is_string()
+        {
+            let removed =
+                crate::docx_pictures::removed(&self.workspace["document"], &next["document"]);
+            if !removed.is_empty() {
+                let inserting = media.is_some();
+                let mut pkg = match media.take() {
+                    Some(pkg) => pkg,
+                    None => self.workspace["officeDocument"]["packageId"]
+                        .as_str()
+                        .and_then(|id| self.packages.get(id))
+                        .ok_or("The Word source package is missing.")?
+                        .as_ref()
+                        .clone(),
+                };
+                if crate::docx_pictures::discard(&mut pkg, &removed)? {
+                    media = Some(crate::office::Package::from_bytes(pkg.bytes()?)?);
+                } else if inserting {
+                    media = Some(pkg);
+                }
+            }
+        }
+        // The history diff must see the *previous* package on the left.
+        // Stage media only after the normal style, review, range and page
+        // checks and roll the new entry back on any failed commit.
+        if let Some(pkg) = media {
+            let id = format!(
+                "package-{}",
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            );
+            crate::file_state::replace_package(&mut next, "officeDocument", &id);
+            self.packages.insert(id.clone(), Arc::new(pkg));
+            let result = self.commit_journal(next, journal);
+            if result.is_err() {
+                self.packages.remove(&id);
+            }
+            return result;
         }
         self.commit_journal(next, journal)
     }
@@ -2455,7 +2670,6 @@ impl Core {
                     return Err("Workspace exceeds 32 MB".into());
                 }
                 let mut w: Value = serde_json::from_str(&s).map_err(|e| e.to_string())?;
-                validate_loaded_shape(&w)?;
                 let mut packages = HashMap::new();
                 if let Some(encoded) = w
                     .as_object_mut()
@@ -2472,6 +2686,14 @@ impl Core {
                         packages.insert(id.clone(), Arc::new(package));
                     }
                 }
+                let word = w["officeDocument"]["packageId"]
+                    .as_str()
+                    .and_then(|id| packages.get(id));
+                let imported_word = match word {
+                    Some(pkg) if native_word_storage(&mut w, pkg)? => None,
+                    _ => word,
+                };
+                validate_loaded_shape(&w)?;
                 if let Some(pkg) = w["officeWorkbook"]["packageId"]
                     .as_str()
                     .and_then(|id| packages.get(id))
@@ -2480,10 +2702,7 @@ impl Core {
                     crate::xlsx_styles::hydrate(&mut w, pkg)?;
                     hydrate_sheet_metadata(&mut w, pkg)?;
                 }
-                if let Some(pkg) = w["officeDocument"]["packageId"]
-                    .as_str()
-                    .and_then(|id| packages.get(id))
-                {
+                if let Some(pkg) = imported_word {
                     if w["officeDocument"].get("tracking").is_some() {
                         let source = crate::docx_tracking::import_current(pkg)?.0;
                         crate::docx_page_setup::hydrate(&mut w["document"], &source);
@@ -2561,59 +2780,7 @@ impl Core {
                 validate(&r["workspace"])?;
                 self.commit(r["workspace"].clone())
             }
-            "document" => {
-                let mut n = self.workspace.clone();
-                if r.get("baseRevision")
-                    .is_some_and(|v| *v != self.workspace["revision"])
-                {
-                    return Err("The document changed. Reopen its settings and try again.".into());
-                }
-                let mut document = r["document"].clone();
-                if !document.is_object()
-                    || document
-                        .get("attrs")
-                        .is_some_and(|a| !a.is_null() && !a.is_object())
-                {
-                    return Err("Invalid document attributes".into());
-                }
-                if r["inheritStyleCatalog"] == true {
-                    // Queued editor snapshots can predate automatic heading
-                    // creation. This flag can only retain the current catalog;
-                    // it never accepts declarations from the request.
-                    if let Some(catalog) = n["document"]["attrs"].get(crate::docx_styles::KEY) {
-                        document["attrs"][crate::docx_styles::KEY] = catalog.clone();
-                    } else if let Some(attrs) =
-                        document.get_mut("attrs").and_then(Value::as_object_mut)
-                    {
-                        attrs.remove(crate::docx_styles::KEY);
-                    }
-                }
-                n["document"] = document_with_settings(&document, &n["document"])?;
-                self.materialize_document_styles(&mut n)?;
-                crate::document_bookmarks::rebase(
-                    &self.workspace["document"],
-                    &mut n["document"],
-                    r.get("textEdits"),
-                )?;
-                crate::document_comments::rebase(
-                    &self.workspace["document"],
-                    &mut n["document"],
-                    r.get("textEdits"),
-                )?;
-                if let Some(target) = r.get("linkHeading") {
-                    if r["workspaceId"] != self.workspace["id"]
-                        || r["baseRevision"] != self.workspace["revision"]
-                    {
-                        return Err("The document changed. Select the link again.".into());
-                    }
-                    crate::document_bookmarks::link_heading(
-                        &self.workspace["document"],
-                        &mut n["document"],
-                        target,
-                    )?;
-                }
-                self.commit_document(n, r.get("textEdits"))
-            }
+            "document" => self.edit_document(&r, None),
             "documentTracking" => {
                 if r["workspaceId"] != self.workspace["id"]
                     || r["baseRevision"] != self.workspace["revision"]
@@ -2734,6 +2901,7 @@ impl Core {
                     }
                     data["workspaceId"] = self.workspace["id"].clone();
                     data["baseRevision"] = self.workspace["revision"].clone();
+                    data["packageId"] = self.workspace["officeDocument"]["packageId"].clone();
                     data["protected"] = json!(crate::docx_revisions::protection(&baked)?);
                     return Ok(data);
                 }
@@ -2914,12 +3082,22 @@ impl Core {
             "documentImage" => {
                 use base64::{engine::general_purpose::STANDARD, Engine as _};
                 let src = text(&r, "src")?;
+                if r.get("packageId")
+                    .is_some_and(|v| *v != self.workspace["officeDocument"]["packageId"])
+                    || r.get("workspaceId")
+                        .is_some_and(|v| *v != self.workspace["id"])
+                {
+                    return Err("This picture belongs to a different document.".into());
+                }
                 let bytes = self.workspace["officeDocument"]["packageId"]
                     .as_str()
                     .and_then(|id| self.packages.get(id))
                     .and_then(|p| p.entries.get(src))
                     .ok_or("This picture is not in the document.")?;
-                let kind = crate::docx_pictures::image_kind(bytes).map(|k| k.1);
+                let kind = crate::docx_pictures::image_kind(bytes)
+                    .ok_or("This picture format is preserved but cannot be displayed.")?
+                    .1;
+                crate::docx_pictures::check_insert(bytes)?;
                 Ok(json!({"base64": STANDARD.encode(bytes), "contentType": kind}))
             }
             "compatibilityReport" => {
@@ -3034,92 +3212,7 @@ impl Core {
                     "baseRevision": self.workspace["revision"],
                 }))
             }
-            "documentImageAdd" => {
-                use base64::{engine::general_purpose::STANDARD, Engine as _};
-                if r.get("baseRevision")
-                    .is_some_and(|v| *v != self.workspace["revision"])
-                {
-                    return Err("The document changed. Insert the picture again.".into());
-                }
-                let bytes = STANDARD
-                    .decode(text(&r, "bytes")?)
-                    .map_err(|_| "The picture could not be read.")?;
-                if bytes.len() > 10 * 1024 * 1024 {
-                    return Err("Pictures are limited to 10 MB.".into());
-                }
-                let (w, h) = crate::docx_pictures::image_size(&bytes)
-                    .filter(|(w, h)| *w > 0 && *h > 0)
-                    .ok_or("Choose a PNG, JPEG or GIF picture.")?;
-                let mut pkg = self.workspace["officeDocument"]["packageId"]
-                    .as_str()
-                    .and_then(|id| self.packages.get(id))
-                    .map(|p| (**p).clone())
-                    .unwrap_or_else(crate::docx::new_package);
-                let (part, rid) = crate::docx_pictures::add(&mut pkg, &bytes)?;
-                // Scaled down to the text width, as Word inserts it.
-                let max = r["maxWidth"].as_f64().filter(|m| *m > 0.0).unwrap_or(624.0);
-                let scale = (max / w as f64).min(1.0);
-                let size = |v: u32| (v as f64 * scale * 100.0).round() / 100.0;
-                let (width, height) = (size(w), size(h));
-                let mut document = r["document"].clone();
-                fn fill(n: &mut Value, attrs: &Value, found: &mut bool) {
-                    if n["type"] == "image" && n["attrs"]["src"] == "pending" {
-                        for (k, v) in attrs.as_object().unwrap() {
-                            n["attrs"][k] = v.clone();
-                        }
-                        *found = true;
-                    }
-                    if let Some(c) = n.get_mut("content").and_then(Value::as_array_mut) {
-                        for child in c {
-                            fill(child, attrs, found);
-                        }
-                    }
-                }
-                let mut found = false;
-                fill(
-                    &mut document,
-                    &json!({"src": part, "rId": rid, "width": width, "height": height}),
-                    &mut found,
-                );
-                if !found {
-                    return Err("There is no place for the picture.".into());
-                }
-                // The package changes with the document, in one history step;
-                // an undone picture leaves only an unused part in the package.
-                let previous = self.workspace.get("officeDocument").cloned();
-                let id = format!(
-                    "package-{}",
-                    SystemTime::now()
-                        .duration_since(UNIX_EPOCH)
-                        .unwrap()
-                        .as_nanos()
-                );
-                self.packages.insert(id.clone(), Arc::new(pkg));
-                crate::file_state::replace_package(&mut self.workspace, "officeDocument", &id);
-                match self.dispatch(json!({
-                    "op": "document",
-                    "document": document,
-                    "baseRevision": r["baseRevision"],
-                })) {
-                    Ok(mut result) => {
-                        result["picture"] = json!({"src": part, "width": width, "height": height});
-                        Ok(result)
-                    }
-                    Err(e) => {
-                        match previous {
-                            Some(v) => self.workspace["officeDocument"] = v,
-                            None => {
-                                self.workspace
-                                    .as_object_mut()
-                                    .unwrap()
-                                    .remove("officeDocument");
-                            }
-                        }
-                        self.packages.remove(&id);
-                        Err(e)
-                    }
-                }
-            }
+            "documentImageAdd" => self.insert_picture(&r),
             "documentNotesText" => Ok(crate::docx_note_text::read(&self.workspace["document"])),
             "documentStyles" => {
                 let catalog = self.workspace["document"]["attrs"]

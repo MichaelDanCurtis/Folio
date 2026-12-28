@@ -18,6 +18,7 @@ similar = "=3.2.0"
 ssf-rs = { version = "=0.1.0", path = "vendor/ssf-rs" }
 zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
 flate2 = "1"
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "gif"] }
 pdf-writer = "=0.15.0"
 subsetter = "=0.2.6"
 ttf-parser = { version = "=0.25.1", default-features = false, features = ["std", "opentype-layout", "glyph-names"] }

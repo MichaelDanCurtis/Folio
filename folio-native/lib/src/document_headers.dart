@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'document_page_numbers.dart';
+import 'core.dart';
+import 'document_pictures.dart';
 import 'document_fields.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' as q;
@@ -17,12 +19,14 @@ import 'history_commands.dart';
 
 class DocumentHeadersDialog extends StatefulWidget {
   final int initialSection;
+  final WorkspaceModel? model;
   final Map? body;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>) read;
   final Future<void> Function(Map<String, dynamic>) apply;
   const DocumentHeadersDialog({
     super.key,
     required this.initialSection,
+    this.model,
     this.body,
     required this.read,
     required this.apply,
@@ -562,7 +566,8 @@ class _DocumentHeadersState extends State<DocumentHeadersDialog> {
                           },
                           embedBuilders: [
                             const PageFieldEmbedBuilder(),
-                            FolioEmbedBuilder(),
+                            DocumentPictureBuilder(model: widget.model),
+                            FolioEmbedBuilder(pictureModel: widget.model),
                           ],
                           // ignore: experimental_member_use
                           customLeadingBlockBuilder: (node, config) {

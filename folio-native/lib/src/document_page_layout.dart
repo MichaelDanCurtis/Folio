@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' as q;
 import 'document_codec.dart';
+import 'document_pictures.dart' show PreviewPictures;
 import 'document_columns.dart';
 import 'document_lists.dart';
 import 'document_page_setup.dart';
@@ -25,7 +26,14 @@ class DocumentPageLayout {
   final Set<String> notices;
   final List<TextPainter> _painters;
   final bool converged;
-  DocumentPageLayout(this.pages, this.notices, this._painters, this.converged);
+  final PreviewPictures? images;
+  DocumentPageLayout(
+    this.pages,
+    this.notices,
+    this._painters,
+    this.converged,
+    this.images,
+  );
 
   /// Lines of body text, as Word Count reports them.
   int get lineCount => pages
@@ -41,7 +49,11 @@ class DocumentPageLayout {
     }
   }
 
-  static DocumentPageLayout build(Map snapshot, {Locale? locale}) {
+  static DocumentPageLayout build(
+    Map snapshot, {
+    Locale? locale,
+    PreviewPictures? images,
+  }) {
     var fieldValues = <String, String>{};
     var total = 1;
     var sectionCounts = <int, int>{};
@@ -49,7 +61,14 @@ class DocumentPageLayout {
     _PageFlow? result;
     for (var pass = 0; pass < 8; pass++) {
       result?.dispose();
-      result = _PageFlow(snapshot, fieldValues, total, sectionCounts, locale);
+      result = _PageFlow(
+        snapshot,
+        fieldValues,
+        total,
+        sectionCounts,
+        locale,
+        images,
+      );
       try {
         result.run();
       } catch (_) {
@@ -63,6 +82,7 @@ class DocumentPageLayout {
           result.notices,
           result.painters,
           true,
+          images,
         );
       }
       previous = signature;
@@ -78,6 +98,7 @@ class DocumentPageLayout {
       result.notices,
       result.painters,
       false,
+      images,
     );
   }
 }
@@ -196,12 +217,14 @@ class _TextPiece {
 
   /// The pictures in this text, in placeholder order.
   final List<String> pictures;
+  final PreviewPictures? images;
   _TextPiece(
     this.painter,
     this.offset,
     this.fields, {
     this.clip,
     this.pictures = const [],
+    this.images,
   });
   _TextPiece shifted(Offset delta, {Rect? within}) => _TextPiece(
     painter,
@@ -209,6 +232,7 @@ class _TextPiece {
     fields,
     clip: _shiftClip(clip, delta, within),
     pictures: pictures,
+    images: images,
   );
   void paint(Canvas canvas) {
     if (clip?.isEmpty == true) return;
@@ -224,7 +248,10 @@ class _TextPiece {
         ? const <TextBox>[]
         : painter.inlinePlaceholderBoxes ?? const <TextBox>[];
     for (var i = 0; i < boxes.length && i < pictures.length; i++) {
-      paintPicture(canvas, boxes[i].toRect().shift(offset), pictures[i]);
+      final box = boxes[i].toRect().shift(offset);
+      if (clip == null || clip!.overlaps(box)) {
+        paintPicture(canvas, box, pictures[i], image: images?[pictures[i]]);
+      }
     }
     var at = 0;
     painter.text!.visitChildren((span) {
@@ -362,16 +389,13 @@ class _MeasuredBlock {
   }
 }
 
-/// Decoded pictures for the page preview, by part; see [preloadPictures].
-final previewPictures = <String, ui.Image>{};
-
-/// Draws a picture in its box, or a placeholder while it isn't decoded.
-void paintPicture(Canvas canvas, Rect box, String src) {
-  if (canvas is PdfRecorder && previewPictures.containsKey(src)) {
+/// Draw a placeholder only in the editor and preview. PDF export must
+/// identify every visible image, even when a frame could not be decoded.
+void paintPicture(Canvas canvas, Rect box, String src, {ui.Image? image}) {
+  if (canvas is PdfRecorder) {
     canvas.picture(src, box);
     return;
   }
-  final image = previewPictures[src];
   if (image != null) {
     canvas.drawImageRect(
       image,
@@ -458,7 +482,15 @@ class _PageFlow {
   int activeSection = 0;
   double get interval =>
       ((document['attrs']?['defaultTabStop'] as num?)?.toDouble() ?? 720) / 15;
-  _PageFlow(this.snapshot, this.fields, this.total, this.counts, this.locale);
+  final PreviewPictures? images;
+  _PageFlow(
+    this.snapshot,
+    this.fields,
+    this.total,
+    this.counts,
+    this.locale,
+    this.images,
+  );
   void dispose() {
     for (final p in painters) {
       p.dispose();
@@ -840,9 +872,7 @@ class _PageFlow {
     }
     final inline = supported
         ? block['content'] as List? ?? []
-        : [
-            {'type': 'text', 'text': nodeText(block)},
-          ];
+        : preservedInlines(block);
     for (var i = 0; i < inline.length; i++) {
       final n = inline[i] as Map;
       var style = const TextStyle();
@@ -885,7 +915,13 @@ class _PageFlow {
             (a['height'] as num?)?.toDouble() ?? 96,
           );
           if (size.width > available0) size = size * (available0 / size.width);
-          pictures.add((src: '${a['src']}', size: size));
+          final src = '${a['src']}';
+          if (images != null && images![src] == null) {
+            notices.add(
+              'A picture cannot be displayed. Its original is preserved in the Word file.',
+            );
+          }
+          pictures.add((src: src, size: size));
           spans.add(
             WidgetSpan(
               alignment: PlaceholderAlignment.bottom,
@@ -1030,6 +1066,7 @@ class _PageFlow {
           Offset(left, top),
           sites,
           pictures: [for (final picture in pictures) picture.src],
+          images: images,
         ),
       ],
       properties: props,
@@ -1081,7 +1118,7 @@ class _PageFlow {
     for (final cell in grid.cells) {
       final value = storyBlock(
         {'content': cell.cell['content']},
-        math.max(1.0, xs[cell.col + cell.cols] - xs[cell.col] - 16),
+        cellContentWidth(xs[cell.col + cell.cols] - xs[cell.col]),
         '$key:${cell.row}:${cell.col}',
         index,
         number,
@@ -1116,7 +1153,8 @@ class _PageFlow {
         'bottom' => extra,
         _ => 0.0,
       };
-      final offset = rect.topLeft + Offset(8, 8 + dy);
+      final offset =
+          rect.topLeft + Offset(cellHorizontalInset(rect.width), 8 + dy);
       for (final t in body.text) {
         pieces.add(t.shifted(offset, within: rect));
       }

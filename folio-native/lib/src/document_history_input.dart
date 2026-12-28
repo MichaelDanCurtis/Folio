@@ -6,10 +6,13 @@ import 'document_edit_tracking.dart';
 
 sealed class DocumentInputCommand {}
 
+/// A mutation that returns the replacement document from the engine. Queue
+/// later input while the previous command is in flight, including image decode.
 class DocumentHistoryCommand extends DocumentInputCommand {
-  final bool redo;
+  final Map<String, dynamic> request;
   final done = Completer<void>();
-  DocumentHistoryCommand(this.redo);
+  DocumentHistoryCommand(bool redo) : request = {'op': redo ? 'redo' : 'undo'};
+  DocumentHistoryCommand.picture(this.request);
 }
 
 class QueuedDocumentEdit extends DocumentInputCommand {

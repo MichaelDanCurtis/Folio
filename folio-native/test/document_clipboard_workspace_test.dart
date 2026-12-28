@@ -14,6 +14,7 @@ import 'package:folio_native/src/document_tables.dart';
 import 'package:folio_native/src/sheet_clipboard.dart';
 
 import 'desktop_workflow.dart';
+import 'document_pictures_render_test.dart' show sample;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -80,6 +81,68 @@ void main() {
     await t.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
     await t.pumpAndSettle();
   }
+
+  testWidgets(
+    'private picture copy, Undo before Paste, external image and bad input',
+    (t) async {
+      final app = await start(t);
+      final s = app.screen;
+      final e = s.editor as FolioDocumentController;
+      final png = (await t.runAsync(() => sample(const Color(0xff005ca1))))!;
+      app.type('North South');
+      await app.drive(s.flush);
+      final initial = s.model.revision;
+      select(e, 6, 11);
+      item = {
+        'picture': Uint8List.fromList([1, 2, 3]),
+        'generation': ++count,
+      };
+      expect(await app.drive(e.clipboardPaste), false);
+      await app.drive(s.flush);
+      expect(s.model.revision, initial);
+      expect(e.document.toPlainText(), 'North South\n');
+      expect(e.selection, const TextSelection(baseOffset: 6, extentOffset: 11));
+      item = {'picture': png, 'generation': ++count};
+      expect(await app.drive(e.clipboardPaste), true);
+      await app.drive(s.flush);
+      expect(s.model.revision, initial + 1);
+      expect(e.document.toPlainText(), 'North \uFFFC\n');
+      final attrs =
+          s.model.workspace['document']['content'][0]['content'][1]['attrs'];
+      expect(attrs['width'], 4);
+      expect(attrs['height'], 2);
+      select(e, 6, 7);
+      expect(e.clipboardSelection(true), true);
+      await app.drive(() => e.clipboardReady);
+      expect(item!['picture'], png);
+      expect(item!['text'], '[Image]');
+      expect(item!['html'], isNot(contains('word/media')));
+      await app.drive(() => s.history(false));
+      await app.drive(s.flush);
+      expect(e.document.toPlainText(), 'North South\n');
+      select(e, 5, 5);
+      expect(await app.drive(e.clipboardPaste), true);
+      await app.drive(s.flush);
+      expect(e.document.toPlainText(), 'North\uFFFC South\n');
+      final stored = await app.drive(
+        () => s.model.core.call({'op': 'documentImage', 'src': attrs['src']}),
+      );
+      expect(base64Decode(stored['base64']), png);
+      select(e, 5, 6);
+      expect(e.clipboardSelection(true), true);
+      await app.drive(() => e.clipboardReady);
+      select(e, 6, 6);
+      expect(await app.drive(e.clipboardPaste), true);
+      await app.drive(s.flush);
+      expect(e.document.toPlainText(), 'North\uFFFC\uFFFC South\n');
+      await app.drive(() => s.history(false));
+      expect(e.document.toPlainText(), 'North\uFFFC South\n');
+      await app.drive(() => s.history(false));
+      await app.drive(s.flush);
+      expect(e.document.toPlainText(), 'North South\n');
+    },
+    variant: mac,
+  );
 
   testWidgets(
     'A caret offers adjacent paste commands and no nonfunctional Cut or Copy',

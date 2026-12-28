@@ -1,4 +1,5 @@
 import Cocoa
+import ImageIO
 
 /// Exchange text on one AppKit item. Rich document data only crosses the
 /// channel as selected text and a small allow-list of formatting attributes.
@@ -8,6 +9,57 @@ enum FolioRichClipboard {
   static let documentType = NSPasteboard.PasteboardType("com.folio.native.document-token")
   static let limit = 2_000_000
   static let maxRuns = 20_000
+  private static let pictureLimit = 10 * 1024 * 1024
+  private static let jpeg = NSPasteboard.PasteboardType("public.jpeg")
+  private static let gif = NSPasteboard.PasteboardType("com.compuserve.gif")
+
+  private static func pictureType(_ data: Data) -> NSPasteboard.PasteboardType? {
+    if data.starts(with: [137,80,78,71,13,10,26,10]) { return .png }
+    if data.starts(with: [255,216,255]) { return jpeg }
+    if data.starts(with: "GIF89a".utf8) || data.starts(with: "GIF87a".utf8) { return gif }
+    return nil
+  }
+
+  /// A direct image representation only. Do not follow HTML, file promises
+  /// or URLs. The engine verifies the complete first frame before editing.
+  private static func picture(_ item: NSPasteboardItem) throws -> Data? {
+    for type in [NSPasteboard.PasteboardType.png, jpeg, gif, .tiff] where item.types.contains(type) {
+      guard let bytes = item.data(forType: type), bytes.count <= pictureLimit else {
+        throw Failure("Paste a picture smaller than 10 MB.")
+      }
+      if type != .tiff {
+        guard pictureType(bytes) == type else { throw Failure("The clipboard picture is damaged.") }
+        return bytes
+      }
+      // Screenshots and Preview commonly supply TIFF only. Inspect dimensions
+      // and type before asking ImageIO to convert a single frame to PNG.
+      guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+            CGImageSourceGetType(source) as String? == "public.tiff",
+            let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString:Any],
+            let width = info[kCGImagePropertyPixelWidth] as? Int,
+            let height = info[kCGImagePropertyPixelHeight] as? Int,
+            (1...32768).contains(width), (1...32768).contains(height),
+            width * height <= 32 * 1024 * 1024 else {
+        throw Failure("Paste a smaller PNG, JPEG or GIF picture.")
+      }
+      let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceThumbnailMaxPixelSize: max(width, height),
+        kCGImageSourceCreateThumbnailWithTransform: true,
+      ]
+      let data = NSMutableData()
+      guard let frame = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+            let dest = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) else {
+        throw Failure("The clipboard picture could not be read.")
+      }
+      CGImageDestinationAddImage(dest, frame, nil)
+      guard CGImageDestinationFinalize(dest), data.length <= pictureLimit else {
+        throw Failure("Paste a smaller PNG, JPEG or GIF picture.")
+      }
+      return data as Data
+    }
+    return nil
+  }
 
   private static func color(_ value: Any?) -> NSColor? {
     guard let s = value as? String, s.count == 7, s.first == "#",
@@ -86,6 +138,12 @@ enum FolioRichClipboard {
       throw Failure("The selection could not be prepared.")
     }
     if let data = rtf(text, runs: runs) { item.setData(data, forType: .rtf) }
+    if let picture = args?["picture"] as? Data {
+      guard picture.count <= pictureLimit, let type = pictureType(picture),
+            item.setData(picture, forType: type) else {
+        throw Failure("The picture could not be copied.")
+      }
+    }
     board.clearContents()
     guard board.writeObjects([item]) else { throw Failure("Could not copy the selected text.") }
     let generation = board.changeCount
@@ -156,10 +214,14 @@ enum FolioRichClipboard {
     if !plain, let token = item.string(forType: documentType), token.utf8.count <= 128 {
       result["token"] = token
     }
+    if !plain, result["token"] != nil || (result["text"] == nil && !item.types.contains(.html)),
+       let bytes = try picture(item) {
+      result["picture"] = bytes
+    }
     if !plain, let bytes = item.data(forType: .html), bytes.count <= limit,
        let html = String(data: bytes, encoding: .utf8), !html.isEmpty {
       result["html"] = html
-    } else if (!plain || result["text"] == nil), let bytes = item.data(forType: .rtf) {
+    } else if result["picture"] == nil, (!plain || result["text"] == nil), let bytes = item.data(forType: .rtf) {
       let decoded = try decodeRTF(bytes)
       if !plain { result["runs"] = decoded.runs }
       if result["text"] == nil { result["text"] = decoded.text }

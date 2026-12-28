@@ -1,13 +1,34 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'dart:typed_data';
 import 'package:flutter_quill/flutter_quill.dart' as q;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:folio_native/main.dart';
 import 'package:folio_native/src/core.dart';
 import 'package:folio_native/src/document_codec.dart';
 import 'package:folio_native/src/document_pictures.dart';
+import 'package:folio_native/src/document_pdf.dart';
+import 'package:folio_native/src/document_page_preview.dart';
+
+class _SuspendedPictureCore extends CoreBridge {
+  final started = Completer<void>();
+  final release = Completer<void>();
+  bool delay = false;
+  @override
+  Future<T> transaction<T>(Future<T> Function(CoreCall dispatch) action) =>
+      super.transaction(
+        (dispatch) => action((request) async {
+          if (delay && request['op'] == 'documentImageAdd') {
+            started.complete();
+            await release.future;
+            delay = false;
+          }
+          return dispatch(request);
+        }),
+      );
+}
 
 void main() {
   testWidgets(
@@ -22,7 +43,7 @@ void main() {
       await t.runAsync(() async {
         await CoreBridge.initialize();
         folder = await Directory.systemTemp.createTemp('folio-pictures-ui-');
-        final core = CoreBridge();
+        final core = _SuspendedPictureCore();
         await core.call({'op': 'new', 'blank': true});
         await core.call({
           'op': 'document',
@@ -79,42 +100,20 @@ void main() {
         await t.pumpWidget(const SizedBox());
         model.dispose();
       });
-      // A 2000×1000 PNG header: the engine reads its size.
-      final png = Uint8List.fromList([
-        0x89,
-        0x50,
-        0x4e,
-        0x47,
-        0x0d,
-        0x0a,
-        0x1a,
-        0x0a,
-        0,
-        0,
-        0,
-        13,
-        0x49,
-        0x48,
-        0x44,
-        0x52,
-        0,
-        0,
-        0x07,
-        0xd0,
-        0,
-        0,
-        0x03,
-        0xe8,
-        8,
-        6,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-      ]);
+      final png = (await t.runAsync(() async {
+        final recorder = ui.PictureRecorder();
+        Canvas(recorder).drawColor(Colors.blue, BlendMode.src);
+        final drawing = recorder.endRecording();
+        final image = await drawing.toImage(2000, 1000);
+        try {
+          return (await image.toByteData(
+            format: ui.ImageByteFormat.png,
+          ))!.buffer.asUint8List();
+        } finally {
+          image.dispose();
+          drawing.dispose();
+        }
+      }))!;
       final previous = choosePictureFile;
       choosePictureFile = () async => (name: 'wide.png', bytes: png);
       addTearDown(() => choosePictureFile = previous);
@@ -156,6 +155,35 @@ void main() {
       );
       await t.pump();
       final revision = model.revision;
+      final view = screen.documentKey.currentState!;
+      final dialog = Completer<({String name, Uint8List bytes})?>();
+      var calls = 0;
+      choosePictureFile = () {
+        calls++;
+        return dialog.future;
+      };
+      final first = view.insertPicture();
+      await until(() => calls == 1);
+      await view.insertPicture();
+      expect(calls, 1);
+      screen.editor.updateSelection(
+        const TextSelection.collapsed(offset: 2),
+        q.ChangeSource.local,
+      );
+      dialog.complete((name: 'wrong-place.png', bytes: png));
+      await drive(() => first);
+      expect(pictures(), isEmpty);
+      expect(model.revision, revision);
+      expect(screen.editor.selection.baseOffset, 2);
+      choosePictureFile = () async => null;
+      await drive(view.insertPicture);
+      expect(pictures(), isEmpty);
+      expect(model.revision, revision);
+      screen.editor.updateSelection(
+        const TextSelection.collapsed(offset: 4),
+        q.ChangeSource.local,
+      );
+      choosePictureFile = () async => (name: 'wide.png', bytes: png);
       await t.tap(find.byKey(const Key('insert-picture')));
       await until(() => pictures().isNotEmpty);
       await drive(screen.flush);
@@ -167,6 +195,32 @@ void main() {
       final shown = find.byKey(ValueKey('document-picture-${picture['src']}'));
       expect(shown, findsOneWidget);
       expect(t.widget<Semantics>(shown).properties.label, 'Picture');
+      final rendered = find.descendant(
+        of: shown,
+        matching: find.byType(RawImage),
+      );
+      await until(
+        () =>
+            rendered.evaluate().isNotEmpty &&
+            t.widget<RawImage>(rendered).image != null,
+      );
+      expect(t.getSize(rendered), const Size(624, 312));
+      expect(screen.editor.selection.baseOffset, 5);
+      final preview = screen.showPagePreview();
+      await until(
+        () =>
+            find.byType(DocumentPagePreview).evaluate().isNotEmpty &&
+            find.byType(CircularProgressIndicator).evaluate().isEmpty,
+      );
+      expect(find.textContaining('cannot be displayed'), findsNothing);
+      Navigator.of(t.element(find.byType(DocumentPagePreview))).pop();
+      await drive(() => preview);
+      await t.runAsync(() async {
+        final path = '${folder.path}/picture.pdf';
+        await exportDocumentPdf(model, path);
+        final pdf = await File(path).readAsBytes();
+        expect(String.fromCharCodes(pdf), contains('/Subtype /Image'));
+      });
       expect(nodeText(model.workspace['document']['content'][0]), 'Intro');
 
       await drive(() => screen.history(false));
@@ -183,7 +237,7 @@ void main() {
       });
       await drive(screen.flush);
       await t.runAsync(() async {
-        final reopened = CoreBridge();
+        final reopened = CoreBridge(session: 'independent-picture-check');
         final imported = await reopened.call({
           'op': 'importOffice',
           'path': '${folder.path}/pictured.docx',
@@ -194,7 +248,47 @@ void main() {
         );
         expect(image['attrs']['src'], picture['src']);
         expect(image['attrs']['width'], 624);
+        await reopened.close();
       });
+      // Simulate a large decode that completes after the user continues
+      // typing. The engine queue must merge and undo both changes in order.
+      final gate = model.core as _SuspendedPictureCore;
+      gate.delay = true;
+      screen.editor.updateSelection(
+        const TextSelection.collapsed(offset: 0),
+        q.ChangeSource.local,
+      );
+      final inserting = view.pastePicture(png);
+      await until(() => gate.started.isCompleted);
+      final caret = screen.editor.document.length - 1;
+      screen.editor.replaceText(
+        caret,
+        0,
+        ' now',
+        TextSelection.collapsed(offset: caret + 4),
+      );
+      gate.release.complete();
+      var ok = false;
+      await drive(() async {
+        ok = await inserting;
+        await screen.flush();
+      });
+      expect(ok, isTrue);
+      expect(pictures(), hasLength(2));
+      expect(
+        screen.editor.document.toPlainText(),
+        endsWith('Back to top now\n'),
+      );
+      expect(
+        screen.editor.selection.baseOffset,
+        screen.editor.document.length - 1,
+      );
+      await drive(() => screen.history(false));
+      expect(pictures(), hasLength(2));
+      expect(screen.editor.document.toPlainText(), endsWith('Back to top\n'));
+      await drive(() => screen.history(false));
+      expect(pictures(), hasLength(1));
+      await drive(screen.flush);
       await t.pump(const Duration(seconds: 5));
     },
   );

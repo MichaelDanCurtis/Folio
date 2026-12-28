@@ -2,11 +2,11 @@ import 'src/command_buttons.dart';
 import 'src/compatibility_report.dart';
 import 'src/csv_export.dart';
 import 'src/document_pdf.dart' show exportDocumentPdf;
+import 'src/document_pictures.dart' show pictureBytes;
 import 'src/name_manager.dart';
 import 'src/document_word_count.dart';
 import 'src/document_page_index.dart';
 import 'src/document_status.dart';
-import 'src/document_pictures.dart' show preloadPictures;
 import 'src/document_page_preview.dart';
 import 'src/formula_inspector.dart';
 import 'src/formula_problems.dart';
@@ -563,6 +563,16 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
             readOnly: recordingNeedsAuthor,
             clipboard: clipboard,
             notice: notice,
+            currentPackage: () =>
+                model.workspace['officeDocument']?['packageId'] as String?,
+            pictureReader: (src) => pictureBytes(model, src),
+            pastePicture: (bytes, alt) async {
+              final view = documentKey.currentState;
+              if (view == null || !mounted || !widget.active || spreadsheet) {
+                return false;
+              }
+              return view.pastePicture(bytes, alt: alt);
+            },
             session: () => model.documentSession,
             active: () =>
                 mounted &&
@@ -1245,6 +1255,11 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     if (editor case final FolioDocumentController controller) {
       await controller.clipboardReady;
     }
+    await _flushEditor();
+  }
+
+  // Clipboard Paste can itself be waiting for an image insertion.
+  Future<void> _flushEditor() async {
     await proofreading.flushSettings();
     await sheetKey.currentState?.flush();
     await _documentPending;
@@ -1254,9 +1269,11 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     await model.flush();
   }
 
-  Future<void> history(bool redo) {
+  Future<void> history(bool redo) =>
+      _queueDocumentCommand(DocumentHistoryCommand(redo));
+
+  Future<void> _queueDocumentCommand(DocumentHistoryCommand command) {
     if (_rejectedInput != null) return _documentPending;
-    final command = DocumentHistoryCommand(redo);
     final existing = _historyInput;
     if (existing != null) {
       existing.commands.add(command);
@@ -1281,9 +1298,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
             await proofreading.flushSettings();
             await sheetKey.currentState?.flush();
             await model.flush();
-            await model.mutate({
-              'op': command.redo ? 'redo' : 'undo',
-            }, refreshDocument: true);
+            await model.mutate(command.request, refreshDocument: true);
             command.done.complete();
           } catch (error, stack) {
             // A rejected history request must not discard following input.
@@ -2812,7 +2827,6 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       model,
       path,
       locale: Localizations.maybeLocaleOf(context),
-      preload: (snapshot) => preloadPictures(model, snapshot),
     );
     notice('Saved ${File(path).uri.pathSegments.last}.');
   }
@@ -3886,10 +3900,6 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     if (!mounted || !widget.active || spreadsheet) return;
     final version = _pageVersion;
     final snapshot = await model.core.call({'op': 'documentPagePreview'});
-    if (!mounted || version != _pageVersion || !widget.active || spreadsheet) {
-      return;
-    }
-    await preloadPictures(model, snapshot);
     if (!mounted ||
         version != _pageVersion ||
         !widget.active ||
@@ -3899,8 +3909,11 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     }
     await showDialog<void>(
       context: context,
-      builder: (_) =>
-          DocumentPagePreview(snapshot: snapshot, initialPage: initialPage),
+      builder: (_) => DocumentPagePreview(
+        snapshot: snapshot,
+        model: model,
+        initialPage: initialPage,
+      ),
     );
   }
 
@@ -3955,6 +3968,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       context: context,
       barrierDismissible: false,
       builder: (_) => DocumentHeadersDialog(
+        model: model,
         body: model.workspace['document'] as Map,
         initialSection: pageSectionAtSelection(
           model.workspace['document'] as Map,
@@ -5134,6 +5148,15 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
               DocumentView(
                 key: documentKey,
                 controller: editor,
+                onFlush: _flushEditor,
+                onInsertPicture: (request) => _queueDocumentCommand(
+                  DocumentHistoryCommand.picture(request),
+                ),
+                isActive: () =>
+                    mounted &&
+                    widget.active &&
+                    !spreadsheet &&
+                    !_leavingWorkspace,
                 model: model,
                 zoom: documentZoom,
                 draft: _draftView,

@@ -59,11 +59,16 @@ void main() {
       Paint()..color = const Color(0xffff0000),
     );
     final image = await source.endRecording().toImage(2, 2);
-    previewPictures['word/media/p.png'] = image;
-    addTearDown(previewPictures.clear);
-    paintPicture(canvas, const Rect.fromLTWH(0, 0, 10, 10), 'word/media/p.png');
+    addTearDown(image.dispose);
+    paintPicture(
+      canvas,
+      const Rect.fromLTWH(0, 0, 10, 10),
+      'word/media/p.png',
+      image: image,
+    );
     paintPicture(canvas, const Rect.fromLTWH(20, 20, 5, 5), 'missing.png');
     final painted = await recorder.endRecording().toImage(10, 10);
+    addTearDown(painted.dispose);
     final bytes = (await painted.toByteData())!;
     // The centre is the picture's red, not the placeholder's grey.
     expect(bytes.getUint8((5 * 10 + 5) * 4), 0xff);
