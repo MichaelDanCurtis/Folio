@@ -150,6 +150,7 @@ void main() {
       'docs/DOCUMENT_HOME.md',
       'docs/DOCUMENT_LINKS.md',
       'docs/TABLE_RESIZING.md',
+      'docs/DOCUMENT_PICTURES.md',
       'docs/DOCUMENT_STATUS.md',
       'docs/FORMAT_PAINTER.md',
       'docs/KEYBOARD_ACCESS.md',

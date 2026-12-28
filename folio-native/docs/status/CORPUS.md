@@ -78,7 +78,14 @@ All 387 hashes matched the pinned list. The before column was measured on the st
 
 The projection covers what Folio reads. Stability does not establish identical layout, preserved behavior of every object, or successful opening in the current desktop Office applications. Word overlap counts the common words with duplicates and divides by the larger word count. It does not measure word order or typography.
 
-**Word.** The engine now distinguishes paragraph tab stops from typed tabs, handles automatic spacing, and repairs adjacent plain body elements during editing. `Bug54849.docx` and `MultipleBodyBug.docx` now open with full word overlap. Read-only previews preserve paragraph boundaries and avoid repeating alternative representations of the same shape. Original XML remains available for unsupported objects. Of 56 inline pictures, 44 appear as editable pictures and all 44 are readable. Other pictures and 15 floating pictures remain in preserved content.
+**Word.** The engine now distinguishes paragraph tab stops from typed tabs, handles automatic spacing, and repairs adjacent plain body elements during editing. `Bug54849.docx` and `MultipleBodyBug.docx` now open with full word overlap. Read-only previews preserve paragraph boundaries and avoid repeating alternative representations of the same shape. Original XML remains available for unsupported objects. The [picture inventory](../../scripts/verification/measure_inline_pictures.py) counts the original XML and the editor content separately. The earlier count of 56 body pictures included eight charts.
+
+| Word area | Original inline objects | Pictures represented in Folio | Decoded first frames |
+| --- | ---: | ---: | ---: |
+| Main document | 56 | 48 | 45 |
+| Headers and footers | 11 | 11 | 11 |
+
+The body contains 20 PNG, 13 JPEG, 12 GIF and three Windows metafiles. All 18 pictures in body tables decode. Four body pictures and one header or footer picture use a read-only preview of a preserved block. The three metafiles stay in the package with placeholders. The count excludes 15 floating body objects, of which two contain pictures, and three floating header or footer objects. The [picture checks](../DOCUMENT_PICTURES.md) measure image decoding and page output separately. A repeated header can appear on multiple pages. A first-page or even-page variant may never appear.
 
 Six documents fall below 99%. Tracked changes affect `58067.docx`, `Tika-792.docx` and `delins.docx`. The body text comparison does not consistently count text boxes visible in Folio. Review `60316.docx`, `WordWithAttachments.docx` and `shapes-with-text.docx` in Word. In particular, the attachment document dropped from 99.1% to 97.4% as more shape text became visible. Keep these discrepancies in the published results.
 

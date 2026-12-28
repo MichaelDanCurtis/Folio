@@ -1,5 +1,14 @@
 # Folio Native validation
 
+## Inline pictures, 2026-12-28 UTC
+
+[W08.01 and W08.02](docs/DOCUMENT_PICTURES.md) have [packaged Mac evidence](docs/NATIVE_CHECKS_2026-12.md#inline-pictures). Select a phrase, insert a PNG, reverse and repeat the edit, copy and paste the picture, undo the duplicate, preview and export. A false save prompt at restart exposed a malformed Word baseline in native picture containers. The old state reproduced the failure in the engine. The fix restored that file and allowed a new report to reopen and quit with no prompt or recovery byte changes.
+
+- Rust 1.98.1 passed 623 tests with nine ignored in Mac debug, Mac release and Linux debug. The first picture now survives two consecutive saves and reloads with identical file signatures. Legacy recovery rejects four changed variants of the old record.
+- Flutter formatting and analysis passed. Mac and Linux passed 636 tests each with six skips before the final Rust recovery fix. The Mac then passed 27 targeted Flutter tests covering insertion, rendering, clipboard, working files and closing. The status register passed its four checks. The Mac pasteboard test uses a unique pasteboard, including direct PNG and TIFF, verifies a colored pixel and rejects invalid or oversized data.
+- The [Office sample inventory](docs/status/CORPUS.md#office-created-corpus-real-files) covers 387 inputs, 376 stable imports and 11 safe refusals. The 18 remaining formula differences out of 23,120 are unchanged. The 12 picture samples gave 56 decoded frames across document bodies and headers or footers. Preview drawing operations include repeated page headers. Three metafiles in `VariousPictures.docx` prevent incomplete PDF output.
+- The [file reader](scripts/verification/verify_native_pictures.py) and Open XML SDK checked the new files. The ignored local archive `release/workbook-verification/Document pictures` has 29 verified hashes. ZIP SHA-256 for the tested build was `4b3c23cb78754a1ca5701e6e8714c2dbee7e5d051f131fef75e5f9adf71058ae`. It is a locally signed Mac preview. Word and Excel desktop comparison remains open.
+
 ## Table resizing, 2026-12-28 UTC
 
 [W07.06](docs/TABLE_RESIZING.md) has [packaged Mac evidence](docs/NATIVE_CHECKS_2026-12.md#table-resizing) for live reflow, both outside edges, interior widths, row minima, a merged heading, input validation, history, cancellation, preview, separate saves and restart. The first candidate wrote the files. The second moved the dimension label away from the pointer and limited its guide to visible borders. The same saved state reopened at revision 7. Escape cancelled two more drags without a further edit. Both builds quit normally with zero Folio processes. Local `release/workbook-verification/Table resizing` contains 20 screenshots, both manifests, the original and edited workspace, both Office exports and readback. All 28 hashes verified.

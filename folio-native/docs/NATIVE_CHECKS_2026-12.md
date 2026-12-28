@@ -215,3 +215,19 @@ The [independent reader](../scripts/verification/verify_native_resize.py) found 
 ```sh
 python3 scripts/verification/verify_native_resize.py "/path/to/Table resizing"
 ```
+
+## Inline pictures
+
+The packaged Mac build on December 28 UTC used a private pasteboard and a disposable report named **Picture study**. Its six paragraphs include a survey hyperlink, a red bold word and the two words **Site photo**. The companion Budget has 33 populated cells.
+
+1. Select **Site photo** from right to left. Choose **Insert picture** on Home. Cancel the picker. The two words stay selected and the revision stays at zero.
+2. Choose the 256 × 256 transparent PNG. The picture replaces those words. Undo restores the words, Redo restores the picture. Press Shift+Left, Command+C, Right and Command+V. Two pictures appear next to each other. Undo returns to one.
+3. Check the one-page preview. Export PDF and save the DOCX, the workspace and the XLSX separately. Quit normally. Check for zero instances, launch once and check for one. The reopened report shows the picture, revision 5 and **Saved**. Quit without a prompt. The recovery file still matches the workspace copy byte for byte.
+
+The [independent reader](../scripts/verification/verify_native_pictures.py) found one drawing in paragraph five, one image relationship and one media part. The DOCX and workspace kept the original PNG bytes. The PDF had selectable text, one matching RGB image and an identical alpha mask. Comparing all 65,536 pixels over white gave zero channel difference. The hyperlink, red bold text and all eight workbook calculations survived. The Open XML SDK found zero errors in both Office files.
+
+The first run found a restart issue in **Picture report**. Reloading a native picture container added a false Word baseline and a save prompt. The corrected build reopened the affected file, saved it and quit normally. The engine also checks two consecutive reloads and rejects lookalike records with changed content, attributes, source type or Word body. See the [picture guide](DOCUMENT_PICTURES.md) for scope and limitations.
+
+```sh
+python3 scripts/verification/verify_native_pictures.py "/path/to/Document pictures" --name "Picture study"
+```
