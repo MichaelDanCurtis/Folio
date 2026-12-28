@@ -1,5 +1,13 @@
 # Folio Native validation
 
+## Home text commands, 2026-12-28 UTC
+
+W01.13 has [Mac evidence](docs/NATIVE_CHECKS_2026-12.md#document-home) for font choice, half points, highlighting over custom shading, case, Clear Formatting, copy and paste, keyboard changes, Undo, save and reopen. The packaged check caught shifted punctuation producing the logical keys `>` and `<`, the first mouse drag opening a touch menu, and Escape leaving a right-click menu onscreen. The final 83cb48f pass retained the selection and the saved formats. `release/workbook-verification/Document Home` contains 25 screenshots, the starting workspace, the three saved files, manifest, independent readback, SDK results and checksums.
+
+The [independent reader](scripts/verification/verify_native_home.py) checked seven paragraphs, both colors, the italic link, table, 33 cells and eight formula results. Both Office files passed SDK validation. The 387-file corpus still has 376 stable imports and 18 differences among 23,120 saved formula results.
+
+Mac debug, Mac release and Linux debug each passed 608 Rust tests with nine opt-in tests excluded. Mac and Linux passed 614 Flutter tests with six opt-in cases excluded before the final shortcut and primary-drag fixes. The first new Mac drag-suite run overlapped the guide update and reported one unresolved documentation anchor. After adding the section, 62 focused Mac tests passed, including the register, primary and secondary clicks, proofreading, Escape, Format Painter and the document, cell and header drafts. Full Office comparison, other keyboard layouts and installed-font substitution at document open remain pending.
+
 ## Format Painter and clean workbook restarts, 2026-12-28 UTC
 
 D03.10 and X04.12 have [packaged Mac evidence](docs/NATIVE_CHECKS_2026-12.md#format-painter) on d91d422. A reversed rectangle displayed C2:D6 before release and painted ten cells in one edit. Formula paste, link preservation, Undo and Redo, repeated keyboard application, Save As and a clean restart passed. The test used synthetic documents, a private pasteboard and at most one Folio process. Checksums for the three saved files and 16 screenshots are in the local Format Painter archive. The SDK found zero DOCX or XLSX errors. [Independent readback](scripts/verification/verify_native_painter.py) checked all nine saved formula results, the painted words and the link.

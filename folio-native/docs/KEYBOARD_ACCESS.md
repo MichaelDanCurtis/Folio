@@ -15,6 +15,10 @@ Press **F1** in the document or worksheet for a short guide to the current edito
 | Shift+F10 | In a worksheet, open the menu for the selected cells, row or column. In the document, open the spelling menu at the selected word. |
 | Command+Option+C and Command+Option+V on Mac, Ctrl+Alt+C and Ctrl+Alt+V elsewhere | [Pick up and apply formatting](FORMAT_PAINTER.md) in a document or workbook. Repeat on other selections, then press Escape. |
 
+## Format selected text
+
+Hold Command on a Mac or Ctrl on Windows and Linux. Press Shift+Period for the next larger font size or Shift+Comma for the next smaller one. Press the right or left square bracket with the same modifier to change the size by one point. Shift+F3 cycles case. Escape dismisses an open context menu first and stops a running [highlighter](DOCUMENT_HOME.md) or Format Painter on the next press.
+
 ## Try a report and budget
 
 1. Select a word in your report. Press F10, choose Home, press Down to reach Bold and press Enter. Press F6 until the page control is outlined, then Tab and Enter to count the selected text. Escape closes the dialog. A second Escape returns to the document.

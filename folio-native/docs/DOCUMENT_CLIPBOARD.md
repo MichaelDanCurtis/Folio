@@ -10,6 +10,10 @@ Cut starts with a copy. The original is removed only after macOS confirms the wr
 
 When you select a complete heading or list line, Folio keeps its paragraph style even at the end of the document. Paste onto an empty line to keep that style. Paste partway through a sentence to keep the destination paragraph style. The right-click menu only offers Cut and Copy for a selection.
 
+## Text backgrounds
+
+Folio keeps a Word [highlighter and its underlying shading](DOCUMENT_HOME.md) separate on formatted text. In HTML, a marked span can carry both colors. RTF can carry the visible one. Other editors may flatten the two layers when copying or pasting.
+
 ## Between editors
 
 - **Document to another app.** Folio publishes UTF-8 HTML, plain text and, when AppKit can encode it within the size limit, RTF. Only the selected display content and supported formatting are published. The private identifier has no document data. A linked workbook block becomes a snapshot of displayed values outside its workspace. Folio keeps the underlying workbook, source formulas, revision metadata and attachment paths private.

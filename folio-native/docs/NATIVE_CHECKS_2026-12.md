@@ -170,3 +170,19 @@ python3 scripts/verification/verify_native_painter.py "/path/to/Format Painter" 
 ```
 
 The local evidence is in `release/workbook-verification/Format Painter`. Desktop Word and Excel comparison is still open.
+
+## Document Home
+
+[Text formatting](DOCUMENT_HOME.md) was exercised with a synthetic **Garden report** and Budget sheet on the packaged Mac app. All copies and screenshots use isolated test data.
+
+1. Select **Budget**. Check the missing Aptos notice, choose the installed Georgia family and enter 13.5 points. Apply custom text shading `F0AB12` and then a yellow highlight.
+2. With the caret in the next line, choose turquoise. Click **Materials**, drag backwards across **Deck costs** and click the italic **survey** hyperlink. Escape stops the pen. Undo drops the last mark and Redo restores it.
+3. Capitalize `conTRACT` and clear the bold red formatting. Select **Autumn**, change its size by one point, then use Grow, Shrink and Grow to reach 14 points. Save the DOCX, a workspace copy and the attached workbook.
+4. Reopen and check the first drag, Command+Shift+Period and Command+Shift+Comma. **Autumn** grows to 16 and returns to 14. Copy **Budget** and paste it after another paragraph. Remove the copy’s yellow highlight and verify the orange shading reappears. Undo the two edits, save and quit. Confirm the last process exited.
+5. On 83cb48f, restart and immediately drag to select **Autumn**. The menu stays closed. Right-click, dismiss with Escape and confirm the word stays selected. Grow and shrink with both shifted punctuation shortcuts, save and quit. The result revalidated with zero processes left.
+
+The Open XML SDK found zero schema errors. Python-docx and openpyxl checked all seven paragraphs, the table, the hyperlink, the exact formatting including both colors, and the 33 cells and eight formula results against the workspace and expected values. The test covers supported content in this fixture. The Office desktop exchange remains open.
+
+```sh
+python3 scripts/verification/verify_native_home.py "/path/to/Document Home"
+```

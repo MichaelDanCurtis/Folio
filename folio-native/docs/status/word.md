@@ -7,8 +7,8 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 | ID | Requirement | M | State | Evidence | Gap / next step |
 |---|---|---|---|---|---|
 | W01.01 | Character formatting: bold, italic, underline, strike, super/subscript, font family, size, colour, highlight | M1 | Native verified | Quill marks since 0.1; DOCX projection ([VALIDATION](../../VALIDATION.md)) | Underline styles, character spacing, small caps, all caps; Word comparison |
-| W01.02 | Font dialog with every Word character option (effects, spacing, kerning, OpenType features) | M2 | Specified | — | No document Font dialog |
-| W01.03 | Font fallback and substitution for fonts missing on this machine, with a visible notice | M2 | Specified | — | Not built; see font-licensing risk |
+| W01.02 | Font dialog with every Word character option (effects, spacing, kerning, OpenType features) | M2 | Specified | — | [Home](../DOCUMENT_HOME.md) has a family picker and point entry. Combined effects and advanced options remain open. |
+| W01.03 | Font fallback and substitution for fonts missing on this machine, with a visible notice | M2 | Specified | — | [Home](../DOCUMENT_HOME.md) checks the chosen family against installed Mac fonts. Detect every missing font at open and identify substitutes. See the font-licensing risk. |
 | W01.04 | Paragraph alignment, indents (left, right, first-line, hanging) and before/after spacing | M1 | Native verified | 0.52 ([PARAGRAPH_FORMATTING](../PARAGRAPH_FORMATTING.md)) | Implicit hanging indents; Word comparison |
 | W01.05 | Line spacing: single, multiple, exactly, at least | M1 | Native verified | 0.52 ([PARAGRAPH_FORMATTING](../PARAGRAPH_FORMATTING.md)) | Word comparison |
 | W01.06 | Default and custom tab stops (left, centre, right, decimal, bar) with leaders | M1 | Automated verified | 0.19–0.21 ([VALIDATION](../../VALIDATION.md#0210-paragraph-tab-leaders-2026-09-19)) | Bar tabs; native package check; exact leader typography |
@@ -18,7 +18,7 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 | W01.10 | Insert Symbol and special characters (em dash, non-breaking space, optional hyphen) | M2 | Specified | — | Not built |
 | W01.11 | Paragraph borders and shading | M2 | Specified | — | Not built |
 | W01.12 | Drop caps | M4 | Specified | — | Not built |
-| W01.13 | Change Case, Clear Formatting, and the other Home-tab text commands | M1 | Automated verified | Change Case (five cases; Shift+F3 cycles UPPERCASE, lowercase, Capitalize Each Word) and Clear All Formatting (keeps links, lists and Office identity; paragraphs back to Normal), one Undo step each, through DOCX (`document_case.dart`) | The rest of the Home-tab text commands (grow/shrink font, highlighter pen); native check |
+| W01.13 | Change Case, Clear Formatting, and the other Home-tab text commands | M1 | Native verified | [Home controls](../DOCUMENT_HOME.md) and [Mac report](../NATIVE_CHECKS_2026-12.md#document-home) cover numeric sizes, grow and shrink, case, clearing, highlighter, separate run shading, paste, Undo and restart. Automated checks include table and header drafts. | Check the remaining character effects, international layouts, Word exchange and formatting across cells. |
 | W01.14 | Hyperlinks: insert, edit, remove and follow; external and internal targets | M1 | Automated verified | Ctrl/Cmd+K inserts and edits links to web and email addresses or to headings and bookmarks (a heading gets a hidden `_` bookmark); remove from the dialog or menu; Ctrl/Cmd+click follows only http, https, mailto and in-document links (`document_links.dart`); DOCX round trip | ScreenTips; links in tables and headers; native check |
 | W01.15 | Complex scripts and bidirectional paragraphs in the editor | M2 | Specified | — | See D04.07 |
 
