@@ -609,13 +609,13 @@ fn lost_run_formatting(
     let Some(body) = dom.descendants().find(|n| n.tag_name().name() == "body") else {
         return vec![];
     };
-    let mut sources: HashMap<String, &str> = HashMap::new();
+    let mut sources = HashMap::new();
     for (i, n) in body
         .children()
         .filter(|n| n.is_element() && n.tag_name().name() != "sectPr")
         .enumerate()
     {
-        crate::docx_tables::source_map(xml, n, format!("word-{i}"), &mut sources);
+        crate::docx_tables::source_map(n, format!("word-{i}"), &mut sources);
     }
     fn paragraphs<'a>(n: &'a Value, out: &mut Vec<&'a Value>) {
         if n["attrs"]["officeId"].is_string() && n["type"] != "table" {
@@ -642,11 +642,7 @@ fn lost_run_formatting(
         let Some(source) = sources.get(id) else {
             continue;
         };
-        let wrapped = format!(
-            "<x xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">{source}</x>"
-        );
-        let Ok(d) = parse(&wrapped) else { continue };
-        let labels: BTreeSet<&'static str> = d
+        let labels: BTreeSet<&'static str> = source
             .descendants()
             .filter(|e| e.is_element() && e.tag_name().name() == "rPr")
             // Run properties, not a paragraph mark's; a note reference's

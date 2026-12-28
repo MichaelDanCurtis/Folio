@@ -8,16 +8,6 @@ pub const EVENTS: &str = "_folioBookmarkEvents";
 fn marker(n: roxmltree::Node) -> bool {
     n.has_tag_name((W, "bookmarkStart")) || n.has_tag_name((W, "bookmarkEnd"))
 }
-fn namespaces(dom: &roxmltree::Document) -> String {
-    dom.root_element()
-        .namespaces()
-        .filter(|n| !matches!(n.name(), Some("w" | "r")))
-        .map(|n| match n.name() {
-            Some(p) => format!(" xmlns:{p}=\"{}\"", esc(n.uri())),
-            None => format!(" xmlns=\"{}\"", esc(n.uri())),
-        })
-        .collect()
-}
 pub fn import(document: &mut Value, xml: &str) -> Result<bool, String> {
     let dom = parse(xml)?;
     let body = dom
@@ -30,21 +20,19 @@ pub fn import(document: &mut Value, xml: &str) -> Result<bool, String> {
         .filter(|n| n.is_element() && !n.has_tag_name((W, "sectPr")))
         .enumerate()
     {
-        crate::docx_tables::source_map(xml, n, format!("word-{i}"), &mut sources);
+        crate::docx_tables::source_map(n, format!("word-{i}"), &mut sources);
     }
     let index = bm::Index::new(document);
     let mut starts: HashMap<String, Value> = HashMap::new();
     let mut ends: HashMap<String, usize> = HashMap::new();
-    let ns = namespaces(&dom);
     for p in &index.paragraphs {
-        let Some(source) = bm::at(document, &p.path)["attrs"]["officeId"]
+        let Some(paragraph) = bm::at(document, &p.path)["attrs"]["officeId"]
             .as_str()
             .and_then(|id| sources.get(id))
         else {
             continue;
         };
-        let wrapped = crate::docx::wrap_fragment(source, &ns);
-        let paragraph = parse(&wrapped)?;
+
         // A bookmark around a footnote reference, symbol or another unmodeled
         // inline object must not collapse to a guessed zero-length text range.
         if paragraph

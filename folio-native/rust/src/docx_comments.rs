@@ -142,28 +142,16 @@ fn anchors(document: &Value, xml: &str) -> Result<HashMap<String, (usize, usize)
         .filter(|n| n.is_element() && !n.has_tag_name((W, "sectPr")))
         .enumerate()
     {
-        crate::docx_tables::source_map(xml, n, format!("word-{i}"), &mut sources);
+        crate::docx_tables::source_map(n, format!("word-{i}"), &mut sources);
     }
     let mut positions: HashMap<String, (Vec<usize>, Vec<usize>, Vec<usize>)> = HashMap::new();
     for p in &ranges::Index::new(document).paragraphs {
-        let Some(source) = ranges::at(document, &p.path)["attrs"]["officeId"]
+        let Some(paragraph) = ranges::at(document, &p.path)["attrs"]["officeId"]
             .as_str()
             .and_then(|id| sources.get(id))
         else {
             continue;
         };
-        // Parse in original namespace scope, including nonstandard prefixes.
-        let ns = dom
-            .root_element()
-            .namespaces()
-            .filter(|n| !matches!(n.name(), Some("w" | "r")))
-            .map(|n| match n.name() {
-                Some(p) => format!(" xmlns:{p}=\"{}\"", esc(n.uri())),
-                None => format!(" xmlns=\"{}\"", esc(n.uri())),
-            })
-            .collect::<String>();
-        let wrapped = crate::docx::wrap_fragment(source, &ns);
-        let paragraph = parse(&wrapped)?;
         if paragraph
             .descendants()
             .filter(|n| n.has_tag_name((W, "r")))

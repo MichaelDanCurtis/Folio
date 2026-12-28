@@ -852,3 +852,156 @@ fn word_table_format_edits_retain_local_property_namespaces_and_attributes() {
         assert_eq!(n.attribute(("urn:folio:test:retained", "flag")), Some(kind));
     }
 }
+
+#[test]
+fn resize_outer_borders_updates_only_the_affected_widths_and_indent() {
+    let mut package = docx::new_package();
+    let xml = format!(
+        r#"<w:document xmlns:w="{W}" xmlns:x="urn:demo"><w:body><w:tbl x:note="tbl">
+        <w:tblPr><w:tblW x:note="tblW" w:w="5000" w:type="pct"/><w:jc x:note="jc" w:val="center"/><w:tblInd x:note="tblInd" w:w="250" w:type="dxa"/><w:tblBorders><w:top w:val="double"/></w:tblBorders><w:tblLayout x:note="tblLayout" w:type="autofit"/></w:tblPr>
+        <w:tblGrid x:note="tblGrid"><w:gridCol x:note="gridCol" w:w="1500"/><w:gridCol w:w="2500"/></w:tblGrid>
+        <w:tr x:note="tr"><w:tc x:note="tc"><w:tcPr><w:tcW x:note="tcW" w:w="5000" w:type="pct"/><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>Merged</w:t></w:r></w:p></w:tc></w:tr>
+        <w:tr><w:trPr><w:cantSplit/><w:trHeight x:note="trHeight" w:val="720"/></w:trPr>
+        <w:tc><w:tcPr><w:tcW w:w="1800" w:type="pct"/><w:shd w:fill="DDEEFF"/></w:tcPr><w:p/></w:tc>
+        <w:tc><w:tcPr><w:tcW w:w="3200" w:type="pct"/></w:tcPr><w:p/></w:tc></w:tr>
+        </w:tbl><w:sectPr/></w:body></w:document>"#
+    );
+    package.set("word/document.xml", xml.clone());
+    let package = Package::from_bytes(package.bytes().unwrap()).unwrap();
+    let before = docx::import(&package).unwrap().0;
+    assert_eq!(before["content"][0]["attrs"]["indentTwips"], 250);
+    for widths in [json!([1500, 2500]), json!([1000, 2200])] {
+        let mut edited = before.clone();
+        let t = &mut edited["content"][0];
+        t["attrs"]["layout"] = json!("fixed");
+        t["attrs"]["alignment"] = json!("left");
+        t["attrs"]["indentTwips"] = json!(600);
+        t["attrs"]["columnWidths"] = widths.clone();
+        let exported =
+            Package::from_bytes(docx::export(&edited, Some(&package), Some(&before)).unwrap())
+                .unwrap();
+        let text = exported.text("word/document.xml").unwrap();
+        let d = parse(text).unwrap();
+        for tag in [
+            "tbl",
+            "tblW",
+            "tblInd",
+            "tblGrid",
+            "gridCol",
+            "tr",
+            "tc",
+            "tcW",
+            "tblLayout",
+            "jc",
+        ] {
+            let n = d.descendants().find(|n| n.has_tag_name((W, tag))).unwrap();
+            assert_eq!(n.attribute(("urn:demo", "note")), Some(tag), "{tag}");
+        }
+        let sizes = |name: &str| {
+            d.descendants()
+                .filter(|n| n.has_tag_name((W, name)))
+                .map(|n| {
+                    assert_eq!(n.attribute((W, "type")), Some("dxa"));
+                    n.attribute((W, "w")).unwrap().parse::<u64>().unwrap()
+                })
+                .collect::<Vec<_>>()
+        };
+        let left = widths[0].as_u64().unwrap();
+        let right = widths[1].as_u64().unwrap();
+        assert_eq!(sizes("tblInd"), [600]);
+        assert_eq!(sizes("tblW"), [left + right]);
+        assert_eq!(sizes("tcW"), [left + right, left, right]);
+        assert!(text.contains("double") && text.contains("DDEEFF") && text.contains("cantSplit"));
+        let result = docx::import(&exported).unwrap().0;
+        let attrs = &result["content"][0]["attrs"];
+        assert_eq!(attrs["indentTwips"], 600);
+        assert_eq!(attrs["layout"], "fixed");
+        assert_eq!(attrs["alignment"], "left");
+        assert_eq!(attrs["columnWidths"], widths);
+        assert_eq!(
+            result["content"][0]["content"][0]["content"][0]["attrs"]["colspan"],
+            2
+        );
+    }
+    for invalid in [json!(-1), json!(31681), json!(3.5), json!("100")] {
+        let mut t = before["content"][0].clone();
+        t["attrs"]["indentTwips"] = invalid;
+        assert!(docx_tables::grid(&t).is_err());
+    }
+    // An unsupported inset survives a row-only change without normalization.
+    let mut source = package.clone();
+    source.set(
+        "word/document.xml",
+        xml.replace("w:w=\"250\"", "w:w=\"-180\""),
+    );
+    let source = Package::from_bytes(source.bytes().unwrap()).unwrap();
+    let baseline = docx::import(&source).unwrap().0;
+    let mut next = baseline.clone();
+    assert!(next["content"][0]["attrs"].get("indentTwips").is_none());
+    next["content"][0]["content"][1]["attrs"]["height"] = json!({"rule":"atLeast","value":480});
+    let result =
+        Package::from_bytes(docx::export(&next, Some(&source), Some(&baseline)).unwrap()).unwrap();
+    let text = result.text("word/document.xml").unwrap();
+    assert!(text.contains("w:w=\"-180\"") && text.contains("w:type=\"pct\""));
+    let d = parse(text).unwrap();
+    let height = d
+        .descendants()
+        .find(|n| n.has_tag_name((W, "trHeight")))
+        .unwrap();
+    assert_eq!(height.attribute(("urn:demo", "note")), Some("trHeight"));
+    assert_eq!(height.attribute((W, "hRule")), Some("atLeast"));
+    assert_eq!(height.attribute((W, "val")), Some("480"));
+}
+
+#[test]
+fn resized_columns_keep_prefixes_declared_on_body_table_row_and_cell() {
+    use crate::office::attr;
+    let mut pkg = docx::new_package();
+    pkg.set(
+        "word/document.xml",
+        format!(
+            r#"<w:document xmlns:w="{W}" xmlns:x="urn:doc">
+        <w:body xmlns:q="{W}">
+          <q:tbl xmlns:x="urn:table" x:name="table">
+            <q:tblPr><q:tblW x:name="width" q:w="2000" /></q:tblPr>
+            <q:tblGrid x:name="grid"><q:gridCol q:w="2000" /></q:tblGrid>
+            <q:tr xmlns:x="urn:row">
+              <q:trPr><q:trHeight x:name="height" q:val="300" /></q:trPr>
+              <q:tc xmlns:z="urn:cell" z:note="A > B">
+                <q:tcPr><q:tcW z:name="cellwidth" q:w="2000" /><q:shd q:fill="DDDDFF"/></q:tcPr>
+                <q:p z:name="paragraph"><q:r><q:t>Keep me</q:t></q:r></q:p>
+              </q:tc>
+            </q:tr>
+          </q:tbl>
+        </w:body></w:document>"#
+        ),
+    );
+    let pkg = Package::from_bytes(pkg.bytes().unwrap()).unwrap();
+    let before = docx::import(&pkg).unwrap().0;
+    let mut next = before.clone();
+    let t = &mut next["content"][0];
+    t["attrs"]["layout"] = json!("fixed");
+    t["attrs"]["columnWidths"] = json!([2500]);
+    t["content"][0]["attrs"]["height"] = json!({"rule":"exact","value":700});
+    let bytes = docx::export(&next, Some(&pkg), Some(&before)).unwrap();
+    let out = Package::from_bytes(bytes).unwrap();
+    let d = parse(out.text("word/document.xml").unwrap()).unwrap();
+    let get = |tag: &str| d.descendants().find(|n| n.has_tag_name((W, tag))).unwrap();
+    for (tag, scope, name) in [
+        ("tbl", "urn:table", "table"),
+        ("tblW", "urn:table", "width"),
+        ("tblGrid", "urn:table", "grid"),
+        ("trHeight", "urn:row", "height"),
+        ("tcW", "urn:cell", "cellwidth"),
+        ("p", "urn:cell", "paragraph"),
+    ] {
+        assert_eq!(get(tag).attribute((scope, "name")), Some(name), "{tag}");
+    }
+    assert_eq!(get("tc").attribute(("urn:cell", "note")), Some("A > B"));
+    assert_eq!(attr(get("trHeight"), "hRule"), Some("exact"));
+    assert_eq!(attr(get("shd"), "fill"), Some("DDDDFF"));
+    for tag in ["tblW", "tcW"] {
+        assert_eq!(attr(get(tag), "type"), Some("dxa"));
+        assert_eq!(attr(get(tag), "w"), Some("2500"));
+    }
+}

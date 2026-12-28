@@ -238,13 +238,15 @@ pub fn read(
     Some(table)
 }
 
-pub fn source_map<'a>(
-    xml: &'a str,
-    node: roxmltree::Node,
+/// Imported paragraphs can inherit namespace declarations from every
+/// enclosing table, row and cell. Keep the resolved nodes for bookmarks,
+/// comments, pre-save checks and edits instead of reparsing detached XML.
+pub fn source_map<'a, 'input>(
+    node: roxmltree::Node<'a, 'input>,
     id: String,
-    out: &mut HashMap<String, &'a str>,
+    out: &mut HashMap<String, roxmltree::Node<'a, 'input>>,
 ) {
-    out.insert(id.clone(), raw(xml, node));
+    out.insert(id.clone(), node);
     let kind = node.tag_name().name();
     if kind == "tbl" {
         for (i, n) in node
@@ -252,7 +254,7 @@ pub fn source_map<'a>(
             .filter(|n| n.has_tag_name((W, "tr")))
             .enumerate()
         {
-            source_map(xml, n, format!("{id}-{i}"), out);
+            source_map(n, format!("{id}-{i}"), out);
         }
     }
     if kind == "tr" {
@@ -261,7 +263,7 @@ pub fn source_map<'a>(
             .filter(|n| n.has_tag_name((W, "tc")))
             .enumerate()
         {
-            source_map(xml, n, format!("{id}-{i}"), out);
+            source_map(n, format!("{id}-{i}"), out);
         }
     }
     if kind == "tc" {
@@ -270,15 +272,17 @@ pub fn source_map<'a>(
             .filter(|n| n.has_tag_name((W, "p")) || n.has_tag_name((W, "tbl")))
             .enumerate()
         {
-            source_map(xml, n, format!("{id}-{i}"), out);
+            source_map(n, format!("{id}-{i}"), out);
         }
     }
 }
 
-pub fn collect_old<'a>(
+pub type Originals<'a, 'input> = HashMap<&'a str, (&'a Value, roxmltree::Node<'a, 'input>)>;
+
+pub fn collect_old<'a, 'input>(
     node: &'a Value,
-    sources: &HashMap<String, &'a str>,
-    old: &mut HashMap<&'a str, (&'a Value, &'a str)>,
+    sources: &HashMap<String, roxmltree::Node<'a, 'input>>,
+    old: &mut Originals<'a, 'input>,
 ) {
     if let Some(id) = node["attrs"]["officeId"].as_str() {
         if let Some(xml) = sources.get(id) {
@@ -300,35 +304,31 @@ pub fn collect_old<'a>(
     }
 }
 
-fn source<'a>(node: &Value, old: &HashMap<&str, (&Value, &'a str)>) -> Option<&'a str> {
+fn source<'a, 'input>(
+    node: &Value,
+    old: &Originals<'a, 'input>,
+) -> Option<roxmltree::Node<'a, 'input>> {
     node["attrs"]["officeId"]
         .as_str()
         .and_then(|id| old.get(id))
         .map(|v| v.1)
 }
-fn property(xml: Option<&str>, namespaces: &str, name: &str) -> String {
-    let Some(xml) = xml else { return String::new() };
-    let wrapped = docx::wrap_fragment(xml, namespaces);
-    let Ok(d) = parse(&wrapped) else {
-        return String::new();
-    };
-    d.root_element()
-        .children()
-        .find(|n| n.is_element())
-        .and_then(|n| n.children().find(|n| n.has_tag_name((W, name))))
-        .map(|n| raw(&wrapped, n).to_string())
+pub fn original_xml<'a>(n: roxmltree::Node<'_, 'a>) -> &'a str {
+    raw(n.document().input_text(), n)
+}
+fn property(node: Option<roxmltree::Node>, name: &str) -> String {
+    node.and_then(|parent| child(parent, name))
+        .map(original_xml)
         .unwrap_or_default()
+        .into()
 }
 fn cell_props(
-    xml: Option<&str>,
-    namespaces: &str,
+    node: Option<roxmltree::Node>,
     span: usize,
     merge: Option<&str>,
     width: Option<u64>,
 ) -> String {
-    let props = property(xml, namespaces, "tcPr");
-    let wrapped = docx::wrap_fragment(&props, namespaces);
-    let d = parse(&wrapped).unwrap();
+    let original = node.and_then(|parent| child(parent, "tcPr"));
     let order = [
         "cnfStyle",
         "tcW",
@@ -350,10 +350,6 @@ fn cell_props(
         "tcPrChange",
     ];
     let mut values = vec![];
-    let original = d
-        .root_element()
-        .children()
-        .find(|n| n.has_tag_name((W, "tcPr")));
     let old_span = original
         .and_then(|pr| child(pr, "gridSpan"))
         .and_then(|n| attr(n, "val"))
@@ -365,7 +361,7 @@ fn cell_props(
     // A row-only setting must not normalize cell merge properties or discard
     // extension attributes on an unchanged gridSpan/vMerge element.
     if width.is_none() && old_span == span && old_merge == merge {
-        return props;
+        return original.map(original_xml).unwrap_or_default().into();
     }
     if let Some(pr) = original {
         for n in pr.children() {
@@ -378,13 +374,20 @@ fn cell_props(
                         .iter()
                         .position(|v| *v == n.tag_name().name())
                         .unwrap_or(usize::MAX),
-                    raw(&wrapped, n).to_string(),
+                    original_xml(n).to_string(),
                 ));
             }
         }
     }
     if let Some(width) = width {
-        values.push((1, format!("<w:tcW w:w=\"{width}\" w:type=\"dxa\"/>")));
+        values.push((
+            1,
+            fmt::patch_size(
+                original.and_then(|n| child(n, "tcW")),
+                "tcW",
+                &[("w", width.to_string()), ("type", "dxa".into())],
+            ),
+        ));
     }
     if old_span != span && span > 1 {
         values.push((2, format!("<w:gridSpan w:val=\"{span}\"/>")));
@@ -396,9 +399,68 @@ fn cell_props(
     fmt::wrap_properties("tcPr", original, values.into_iter().map(|v| v.1).collect())
 }
 
+/// Keep the source element's namespaced attributes (for example a row's
+/// revision ID) when updating its children. Word tables, rows and cells
+/// always have at least one child. Use the complete first/last child range
+/// so a quoted '>' inside a custom attribute is harmless.
+fn wrap_source(original: Option<roxmltree::Node>, kind: &str, body: &str) -> String {
+    if let Some(n) = original {
+        if let (Some(first), Some(last)) = (n.first_child(), n.last_child()) {
+            let xml = n.document().input_text();
+            return format!(
+                "{}{}{}",
+                &xml[n.range().start..first.range().start],
+                body,
+                &xml[last.range().end..n.range().end]
+            );
+        }
+    }
+    format!("<w:{kind}>{body}</w:{kind}>")
+}
+
+fn write_grid(original: Option<roxmltree::Node>, node: &Value, cols: usize) -> String {
+    let column = |c: usize| {
+        [(
+            "w",
+            (node["attrs"]["columnWidths"][c]
+                .as_f64()
+                .unwrap_or(2400.0)
+                .round() as u64)
+                .to_string(),
+        )]
+    };
+    if let Some(root) = original {
+        let old = root
+            .children()
+            .filter(|n| n.has_tag_name((W, "gridCol")))
+            .collect::<Vec<_>>();
+        if old.len() == cols {
+            let start = root.range().start;
+            return replace_ranges(
+                original_xml(root),
+                old.into_iter()
+                    .enumerate()
+                    .map(|(i, n)| {
+                        (
+                            n.range().start - start..n.range().end - start,
+                            fmt::patch_size(Some(n), "gridCol", &column(i)),
+                        )
+                    })
+                    .collect(),
+            );
+        }
+    }
+    format!(
+        "<w:tblGrid>{}</w:tblGrid>",
+        (0..cols)
+            .map(|c| fmt::patch_size(None, "gridCol", &column(c)))
+            .collect::<String>()
+    )
+}
+
 pub fn write(
     node: &Value,
-    old: &HashMap<&str, (&Value, &str)>,
+    old: &Originals<'_, '_>,
     links: &HashMap<String, String>,
     namespaces: &str,
 ) -> String {
@@ -406,8 +468,10 @@ pub fn write(
         return docx::paragraph(&crate::workspace::document_text(node), "");
     };
     let rows = node["content"].as_array().unwrap();
-    let old_xml = source(node, old);
-    let props = property(old_xml, namespaces, "tblPr");
+    let original = source(node, old);
+    let table_scope = original.map(docx::extra_namespaces);
+    let namespaces = table_scope.as_deref().unwrap_or(namespaces);
+    let props = property(original, "tblPr");
     let props = if props.is_empty() {
         "<w:tblPr><w:tblBorders><w:top w:val=\"single\" w:sz=\"4\"/><w:left w:val=\"single\" w:sz=\"4\"/><w:bottom w:val=\"single\" w:sz=\"4\"/><w:right w:val=\"single\" w:sz=\"4\"/><w:insideH w:val=\"single\" w:sz=\"4\"/><w:insideV w:val=\"single\" w:sz=\"4\"/></w:tblBorders></w:tblPr>".to_string()
     } else {
@@ -433,26 +497,18 @@ pub fn write(
             .sum()
     });
     let props = fmt::patch(props, namespaces, "tblPr", node, before, preferred_width);
-    let original_grid = property(old_xml, namespaces, "tblGrid");
-    let grid = if !original_grid.is_empty()
+    let original_grid = original.and_then(|table| child(table, "tblGrid"));
+    let grid = if original_grid.is_some()
         && before.is_some_and(|b| {
             b["attrs"]["columnWidths"] == node["attrs"]["columnWidths"]
                 && self::grid(b).is_ok_and(|g| g.0 == cols)
         }) {
         original_grid
+            .map(original_xml)
+            .unwrap_or_default()
+            .to_string()
     } else {
-        format!(
-            "<w:tblGrid>{}</w:tblGrid>",
-            (0..cols)
-                .map(|c| format!(
-                    "<w:gridCol w:w=\"{}\"/>",
-                    node["attrs"]["columnWidths"][c]
-                        .as_f64()
-                        .unwrap_or(2400.0)
-                        .round() as u64
-                ))
-                .collect::<String>()
-        )
+        write_grid(original_grid, node, cols)
     };
     let mut body = String::new();
     for (r, row) in rows.iter().enumerate() {
@@ -464,6 +520,7 @@ pub fn write(
         // wrapper attributes and unmodeled cell content. Width changes and
         // vertical continuations still require geometry-aware reconstruction.
         if row_before == Some(row)
+            && !changed_width
             && before.is_some_and(|b| b["attrs"]["columnWidths"] == node["attrs"]["columnWidths"])
             && cells
                 .iter()
@@ -471,19 +528,21 @@ pub fn write(
                 .all(|c| c.rows == 1)
         {
             if let Some(xml) = source(row, old) {
-                body.push_str(xml);
+                body.push_str(original_xml(xml));
                 continue;
             }
         }
+        let row_scope = source(row, old).map(docx::extra_namespaces);
+        let namespaces = row_scope.as_deref().unwrap_or(namespaces);
         let pr = fmt::patch(
-            property(source(row, old), namespaces, "trPr"),
+            property(source(row, old), "trPr"),
             namespaces,
             "trPr",
             row,
             row_before,
             None,
         );
-        body.push_str(&format!("<w:tr>{pr}"));
+        let mut row_body = pr;
         let mut line: Vec<_> = cells
             .iter()
             .filter(|c| c.row <= r && c.row + c.rows > r)
@@ -505,10 +564,14 @@ pub fn write(
                 .as_str()
                 .and_then(|id| old.get(id))
                 .map(|v| v.0);
-            let width_changed = cell_before.is_none_or(|b| {
-                b["attrs"]["colspan"].as_u64().unwrap_or(1) != position.cols as u64
-            }) || before
-                .is_none_or(|b| b["attrs"]["columnWidths"] != node["attrs"]["columnWidths"]);
+            // A drag can pin the rendered table to fixed widths while the
+            // numeric grid stays the same. Replace stale percentage tcW too.
+            let width_changed = changed_width
+                || cell_before.is_none_or(|b| {
+                    b["attrs"]["colspan"].as_u64().unwrap_or(1) != position.cols as u64
+                })
+                || before
+                    .is_none_or(|b| b["attrs"]["columnWidths"] != node["attrs"]["columnWidths"]);
             let width = width_changed.then(|| {
                 (position.col..position.col + position.cols)
                     .map(|c| {
@@ -519,9 +582,10 @@ pub fn write(
                     })
                     .sum()
             });
+            let cell_scope = source(cell, old).map(docx::extra_namespaces);
+            let namespaces = cell_scope.as_deref().unwrap_or(namespaces);
             let pr = cell_props(
                 source(cell, old),
-                namespaces,
                 position.cols,
                 if position.rows == 1 {
                     None
@@ -568,11 +632,22 @@ pub fn write(
             {
                 text.push_str("<w:p/>");
             }
-            body.push_str(&format!("<w:tc>{pr}{text}</w:tc>"));
+            row_body.push_str(&wrap_source(
+                source(cell, old),
+                "tc",
+                &format!("{pr}{text}"),
+            ));
         }
-        body.push_str("</w:tr>");
+        body.push_str(&wrap_source(source(row, old), "tr", &row_body));
     }
-    format!("<w:tbl xmlns:w=\"{W}\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"{namespaces}>{props}{grid}{body}</w:tbl>")
+    let content = format!("{props}{grid}{body}");
+    // Keep the explicitly scoped generated wrapper for new tables and for
+    // source documents that use a prefix other than w in their root.
+    if original.is_some() {
+        fmt::wrap_properties("tbl", original, content)
+    } else {
+        format!("<w:tbl xmlns:w=\"{W}\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"{namespaces}>{content}</w:tbl>")
+    }
 }
 
 // Before structural table editing existed, saved tables lacked row/cell ids.

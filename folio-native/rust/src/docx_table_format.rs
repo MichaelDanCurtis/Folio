@@ -3,7 +3,7 @@ use crate::{docx, office::*};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-pub const TABLE_KEYS: &[&str] = &["layout", "alignment"];
+pub const TABLE_KEYS: &[&str] = &["layout", "alignment", "indentTwips"];
 pub const ROW_KEYS: &[&str] = &["height", "header", "cantSplit", "inheritedCantSplit"];
 pub const CELL_KEYS: &[&str] = &["fill", "verticalAlign"];
 
@@ -182,6 +182,12 @@ pub fn validate(v: &Value) -> Result<(), String> {
         "table" => {
             choice(v, "layout", &["fixed", "autofit"])?;
             choice(v, "alignment", &["left", "center", "right"])?;
+            if v["attrs"]
+                .get("indentTwips")
+                .is_some_and(|v| v.as_u64().is_none_or(|n| n > 31680))
+            {
+                return Err("Invalid table indentation".into());
+            }
         }
         "tableRow" => {
             for key in ["cantSplit", "inheritedCantSplit"] {
@@ -229,6 +235,16 @@ pub fn read(node: roxmltree::Node, value: &mut Value) {
     };
     let a = &mut value["attrs"];
     if kind == 0 {
+        // Support a direct, non-negative dxa inset. Other forms, including
+        // negative legacy indents, stay in the original properties verbatim.
+        if let Some(n) = child(pr, "tblInd")
+            .filter(|n| attr(*n, "type") == Some("dxa"))
+            .and_then(|n| attr(n, "w"))
+            .and_then(|s| s.parse::<u64>().ok())
+            .filter(|n| *n <= 31680)
+        {
+            a["indentTwips"] = json!(n);
+        }
         for (key, tag, field, choices) in [
             ("layout", "tblLayout", "type", &["fixed", "autofit"][..]),
             ("alignment", "jc", "val", &["left", "center", "right"][..]),
@@ -309,6 +325,43 @@ pub fn wrap_properties(kind: &str, original: Option<roxmltree::Node>, body: Stri
     format!("<w:{kind} xmlns:w=\"{W}\"{attributes}>{body}</w:{kind}>")
 }
 
+/// Preserve the prefix, extension attributes and children on a Word size
+/// or alignment property when changing only its modeled attributes.
+pub fn patch_size(
+    original: Option<roxmltree::Node>,
+    tag: &str,
+    attrs: &[(&str, String)],
+) -> String {
+    if let Some(n) = original {
+        let xml = n.document().input_text();
+        let start = n.range().start;
+        let mut edits = Vec::with_capacity(attrs.len());
+        let mut additions = String::new();
+        for (key, value) in attrs {
+            if let Some(a) = n.attribute_node((W, *key)) {
+                let r = a.range_value();
+                edits.push((r.start - start..r.end - start, esc(value)));
+            } else {
+                // The enclosing property wrapper always declares w. Keep
+                // existing aliases and any extension children exactly intact.
+                additions.push_str(&format!(" w:{key}=\"{}\"", esc(value)));
+            }
+        }
+        if !additions.is_empty() {
+            let at = raw(xml, n)[1..]
+                .find(|c: char| c.is_whitespace() || c == '/' || c == '>')
+                .map_or(1, |i| i + 1);
+            edits.push((at..at, additions));
+        }
+        return replace_ranges(raw(xml, n), edits);
+    }
+    let attributes = attrs
+        .iter()
+        .map(|(k, v)| format!(" w:{k}=\"{}\"", esc(v)))
+        .collect::<String>();
+    format!("<w:{tag}{attributes}/>")
+}
+
 pub fn patch(
     props: String,
     namespaces: &str,
@@ -382,55 +435,42 @@ pub fn patch(
             "tcPrChange",
         ],
     };
+    let mut sizes = vec![];
     if kind == "tblPr" {
-        if changed("layout") {
-            replacements.push((
-                "tblLayout",
-                format!(
-                    "<w:tblLayout w:type=\"{}\"/>",
-                    esc(a["layout"].as_str().unwrap())
-                ),
-            ));
+        for (key, tag, field) in [("layout", "tblLayout", "type"), ("alignment", "jc", "val")] {
+            if changed(key) {
+                sizes.push((tag, vec![(field, a[key].as_str().unwrap().to_string())]));
+            }
         }
-        if changed("alignment") {
-            replacements.push((
-                "jc",
-                format!(
-                    "<w:jc w:val=\"{}\"/>",
-                    esc(a["alignment"].as_str().unwrap())
-                ),
+        if changed("indentTwips") {
+            sizes.push((
+                "tblInd",
+                vec![("w", a["indentTwips"].to_string()), ("type", "dxa".into())],
             ));
         }
         if let Some(width) = width {
-            replacements.push(("tblW", format!("<w:tblW w:w=\"{width}\" w:type=\"dxa\"/>")));
+            sizes.push((
+                "tblW",
+                vec![("w", width.to_string()), ("type", "dxa".into())],
+            ));
         }
     } else if kind == "trPr" {
         if changed("height") {
             let h = &a["height"];
-            replacements.push((
+            sizes.push((
                 "trHeight",
-                format!(
-                    "<w:trHeight w:val=\"{}\" w:hRule=\"{}\"/>",
-                    h["value"].as_u64().unwrap(),
-                    esc(h["rule"].as_str().unwrap())
-                ),
+                vec![
+                    ("val", h["value"].to_string()),
+                    ("hRule", h["rule"].as_str().unwrap().to_string()),
+                ],
             ));
         }
         for (key, tag) in [("header", "tblHeader"), ("cantSplit", "cantSplit")] {
             if changed(key) {
-                let wrapped = docx::wrap_fragment(&props, namespaces);
-                let parsed = parse(&wrapped).unwrap();
-                let old = child(parsed.root_element(), "trPr")
-                    .and_then(|p| child(p, tag))
-                    .map(|n| scoped_record(&wrapped, n));
-                let updated = crate::docx_page_setup::patch_leaf(
-                    old.as_deref(),
+                sizes.push((
                     tag,
-                    &[("val", if a[key] == true { "on" } else { "off" }.into())],
-                    &[],
-                )
-                .unwrap();
-                replacements.push((tag, updated));
+                    vec![("val", if a[key] == true { "on" } else { "off" }.into())],
+                ));
             }
         }
     } else if kind == "tcPr" {
@@ -453,7 +493,7 @@ pub fn patch(
             ));
         }
     }
-    if replacements.is_empty() {
+    if replacements.is_empty() && sizes.is_empty() {
         return props;
     }
     let wrapped = docx::wrap_fragment(&props, namespaces);
@@ -464,6 +504,12 @@ pub fn patch(
         .root_element()
         .children()
         .find(|n| n.has_tag_name((W, kind)));
+    for (tag, attrs) in sizes {
+        replacements.push((
+            tag,
+            patch_size(original.and_then(|pr| child(pr, tag)), tag, &attrs),
+        ));
+    }
     if let Some(pr) = original {
         for n in pr.children() {
             if !replacements

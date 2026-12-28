@@ -532,22 +532,14 @@ fn export_impl(
     let mut old = HashMap::new();
     let mut sources = HashMap::new();
     for (i, n) in originals.iter().enumerate() {
-        crate::docx_tables::source_map(&xml, *n, format!("word-{i}"), &mut sources);
+        crate::docx_tables::source_map(*n, format!("word-{i}"), &mut sources);
     }
     if let Some(nodes) = baseline_nodes {
         for b in nodes {
             crate::docx_tables::collect_old(b, &sources, &mut old);
         }
     }
-    let namespaces = dom
-        .root_element()
-        .namespaces()
-        .filter(|n| !matches!(n.name(), Some("w" | "r")))
-        .map(|n| match n.name() {
-            Some(prefix) => format!(" xmlns:{prefix}=\"{}\"", esc(n.uri())),
-            None => format!(" xmlns=\"{}\"", esc(n.uri())),
-        })
-        .collect::<String>();
+    let namespaces = extra_namespaces(body);
     let mut links = relations(&result);
     let relationship_path = "word/_rels/document.xml.rels";
     let rels = result
@@ -675,7 +667,7 @@ fn export_impl(
 }
 pub(crate) fn write_block(
     node: &Value,
-    old: &HashMap<&str, (&Value, &str)>,
+    old: &crate::docx_tables::Originals<'_, '_>,
     links: &HashMap<String, String>,
     namespaces: &str,
 ) -> String {
@@ -707,15 +699,16 @@ pub(crate) fn write_block(
 }
 fn write_block_content(
     node: &Value,
-    old: &HashMap<&str, (&Value, &str)>,
+    old: &crate::docx_tables::Originals<'_, '_>,
     links: &HashMap<String, String>,
     namespaces: &str,
 ) -> String {
     let previous = node["attrs"]["officeId"]
         .as_str()
-        .and_then(|id| old.get(id));
+        .and_then(|id| old.get(id))
+        .map(|(before, original)| (*before, crate::docx_tables::original_xml(*original)));
     if let Some((before, xml)) = previous {
-        if *before == node {
+        if before == node {
             return xml.to_string();
         }
     }
@@ -1053,6 +1046,17 @@ pub(crate) fn new_package() -> Package {
     p
 }
 
+/// Extra prefixes in force at the destination of a Word fragment.
+/// wrap_fragment already supplies the standard w and r bindings.
+pub(crate) fn extra_namespaces(node: roxmltree::Node) -> String {
+    node.namespaces()
+        .filter(|n| !matches!(n.name(), Some("w" | "r")))
+        .map(|n| match n.name() {
+            Some(prefix) => format!(" xmlns:{prefix}=\"{}\"", esc(n.uri())),
+            None => format!(" xmlns=\"{}\"", esc(n.uri())),
+        })
+        .collect::<String>()
+}
 pub(crate) fn wrap_fragment(xml: &str, namespaces: &str) -> String {
     format!("<root xmlns:w=\"{W}\" xmlns:r=\"{R}\"{namespaces}>{xml}</root>")
 }
