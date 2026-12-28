@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:folio_native/main.dart';
 import 'package:folio_native/src/core.dart';
 import 'package:folio_native/src/sheet_font.dart';
+import 'desktop_fonts.dart';
 
 void main() {
   testWidgets(
@@ -26,13 +27,10 @@ void main() {
       await tester.runAsync(() async {
         await folder.create(recursive: true);
         for (final (family, path) in [
-          ('.AppleSystemUIFont', '/System/Library/Fonts/SFNS.ttf'),
-          ('Georgia', '/System/Library/Fonts/Supplemental/Georgia.ttf'),
-          ('Menlo', '/System/Library/Fonts/Menlo.ttc'),
-          (
-            'MaterialIcons',
-            '${Platform.environment['FLUTTER_ROOT'] ?? '/opt/homebrew/share/flutter'}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
-          ),
+          ('.AppleSystemUIFont', DesktopFonts.system),
+          ('Georgia', DesktopFonts.serif),
+          ('Menlo', DesktopFonts.mono),
+          ('MaterialIcons', DesktopFonts.icons),
         ]) {
           await (FontLoader(family)..addFont(
                 Future.value(

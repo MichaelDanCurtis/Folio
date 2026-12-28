@@ -86,7 +86,11 @@ void main() {
 
     Future<WorkspaceScreenState> mount() async {
       await tester.pumpWidget(
-        FolioApp(model: model, agentDirectory: '${dir.path}/agent'),
+        FolioApp(
+          desktopHost: DesktopHost.appKit,
+          model: model,
+          agentDirectory: '${dir.path}/agent',
+        ),
       );
       await tester.pumpAndSettle();
       final value = tester.state<WorkspaceScreenState>(

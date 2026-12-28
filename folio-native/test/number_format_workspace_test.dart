@@ -11,6 +11,7 @@ import 'package:folio_native/src/core.dart';
 import 'package:folio_native/src/sheet_font.dart';
 import 'package:folio_native/src/sheet_clipboard.dart';
 import 'package:folio_native/src/search.dart';
+import 'desktop_fonts.dart';
 
 void main() {
   testWidgets(
@@ -45,14 +46,11 @@ void main() {
       await tester.runAsync(() async {
         await folder.create(recursive: true);
         for (final (family, path) in [
-          ('Georgia', '/System/Library/Fonts/Supplemental/Georgia.ttf'),
-          ('Aptos', '/System/Library/Fonts/SFNS.ttf'),
-          ('Calibri', '/System/Library/Fonts/SFNS.ttf'),
-          ('.AppleSystemUIFont', '/System/Library/Fonts/SFNS.ttf'),
-          (
-            'MaterialIcons',
-            '${Platform.environment['FLUTTER_ROOT'] ?? '/opt/homebrew/share/flutter'}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
-          ),
+          ('Georgia', DesktopFonts.serif),
+          ('Aptos', DesktopFonts.system),
+          ('Calibri', DesktopFonts.system),
+          ('.AppleSystemUIFont', DesktopFonts.system),
+          ('MaterialIcons', DesktopFonts.icons),
         ]) {
           await (FontLoader(family)..addFont(
                 Future.value(

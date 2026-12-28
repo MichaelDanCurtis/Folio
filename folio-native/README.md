@@ -556,6 +556,8 @@ python3 scripts/test_macos_lifecycle.py # macOS; synthetic notifications, no app
 flutter test test/live_agent_test.dart test/live_grammar_test.dart --dart-define=FOLIO_LIVE_TEST=true
 ```
 
+[Mac and Linux test instructions](docs/DESKTOP_TESTS.md) include dependency versions, file conflict cases and the native checks.
+
 The live test uses disposable sample data and an existing development Codex sign-in. It checks range reads, a real A2UI surface, proposal staging, Apply and Undo. See `VALIDATION.md` for the verified scope.
 
 Development can select binaries with `FOLIO_CORE_PATH` and `FOLIO_CODEX_PATH`. Generated bridge code is checked in. A change to the Rust API signature requires regenerating it with flutter_rust_bridge_codegen 2.13.0.

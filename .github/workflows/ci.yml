@@ -2,25 +2,37 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
 
 jobs:
   test:
-    runs-on: macos-15
+    # Keep the existing Mac gate on main and pull requests. Run the
+    # cross-platform engine and widget checks on every other branch push.
+    runs-on: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && 'macos-15' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     defaults:
       run:
         working-directory: folio-native
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Linux libraries and layout fonts
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libglu1-mesa libgtk-3-0t64 libnss3 libasound2t64 libgl1 \
+            fonts-liberation fonts-dejavu-core fonts-noto-core
 
       - uses: dtolnay/rust-toolchain@1.98.1
         with:
@@ -40,19 +52,36 @@ jobs:
         run: cargo fmt --check --manifest-path rust/Cargo.toml
 
       - name: Rust tests
-        run: cargo test --manifest-path rust/Cargo.toml
+        run: cargo test --locked --manifest-path rust/Cargo.toml
 
-      - name: Build engine
-        run: cargo build --release --manifest-path rust/Cargo.toml
+      - name: Build engine for widget tests
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            cargo build --locked --release --manifest-path rust/Cargo.toml
+            engine="$PWD/rust/target/release/libfolio_core.dylib"
+          else
+            cargo build --locked --manifest-path rust/Cargo.toml
+            engine="$PWD/rust/target/debug/libfolio_core.so"
+          fi
+          test -s "$engine"
+          echo "FOLIO_CORE_PATH=$engine" >> "$GITHUB_ENV"
 
       - name: Flutter dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Dart format
         run: dart format --output=none --set-exit-if-changed lib test
 
       - name: Flutter analyze
-        run: flutter analyze
+        run: flutter analyze --no-pub
 
       - name: Flutter tests
-        run: flutter test
+        run: flutter test --no-pub --concurrency=4
+
+      - name: Native menu, clipboard, keyboard and lifecycle checks
+        if: runner.os == 'macOS'
+        run: |
+          for probe in scripts/test_macos_*.py; do
+            python3 "$probe"
+          done

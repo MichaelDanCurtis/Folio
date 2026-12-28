@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:folio_native/main.dart';
 import 'package:folio_native/src/core.dart';
 import 'package:folio_native/src/sheet_autofit.dart';
+import 'desktop_fonts.dart';
 
 void main() {
   testWidgets(
@@ -25,16 +26,13 @@ void main() {
       await tester.runAsync(() async {
         await folder.create(recursive: true);
         for (final (family, path) in [
-          ('.AppleSystemUIFont', '/System/Library/Fonts/SFNS.ttf'),
+          ('.AppleSystemUIFont', DesktopFonts.system),
           // Match native system-font fallback instead of the test-only Ahem font.
-          ('Calibri', '/System/Library/Fonts/SFNS.ttf'),
-          ('Aptos', '/System/Library/Fonts/SFNS.ttf'),
-          ('Menlo', '/System/Library/Fonts/Menlo.ttc'),
-          ('Georgia', '/System/Library/Fonts/Supplemental/Georgia.ttf'),
-          (
-            'MaterialIcons',
-            '${Platform.environment['FLUTTER_ROOT'] ?? '/opt/homebrew/share/flutter'}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
-          ),
+          ('Calibri', DesktopFonts.system),
+          ('Aptos', DesktopFonts.system),
+          ('Menlo', DesktopFonts.mono),
+          ('Georgia', DesktopFonts.serif),
+          ('MaterialIcons', DesktopFonts.icons),
         ]) {
           await (FontLoader(family)..addFont(
                 Future.value(

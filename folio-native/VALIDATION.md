@@ -1,5 +1,11 @@
 # Folio Native validation
 
+## File operations and local CI checks, 2026-12-28
+
+[Reproduce the checks](docs/DESKTOP_TESTS.md). A fresh Debian 12 arm64 container used Rust 1.98.1 and Flutter 3.44.7, an isolated copy of the tracked native source, a debug Linux shared library and installed Liberation fonts. The initial Linux run on `8350f6d` passed 556 Flutter tests with 15 failures and nine skipped. Seven file and menu failures reproduced in isolation. The wider run also caught a review menu test and seven layout tests. The main causes were implicit Apple channel assumptions and Mac-only font paths. A template test also needed to wait for its asynchronous preview before settling animations.
+
+After the fixes, 598 standard Rust tests passed on Linux, with nine opt-in tests excluded. The full Linux Flutter suite passed 573 tests with eight skipped. The tab leader paint test now runs on Linux. A separate eight-test run including both optional formula workbooks and the status register passed. On macOS the release engine passed 575 Flutter tests with six skipped, including both sample workbooks. Both hosts passed Flutter analysis. Dart format, six Mac native probes and actionlint 1.7.9 passed. The new non-Apple save test checks actual bytes, conflict cancellation, saving both copies, restart, and reimport on both hosts. These are local results. The prior GitHub job on main reported an account payment or spending limit block before any steps ran.
+
 ## Cell formats and document comments, 2026-12-28
 
 [Formatting a budget](docs/CELL_FORMATS.md) and the [packaged Mac check](docs/NATIVE_CHECKS_2026-12.md#cell-formatting-and-document-comments) cover X04.01–X04.04, X04.07, X04.08 and W13.01. The first build `1c1ca32` passed 598 release Rust tests with nine optional tests excluded, and 573 Flutter tests with six skipped. The 387-file run retained 376 stable imports, 11 guarded refusals and 18 stored formula differences among 23,120 comparisons. Both 38-cell formatting samples passed independent openpyxl checks before and after an unrelated edit and Open XML SDK validation.

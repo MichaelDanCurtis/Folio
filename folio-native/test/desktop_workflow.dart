@@ -13,7 +13,8 @@ import 'package:folio_native/src/workspace_tabs.dart';
 /// Only system panels and sandbox grants are substituted. Each test file that
 /// uses this harness initializes the native library once in setUpAll.
 class DesktopWorkflow {
-  DesktopWorkflow(this.tester, {this.documentClipboard});
+  DesktopWorkflow(this.tester, {this.documentClipboard, this.desktopHost});
+  final DesktopHost? desktopHost;
   final DocumentClipboard? documentClipboard;
   final WidgetTester tester;
   late final Directory root;
@@ -64,6 +65,7 @@ class DesktopWorkflow {
     final model = await drive(() => openWorkspaceTab(root.path, 'main'));
     await tester.pumpWidget(
       FolioApp(
+        desktopHost: desktopHost,
         model: model,
         agentDirectory: '${root.path}/agent',
         documentClipboard: documentClipboard,

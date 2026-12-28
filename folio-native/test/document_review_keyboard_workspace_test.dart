@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:folio_native/main.dart';
 import 'package:folio_native/src/core.dart';
+import 'package:folio_native/src/working_files.dart';
 import 'package:folio_native/src/history_commands.dart';
 import 'package:folio_native/src/workspace_file_commands.dart';
 
@@ -97,7 +98,11 @@ void main() {
       }
 
       await tester.pumpWidget(
-        FolioApp(model: model, agentDirectory: '${folder.path}/agent'),
+        FolioApp(
+          desktopHost: DesktopHost.appKit,
+          model: model,
+          agentDirectory: '${folder.path}/agent',
+        ),
       );
       await tester.pumpAndSettle();
       final screen = tester.state<WorkspaceScreenState>(

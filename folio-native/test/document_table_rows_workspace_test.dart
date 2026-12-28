@@ -12,6 +12,7 @@ import 'package:folio_native/src/core.dart';
 import 'package:folio_native/src/document_codec.dart';
 import 'package:folio_native/src/document_table_view.dart';
 import 'package:folio_native/src/document_tables.dart';
+import 'desktop_fonts.dart';
 
 void main() {
   testWidgets(
@@ -25,14 +26,11 @@ void main() {
       if (capture) {
         await tester.runAsync(() async {
           for (final (family, path) in [
-            ('.AppleSystemUIFont', '/System/Library/Fonts/SFNS.ttf'),
-            ('Aptos', '/System/Library/Fonts/Supplemental/Arial.ttf'),
-            ('Arial', '/System/Library/Fonts/Supplemental/Arial.ttf'),
-            ('Georgia', '/System/Library/Fonts/Supplemental/Georgia.ttf'),
-            (
-              'MaterialIcons',
-              '${Platform.environment['FLUTTER_ROOT'] ?? '/opt/homebrew/share/flutter'}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
-            ),
+            ('.AppleSystemUIFont', DesktopFonts.system),
+            ('Aptos', DesktopFonts.sans),
+            ('Arial', DesktopFonts.sans),
+            ('Georgia', DesktopFonts.serif),
+            ('MaterialIcons', DesktopFonts.icons),
           ]) {
             final loader = FontLoader(family)
               ..addFont(

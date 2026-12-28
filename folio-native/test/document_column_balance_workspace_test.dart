@@ -10,6 +10,7 @@ import 'package:folio_native/main.dart';
 import 'package:folio_native/src/core.dart';
 import 'package:folio_native/src/document_page_layout.dart';
 import 'package:folio_native/src/document_page_preview.dart';
+import 'desktop_fonts.dart';
 
 void main() {
   testWidgets(
@@ -54,13 +55,11 @@ void main() {
         folder = await Directory.systemTemp.createTemp(
           'folio-column-balance-ui-',
         );
-        final font = File('/System/Library/Fonts/Supplemental/Arial.ttf');
-        if (await font.exists()) {
-          final loader = FontLoader('Aptos')
-            ..addFont(font.readAsBytes().then(ByteData.sublistView));
-          await loader.load();
-          realFont = true;
-        }
+        final font = File(DesktopFonts.sans);
+        final loader = FontLoader('Aptos')
+          ..addFont(font.readAsBytes().then(ByteData.sublistView));
+        await loader.load();
+        realFont = true;
       });
       final followingY = <double>[];
       for (final disabled in [false, true]) {

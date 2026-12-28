@@ -24,10 +24,16 @@ class WorkspaceTab extends ChangeNotifier {
   final WorkingFiles files;
   bool spreadsheet;
   String? sheetId;
-  WorkspaceTab(this.id, this.model, {this.spreadsheet = false, this.sheetId})
-    : files = WorkingFiles(
-        '${File(model.recoveryPath).parent.path}/working-files.json',
-      );
+  WorkspaceTab(
+    this.id,
+    this.model, {
+    this.spreadsheet = false,
+    this.sheetId,
+    WorkingFileAccess? fileAccess,
+  }) : files = WorkingFiles(
+         '${File(model.recoveryPath).parent.path}/working-files.json',
+         access: fileAccess,
+       );
 
   void filesChanged() => notifyListeners();
 
@@ -203,7 +209,11 @@ class WorkspaceTabs extends StatefulWidget {
   /// Reopens the tabs the data folder had open when it was last closed.
   final bool restore;
 
+  /// Shared by the first tab, restored tabs and new transfer destinations.
+  final WorkingFileAccess? fileAccess;
+
   const WorkspaceTabs({
+    this.fileAccess,
     super.key,
     required this.first,
     required this.dataDirectory,
@@ -237,6 +247,7 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
       WorkspaceTab(
         'main',
         widget.first,
+        fileAccess: widget.fileAccess,
         spreadsheet: stored?.workbooks.containsKey('main') ?? false,
         sheetId: stored?.workbooks['main'],
       ),
@@ -270,6 +281,7 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
           WorkspaceTab(
             id,
             await openWorkspaceTab(widget.dataDirectory, id),
+            fileAccess: widget.fileAccess,
             spreadsheet: stored.workbooks.containsKey(id),
             sheetId: stored.workbooks[id],
           ),
@@ -480,7 +492,12 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
   Future<WorkspaceTab> _emptyTransferTab() async {
     final id = _newId(reuseMain: false);
     final model = await openWorkspaceTab(widget.dataDirectory, id);
-    return WorkspaceTab(id, model, spreadsheet: true);
+    return WorkspaceTab(
+      id,
+      model,
+      spreadsheet: true,
+      fileAccess: widget.fileAccess,
+    );
   }
 
   /// Opens a blank workspace in a new tab and brings it to the front.
@@ -495,7 +512,7 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
         await model.core.close();
         return null;
       }
-      final tab = WorkspaceTab(id, model);
+      final tab = WorkspaceTab(id, model, fileAccess: widget.fileAccess);
       setState(() {
         tabs.add(tab);
         active = tabs.length - 1;

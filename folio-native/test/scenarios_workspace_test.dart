@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:folio_native/main.dart';
 import 'package:folio_native/src/core.dart';
 import 'package:folio_native/src/scenario_manager.dart';
+import 'desktop_fonts.dart';
 
 void main() {
   testWidgets(
@@ -23,12 +24,9 @@ void main() {
       await t.runAsync(() async {
         if (capture) {
           for (final (name, path) in [
-            ('.AppleSystemUIFont', '/System/Library/Fonts/SFNS.ttf'),
-            ('Aptos', '/System/Library/Fonts/Supplemental/Arial.ttf'),
-            (
-              'MaterialIcons',
-              '/opt/homebrew/share/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
-            ),
+            ('.AppleSystemUIFont', DesktopFonts.system),
+            ('Aptos', DesktopFonts.sans),
+            ('MaterialIcons', DesktopFonts.icons),
           ]) {
             await (FontLoader(name)..addFont(
                   Future.value(

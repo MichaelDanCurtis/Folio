@@ -74,7 +74,11 @@ void main() {
       });
       messenger.setMockMethodCallHandler(fileMenuChannel, (_) async => null);
       await tester.pumpWidget(
-        FolioApp(model: model, agentDirectory: '${dir.path}/agent'),
+        FolioApp(
+          desktopHost: DesktopHost.appKit,
+          model: model,
+          agentDirectory: '${dir.path}/agent',
+        ),
       );
       await tester.pumpAndSettle();
       final screen = tester.state<WorkspaceScreenState>(

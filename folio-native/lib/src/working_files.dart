@@ -102,20 +102,35 @@ class FileAccessLease {
   final Future<void> Function() close;
 }
 
+/// File panels, sandbox bookmarks and native menu channels belong to the
+/// actual desktop host. Flutter's target platform can change with the theme.
+enum DesktopHost {
+  appKit,
+  standard;
+
+  static final current = Platform.isMacOS ? appKit : standard;
+}
+
 class WorkingFileAccess {
-  Future<String?> capture(String path) async => Platform.isMacOS
+  WorkingFileAccess({DesktopHost? host}) : host = host ?? DesktopHost.current;
+
+  final DesktopHost host;
+
+  Future<String?> capture(String path) async => host == DesktopHost.appKit
       ? fileAccessChannel.invokeMethod<String>('capture', {'path': path})
       : null;
 
   Future<FileAccessLease> acquire(WorkingFile file) async {
-    if (Platform.isMacOS && file.bookmark == null) {
+    if (host == DesktopHost.appKit && file.bookmark == null) {
       throw StateError('Choose Save As to grant access to this file again.');
     }
     return acquireLocation(file.path, file.bookmark);
   }
 
   Future<FileAccessLease> acquireLocation(String path, String? bookmark) async {
-    if (!Platform.isMacOS) return FileAccessLease(path, null, () async {});
+    if (host != DesktopHost.appKit) {
+      return FileAccessLease(path, null, () async {});
+    }
     if (bookmark == null) {
       throw StateError('Locate this file to grant access again.');
     }

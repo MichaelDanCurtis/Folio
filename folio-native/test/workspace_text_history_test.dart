@@ -7,6 +7,7 @@ import 'package:flutter_quill/flutter_quill.dart' as q;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:folio_native/main.dart';
 import 'package:folio_native/src/core.dart';
+import 'package:folio_native/src/working_files.dart';
 import 'package:folio_native/src/history_commands.dart';
 
 void main() {
@@ -68,7 +69,11 @@ void main() {
           return null;
         });
         await tester.pumpWidget(
-          FolioApp(model: model, agentDirectory: '${dir.path}/agent'),
+          FolioApp(
+            desktopHost: DesktopHost.appKit,
+            model: model,
+            agentDirectory: '${dir.path}/agent',
+          ),
         );
         await tester.pumpAndSettle();
         final screen = tester.state<WorkspaceScreenState>(

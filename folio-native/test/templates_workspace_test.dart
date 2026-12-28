@@ -11,6 +11,7 @@ import 'package:folio_native/src/core.dart';
 import 'package:folio_native/src/template_gallery.dart';
 import 'package:folio_native/src/working_files.dart';
 import 'package:folio_native/src/workspace_file_commands.dart';
+import 'desktop_fonts.dart';
 
 void main() {
   testWidgets(
@@ -24,12 +25,9 @@ void main() {
       if (capture) {
         await tester.runAsync(() async {
           for (final (family, path) in [
-            ('.AppleSystemUIFont', '/System/Library/Fonts/SFNS.ttf'),
-            ('Aptos', '/System/Library/Fonts/Supplemental/Arial.ttf'),
-            (
-              'MaterialIcons',
-              '/opt/homebrew/share/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
-            ),
+            ('.AppleSystemUIFont', DesktopFonts.system),
+            ('Aptos', DesktopFonts.sans),
+            ('MaterialIcons', DesktopFonts.icons),
           ]) {
             await (FontLoader(family)..addFont(
                   Future.value(
@@ -81,7 +79,11 @@ void main() {
       await tester.pumpWidget(
         RepaintBoundary(
           key: renderKey,
-          child: FolioApp(model: model, agentDirectory: '${dir.path}/agent'),
+          child: FolioApp(
+            desktopHost: DesktopHost.appKit,
+            model: model,
+            agentDirectory: '${dir.path}/agent',
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -364,15 +366,18 @@ void main() {
       );
       await until(() => find.byType(TemplateGallery).evaluate().isNotEmpty);
       await tester.tap(find.text('Browse templates…'));
-      await until(() => screen.templates.files.entries.length == 4);
+      // Listing the file precedes the asynchronous preview. Keep yielding
+      // real I/O time until Create is enabled instead of waiting for a
+      // progress animation to settle before the read has finished.
       await until(
         () =>
+            screen.templates.files.entries.length == 4 &&
             tester
-                .widget<FilledButton>(
-                  find.widgetWithText(FilledButton, 'Create'),
-                )
-                .onPressed !=
-            null,
+                    .widget<FilledButton>(
+                      find.widgetWithText(FilledButton, 'Create'),
+                    )
+                    .onPressed !=
+                null,
       );
       await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
       await until(() => done);

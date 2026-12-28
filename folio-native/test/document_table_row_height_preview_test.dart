@@ -8,6 +8,7 @@ import 'package:folio_native/src/document_fields.dart';
 import 'package:folio_native/src/document_page_layout.dart';
 import 'package:folio_native/src/document_table_view.dart';
 import 'document_page_layout_test.dart' as f;
+import 'desktop_fonts.dart';
 
 Map paragraph(String text) => f.paragraph(
   text,
@@ -324,12 +325,10 @@ void main() {
     'nested fill, borders and glyphs stay inside the exact parent cell on canvas',
     (tester) async {
       await tester.runAsync(() async {
-        final font = File('/System/Library/Fonts/Supplemental/Arial.ttf');
-        if (await font.exists()) {
-          await (FontLoader(
-            'Aptos',
-          )..addFont(font.readAsBytes().then(ByteData.sublistView))).load();
-        }
+        final font = File(DesktopFonts.sans);
+        await (FontLoader(
+          'Aptos',
+        )..addFont(font.readAsBytes().then(ByteData.sublistView))).load();
       });
       final nested = table([
         row([

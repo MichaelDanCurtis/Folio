@@ -11,6 +11,7 @@ import 'package:folio_native/src/file_browser.dart';
 import 'package:folio_native/src/recent_files.dart';
 import 'package:folio_native/src/working_files.dart';
 import 'package:folio_native/src/workspace_file_commands.dart';
+import 'desktop_fonts.dart';
 
 void main() {
   testWidgets(
@@ -24,12 +25,9 @@ void main() {
       if (capture) {
         await tester.runAsync(() async {
           for (final (family, path) in [
-            ('.AppleSystemUIFont', '/System/Library/Fonts/SFNS.ttf'),
-            ('Aptos', '/System/Library/Fonts/Supplemental/Arial.ttf'),
-            (
-              'MaterialIcons',
-              '/opt/homebrew/share/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
-            ),
+            ('.AppleSystemUIFont', DesktopFonts.system),
+            ('Aptos', DesktopFonts.sans),
+            ('MaterialIcons', DesktopFonts.icons),
           ]) {
             await (FontLoader(family)..addFont(
                   Future.value(
@@ -89,7 +87,11 @@ void main() {
       await tester.pumpWidget(
         RepaintBoundary(
           key: renderKey,
-          child: FolioApp(model: model, agentDirectory: '${dir.path}/agent'),
+          child: FolioApp(
+            desktopHost: DesktopHost.appKit,
+            model: model,
+            agentDirectory: '${dir.path}/agent',
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -213,14 +215,11 @@ void main() {
       choices.add(recovered);
       await drive(() => command(WorkspaceFileCommand.save));
       final title = model.workspace['title'] as String;
-      expect(suggestions.last, Platform.isMacOS ? title : '$title.folio');
+      expect(suggestions.last, title);
       expect(screen.activeWorkingFile!.path, recovered);
       choices.add(null);
       await drive(() => command(WorkspaceFileCommand.saveAs));
-      expect(
-        suggestions.last,
-        Platform.isMacOS ? 'recovered' : 'recovered.folio',
-      );
+      expect(suggestions.last, 'recovered');
       expect(screen.activeWorkingFile!.path, recovered);
       expect(File(copy.path).readAsBytesSync(), bytes);
       await drive(() => command(WorkspaceFileCommand.newWorkspace));

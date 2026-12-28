@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:folio_native/main.dart';
 import 'package:folio_native/src/core.dart';
+import 'desktop_fonts.dart';
 
 void main() {
   testWidgets(
@@ -23,14 +24,11 @@ void main() {
       await tester.runAsync(() async {
         if (capture) {
           for (final (family, path) in [
-            ('.AppleSystemUIFont', '/System/Library/Fonts/SFNS.ttf'),
-            ('Aptos', '/System/Library/Fonts/Supplemental/Arial.ttf'),
-            ('Georgia', '/System/Library/Fonts/Supplemental/Georgia.ttf'),
-            ('Menlo', '/System/Library/Fonts/Menlo.ttc'),
-            (
-              'MaterialIcons',
-              '/opt/homebrew/share/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
-            ),
+            ('.AppleSystemUIFont', DesktopFonts.system),
+            ('Aptos', DesktopFonts.sans),
+            ('Georgia', DesktopFonts.serif),
+            ('Menlo', DesktopFonts.mono),
+            ('MaterialIcons', DesktopFonts.icons),
           ]) {
             await (FontLoader(family)..addFont(
                   Future.value(

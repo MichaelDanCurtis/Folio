@@ -1,6 +1,6 @@
 # Folio
 
-Canonical project location: `/Volumes/Main External/Development/Folio/`.
+The active application is [folio-native](folio-native/) in this Git checkout. From the checkout, run `git rev-parse --show-toplevel` to locate the repository on the mounted drive.
 
 ## Active application: folio-native
 
@@ -15,7 +15,7 @@ The desktop-first Flutter and Rust application is in [folio-native](folio-native
 - [Execution goal prompt](folio-native/docs/GOAL_PROMPT.md).
 - [Build and usage instructions](folio-native/README.md).
 
-Run development commands from `folio-native`. Use this external-drive project for future work; the dated Codex task directory is the original location, not the working project home.
+Run development commands from `folio-native`. The external drive was originally mounted at `/Volumes/Main External` and the December test checkout was at `/Volumes/Portable/Development/Folio`. Use the checkout on the mounted drive for ongoing work.
 
 ## Earlier prototype: folio-desktop
 
@@ -27,4 +27,4 @@ Migration note: copied build caches may contain absolute paths to the original d
 
 The repository includes application source, vendored source dependencies and their license files, tests and fixtures, build scripts, roadmap, and validation documentation. Generated builds, downloaded runtimes, dependency caches, and local release/validation archives are excluded from Git and retained on disk.
 
-The primary application is Flutter/Dart plus Rust. Start with the [native project README](folio-native/README.md) for toolchain and build instructions. The source was relocated before repository creation; building from this checkout is a separate verification step.
+The primary application is Flutter/Dart plus Rust. Start with the [native project README](folio-native/README.md) for toolchain and build instructions. See the [Mac and Linux checks](folio-native/docs/DESKTOP_TESTS.md) and [dated validation](folio-native/VALIDATION.md) for the tested builds.

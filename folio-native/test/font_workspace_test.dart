@@ -8,6 +8,7 @@ import 'package:folio_native/src/sheet_font.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:folio_native/main.dart';
 import 'package:folio_native/src/core.dart';
+import 'desktop_fonts.dart';
 
 void main() {
   testWidgets(
@@ -25,20 +26,14 @@ void main() {
         await folder.create(recursive: true);
         if (Platform.environment['FOLIO_CAPTURE_PREVIEWS'] == '1') {
           for (final (family, path) in [
-            ('.AppleSystemUIFont', '/System/Library/Fonts/SFNS.ttf'),
-            ('Aptos', '/System/Library/Fonts/Supplemental/Arial.ttf'),
-            ('Calibri', '/System/Library/Fonts/Supplemental/Arial.ttf'),
-            ('Arial', '/System/Library/Fonts/Supplemental/Arial.ttf'),
-            (
-              'Times New Roman',
-              '/System/Library/Fonts/Supplemental/Times New Roman.ttf',
-            ),
-            ('Georgia', '/System/Library/Fonts/Supplemental/Georgia.ttf'),
-            ('Menlo', '/System/Library/Fonts/Menlo.ttc'),
-            (
-              'MaterialIcons',
-              '/opt/homebrew/share/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
-            ),
+            ('.AppleSystemUIFont', DesktopFonts.system),
+            ('Aptos', DesktopFonts.sans),
+            ('Calibri', DesktopFonts.sans),
+            ('Arial', DesktopFonts.sans),
+            ('Times New Roman', DesktopFonts.times),
+            ('Georgia', DesktopFonts.serif),
+            ('Menlo', DesktopFonts.mono),
+            ('MaterialIcons', DesktopFonts.icons),
           ]) {
             await (FontLoader(family)..addFont(
                   Future.value(

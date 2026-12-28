@@ -11,6 +11,7 @@ import 'package:folio_native/src/core.dart';
 import 'package:folio_native/src/document_page_layout.dart';
 import 'package:folio_native/src/document_page_preview.dart';
 import 'package:folio_native/src/document_tables.dart';
+import 'desktop_fonts.dart';
 
 void main() {
   testWidgets(
@@ -27,12 +28,10 @@ void main() {
         folder = await Directory.systemTemp.createTemp(
           'folio-table-headers-ui-',
         );
-        final font = File('/System/Library/Fonts/Supplemental/Arial.ttf');
-        if (await font.exists()) {
-          await (FontLoader(
-            'Aptos',
-          )..addFont(font.readAsBytes().then(ByteData.sublistView))).load();
-        }
+        final font = File(DesktopFonts.sans);
+        await (FontLoader(
+          'Aptos',
+        )..addFont(font.readAsBytes().then(ByteData.sublistView))).load();
         final core = CoreBridge();
         await core.call({'op': 'new', 'blank': true});
         await core.call({

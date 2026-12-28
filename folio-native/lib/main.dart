@@ -203,7 +203,12 @@ class FolioApp extends StatefulWidget {
   final WorkspaceModel model;
   final String agentDirectory;
   final DocumentClipboard? documentClipboard;
+
+  /// Inject the desktop host for tests of native channel contracts. The
+  /// packaged app always selects the running OS at startup.
+  final DesktopHost? desktopHost;
   const FolioApp({
+    this.desktopHost,
     this.documentClipboard,
     super.key,
     required this.model,
@@ -219,10 +224,8 @@ class _FolioAppState extends State<FolioApp> {
   late final directory = File(widget.model.recoveryPath).parent.path;
   late final recent = RecentFiles('$directory/recent-files.json');
   late final proofing = ProofreadingSettings('$directory/proofreading.json');
-  late final templates = TemplateLibrary(
-    '$directory/Templates',
-    WorkingFileAccess(),
-  );
+  late final fileAccess = WorkingFileAccess(host: widget.desktopHost);
+  late final templates = TemplateLibrary('$directory/Templates', fileAccess);
 
   @override
   void dispose() {
@@ -286,6 +289,7 @@ class _FolioAppState extends State<FolioApp> {
       ),
     ),
     home: WorkspaceTabs(
+      fileAccess: fileAccess,
       first: widget.model,
       dataDirectory: directory,
       activeModel: activeModel,
@@ -1360,8 +1364,10 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     };
   }
 
+  bool get _usesAppKit => workingFiles.access.host == DesktopHost.appKit;
+
   void _syncHistoryMenu() {
-    if (!mounted || !Platform.isMacOS || !widget.active) return;
+    if (!mounted || !_usesAppKit || !widget.active) return;
     final state = _historyState();
     final encoded = jsonEncode(state);
     if (_historyMenuState == encoded) return;
@@ -1952,7 +1958,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       'spreadsheet': spreadsheet,
     };
     final encoded = jsonEncode(state);
-    if (_fileMenuState == encoded || !Platform.isMacOS || !widget.active) {
+    if (_fileMenuState == encoded || !_usesAppKit || !widget.active) {
       return;
     }
     _fileMenuState = encoded;
@@ -2160,7 +2166,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         model.workspace['title'] as String,
         format,
         source: current,
-        macOS: Platform.isMacOS,
+        macOS: _usesAppKit,
       ),
       acceptedTypeGroups: [
         XTypeGroup(
@@ -2205,7 +2211,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       suggestedName: suggestedSaveName(
         model.workspace['title'] as String,
         'folio',
-        macOS: Platform.isMacOS,
+        macOS: _usesAppKit,
       ),
       acceptedTypeGroups: const [
         XTypeGroup(label: 'Folio workspace', extensions: ['folio']),
@@ -2609,7 +2615,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         model.workspace['title'] as String,
         'pdf',
         source: activeWorkingFile,
-        macOS: Platform.isMacOS,
+        macOS: _usesAppKit,
       ),
       acceptedTypeGroups: const [
         XTypeGroup(label: 'PDF', extensions: ['pdf']),

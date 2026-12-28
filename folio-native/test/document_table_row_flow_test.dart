@@ -11,6 +11,7 @@ import 'package:folio_native/src/document_fields.dart';
 import 'document_page_layout_test.dart' as f;
 import 'document_table_row_height_preview_test.dart' as h;
 import 'document_column_balance_test.dart' as columns;
+import 'desktop_fonts.dart';
 
 Map lines(String prefix, int count, {int lineHeight = 300}) => f.paragraph(
   List.generate(
@@ -88,7 +89,7 @@ void main() {
       final loader = FontLoader('RowFlowArial')
         ..addFont(
           File(
-            '/System/Library/Fonts/Supplemental/Arial.ttf',
+            DesktopFonts.sans,
           ).readAsBytes().then((b) => ByteData.sublistView(b)),
         );
       await loader.load();

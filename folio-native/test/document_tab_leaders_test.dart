@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:folio_native/src/document_tabs.dart';
 import 'package:folio_native/src/document_table_view.dart';
 import 'package:folio_native/src/document_tab_leaders.dart';
+import 'desktop_fonts.dart';
 
 class _PaintCounterSpan extends TextSpan implements q.QuillInlinePaintSpan {
   final VoidCallback count;
@@ -90,9 +91,7 @@ void main() {
         await (FontLoader('LeaderTest')..addFont(
               Future.value(
                 ByteData.sublistView(
-                  await File(
-                    '/System/Library/Fonts/Supplemental/Arial.ttf',
-                  ).readAsBytes(),
+                  await File(DesktopFonts.sans).readAsBytes(),
                 ),
               ),
             ))
@@ -373,7 +372,6 @@ void main() {
         semantics.dispose();
       }
     },
-    skip: !Platform.isMacOS,
   );
   testWidgets('static table cells paint leaders with the tab text color', (
     tester,

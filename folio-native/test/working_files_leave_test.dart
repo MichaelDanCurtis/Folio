@@ -61,7 +61,11 @@ void main() {
       });
       messenger.setMockMethodCallHandler(fileMenuChannel, (_) async => null);
       await tester.pumpWidget(
-        FolioApp(model: model, agentDirectory: '${dir.path}/agent'),
+        FolioApp(
+          desktopHost: DesktopHost.appKit,
+          model: model,
+          agentDirectory: '${dir.path}/agent',
+        ),
       );
       await tester.pumpAndSettle();
       var screen = tester.state<WorkspaceScreenState>(
@@ -293,7 +297,11 @@ void main() {
       // Recreate the screen to verify persisted clean state, not just live flags.
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(
-        FolioApp(model: model, agentDirectory: '${dir.path}/agent'),
+        FolioApp(
+          desktopHost: DesktopHost.appKit,
+          model: model,
+          agentDirectory: '${dir.path}/agent',
+        ),
       );
       await tester.pumpAndSettle();
       screen = tester.state<WorkspaceScreenState>(find.byType(WorkspaceScreen));

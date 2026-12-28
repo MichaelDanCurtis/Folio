@@ -27,9 +27,9 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 | D02.01 | New blank document/workbook, keeping the outgoing workspace in recovery | M1 | Native verified | Build 11 ([FILE_COMMANDS](../FILE_COMMANDS.md)) | Office comparison of defaults |
 | D02.02 | Open DOCX, XLSX and `.folio` from the native panel; cancel and failure keep the current workspace | M1 | Native verified | Build 11 ([FILE_COMMANDS](../FILE_COMMANDS.md)) | Open-time budget (ROADMAP §7) |
 | D02.03 | Save to the working DOCX/XLSX file in place, with byte checks and atomic replacement | M1 | Native verified | 0.54 ([WORKING_FILES](../WORKING_FILES.md)). [Mac 0.82 check, December 2026](../NATIVE_CHECKS_2026-12.md) | Compare save behavior in Word and Excel. Verify other desktop platforms. |
-| D02.04 | Save As to a new location or format, keeping the original and retargeting after the write | M1 | Native verified | 0.54 ([WORKING_FILES](../WORKING_FILES.md)). [Mac 0.82 check, December 2026](../NATIVE_CHECKS_2026-12.md) | Compare with Office and rerun the four Linux Save and Save As failures from Phase 2. |
+| D02.04 | Save As to a new location or format, keeping the original and retargeting after the write | M1 | Native verified | 0.54 ([WORKING_FILES](../WORKING_FILES.md)). [Mac 0.82 check, December 2026](../NATIVE_CHECKS_2026-12.md) · [Linux save checks](../DESKTOP_TESTS.md) | Compare with Office. |
 | D02.05 | Unsaved-change prompts on New, Open and Close (Save / Don't Save / Cancel), including first save of unnamed content | M1 | Native verified | 0.54 builds 2–3 ([WORKING_FILES](../WORKING_FILES.md)). [Mac 0.82 check, December 2026](../NATIVE_CHECKS_2026-12.md) | Check keyboard and screen-reader handling across the full prompt matrix. |
-| D02.06 | External change detection: a file changed on disk is not overwritten silently | M1 | Native verified | 0.54 ([WORKING_FILES](../WORKING_FILES.md)). [Mac 0.82 check, December 2026](../NATIVE_CHECKS_2026-12.md) | Check network volumes and rerun the Linux external-write failure from Phase 2. |
+| D02.06 | External change detection: a file changed on disk is not overwritten silently | M1 | Native verified | 0.54 ([WORKING_FILES](../WORKING_FILES.md)). [Mac 0.82 check, December 2026](../NATIVE_CHECKS_2026-12.md) · [Linux conflict checks](../DESKTOP_TESTS.md) | Check network volumes. |
 | D02.07 | Export Word/Excel and Save Workspace Copy as separate commands that never retarget Save | M1 | Native verified | Build 11 ([FILE_COMMANDS](../FILE_COMMANDS.md)) | — (Office compare via D02.03) |
 | D02.08 | Recent files with search, type filters, pinning, removal and Locate for moved files | M1 | Native verified | 0.55 ([RECENT_FILES](../RECENT_FILES.md)). [Mac 0.82 check, December 2026](../NATIVE_CHECKS_2026-12.md) | Compare recent-file behavior and check access changes on network storage. |
 | D02.09 | Recovery browser: preview and restore earlier workspace copies without overwriting them | M1 | Native verified | 0.55 ([RECENT_FILES](../RECENT_FILES.md)). [Mac 0.82 check, December 2026](../NATIVE_CHECKS_2026-12.md) | Compare recovery behavior. Controlled crash checks remain under D02.10. |
@@ -116,7 +116,7 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 | D08.03 | Intel macOS build | M4 | Specified | — | Not built |
 | D08.04 | Windows build and installer | M4 | Specified | — | Platform decision (program plan dependency 2) |
 | D08.05 | Linux build and packaging | M5 | Specified | — | Not built |
-| D08.06 | CI on every push: Rust and Flutter checks | M1 | Automated verified | Phase 1 (`.github/workflows/ci.yml`) | GitHub runners not starting on this account since Phase 2; runs locally |
+| D08.06 | CI on every push: Rust and Flutter checks | M1 | Automated verified | [Mac and Linux checks](../DESKTOP_TESTS.md) · [CI](../../../.github/workflows/ci.yml) | Hosted runner start blocked by GitHub account limits |
 | D08.07 | Migration backups when the workspace format changes | M2 | Implemented | Legacy recovery hydration (0.55, 0.79) | Explicit migration tests and backup copy |
 
 ## D09 Performance, resources, lifecycle and cancellation

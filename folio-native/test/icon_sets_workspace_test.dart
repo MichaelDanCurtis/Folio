@@ -13,12 +13,13 @@ import 'package:folio_native/src/sheet_font.dart';
 import 'package:folio_native/src/sheet_autofit.dart';
 import 'package:folio_native/src/sheet_column_metrics.dart';
 import 'package:folio_native/src/table_controls.dart';
+import 'desktop_fonts.dart';
 
 void main() {
   testWidgets(
     'all icon categories render distinctly; scaled/narrow display keeps values accessible',
     (tester) async {
-      final font = File('/System/Library/Fonts/Supplemental/Arial.ttf');
+      final font = File(DesktopFonts.sans);
       if (font.existsSync()) {
         await tester.runAsync(() async {
           final loader = FontLoader('IconAtlasLabels')
