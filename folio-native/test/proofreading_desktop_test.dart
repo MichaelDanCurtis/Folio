@@ -15,7 +15,9 @@ import 'proofreading_test.dart' show editorFor, resultFor;
 
 Future<void> _check(DesktopWorkflow app) async {
   final proof = app.screen.proofreading;
-  await app.drive(proof.checkNow);
+  // The first real Harper check builds the dictionary in the Rust worker.
+  // A debug engine on a shared runner can take longer than the UI budget.
+  await app.drive(proof.checkNow, timeout: const Duration(seconds: 30));
   await app.until(() => !proof.busy);
   expect(proof.error, isNull);
 }

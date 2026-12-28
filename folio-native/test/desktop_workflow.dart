@@ -94,18 +94,30 @@ class DesktopWorkflow {
     }
   }
 
-  Future<void> until(bool Function() ready) async {
-    for (var i = 0; i < 800 && !ready(); i++) {
+  Future<void> until(
+    bool Function() ready, {
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    // Native engine calls run in real time, independently of the widget clock.
+    final elapsed = Stopwatch()..start();
+    while (!ready() && elapsed.elapsed < timeout) {
       await tester.pump(const Duration(milliseconds: 20));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 4)),
       );
     }
-    expect(ready(), isTrue, reason: 'The desktop operation did not complete');
+    expect(
+      ready(),
+      isTrue,
+      reason: 'The desktop operation did not complete within $timeout',
+    );
     await tester.pumpAndSettle();
   }
 
-  Future<T> drive<T>(Future<T> Function() operation) async {
+  Future<T> drive<T>(
+    Future<T> Function() operation, {
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
     final done = Completer<void>();
     late T result;
     Object? error;
@@ -123,7 +135,7 @@ class DesktopWorkflow {
           )
           .whenComplete(done.complete),
     );
-    await until(() => done.isCompleted);
+    await until(() => done.isCompleted, timeout: timeout);
     if (error != null) Error.throwWithStackTrace(error!, trace!);
     return result;
   }

@@ -77,7 +77,7 @@ jobs:
         run: flutter analyze --no-pub
 
       - name: Flutter tests
-        run: flutter test --no-pub --concurrency=4
+        run: flutter test --no-pub --concurrency=4 --reporter expanded
 
       - name: Native menu, clipboard, keyboard and lifecycle checks
         if: runner.os == 'macOS'

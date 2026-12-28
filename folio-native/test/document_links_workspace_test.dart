@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +7,7 @@ import 'package:folio_native/main.dart';
 import 'package:folio_native/src/core.dart';
 import 'package:folio_native/src/document_bookmarks.dart';
 import 'package:folio_native/src/document_view.dart';
+import 'desktop_workflow.dart';
 
 void main() {
   testWidgets('a link to a heading bookmarks it, follows and saves to DOCX', (
@@ -58,32 +58,7 @@ void main() {
       await model.initialize();
       await model.flush();
     });
-    Future<void> drive(Future<void> Function() action) async {
-      var done = false;
-      Object? error;
-      unawaited(
-        Future.sync(action).then(
-          (_) => done = true,
-          onError: (Object e) {
-            error = e;
-            done = true;
-          },
-        ),
-      );
-      for (var i = 0; i < 500; i++) {
-        await t.pump(const Duration(milliseconds: 20));
-        await t.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 6)),
-        );
-        if (done && find.byType(LinearProgressIndicator).evaluate().isEmpty) {
-          break;
-        }
-      }
-      if (error != null) throw error!;
-      expect(done, true);
-      await t.pumpAndSettle();
-    }
-
+    final app = DesktopWorkflow(t);
     await t.pumpWidget(
       FolioApp(model: model, agentDirectory: '${folder.path}/agent'),
     );
@@ -92,6 +67,7 @@ void main() {
     addTearDown(() async {
       await t.pumpWidget(const SizedBox());
       model.dispose();
+      folder.deleteSync(recursive: true);
     });
     t
         .widget<q.QuillEditor>(find.byType(q.QuillEditor))
@@ -105,14 +81,21 @@ void main() {
     await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await t.sendKeyEvent(LogicalKeyboardKey.keyK);
     await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-    await drive(() async {});
+    // The shortcut first flushes the document through the real engine.
+    // An idle animation frame need not mean the dialog has opened yet.
+    await app.until(() => find.text('Insert hyperlink').evaluate().isNotEmpty);
     expect(find.text('Insert hyperlink'), findsOneWidget);
     await t.tap(find.text('Place in this document'));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('link-place-0')));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('link-apply')));
-    await drive(screen.flush);
+    // Bookmark creation also finishes asynchronously before the link is set.
+    await app.until(
+      () =>
+          screen.editor.selection == const TextSelection.collapsed(offset: 17),
+    );
+    await app.drive(screen.flush);
 
     final document = model.workspace['document'] as Map;
     expect(documentBookmarks(document).single, {
@@ -129,7 +112,7 @@ void main() {
       },
     ]);
 
-    await drive(
+    await app.drive(
       () => t
           .state<DocumentViewState>(find.byType(DocumentView))
           .followLink('#_Intro'),
@@ -139,8 +122,10 @@ void main() {
       const TextSelection(baseOffset: 0, extentOffset: 5),
     );
 
-    await drive(screen.flush);
-    await t.runAsync(() async {
+    await app.drive(screen.flush);
+    // Keep pumping the widget zone while the export waits behind any
+    // queued engine reads (e.g. the page count or spelling).
+    final doc = await app.drive(() async {
       await model.core.call({
         'op': 'exportOffice',
         'format': 'docx',
@@ -151,20 +136,20 @@ void main() {
         'op': 'importOffice',
         'path': '${folder.path}/linked.docx',
       });
-      final doc = imported['workspace']['document'] as Map;
-      expect(
-        documentBookmarks(doc).map((b) => [b['name'], b['start'], b['end']]),
-        [
-          ['_Intro', 0, 5],
-        ],
-      );
-      expect(doc['content'][1]['content'][0]['marks'], [
-        {
-          'type': 'link',
-          'attrs': {'href': '#_Intro'},
-        },
-      ]);
+      return imported['workspace']['document'] as Map;
     });
+    expect(
+      documentBookmarks(doc).map((b) => [b['name'], b['start'], b['end']]),
+      [
+        ['_Intro', 0, 5],
+      ],
+    );
+    expect(doc['content'][1]['content'][0]['marks'], [
+      {
+        'type': 'link',
+        'attrs': {'href': '#_Intro'},
+      },
+    ]);
     await t.pump(const Duration(seconds: 5));
   });
 }
