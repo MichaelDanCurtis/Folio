@@ -1,5 +1,9 @@
 # Folio Native validation
 
+## GitHub branch checks, 2026-12-28 UTC
+
+[Ubuntu 24.04 run 52203599972](https://github.com/MichaelDanCurtis/Folio/actions/runs/52203599972) on `a7e1bb1` succeeded. The job ran 600 Rust tests with nine ignored, the engine build, both format checks, Flutter analysis and 583 Flutter tests with eight skipped. The workflow runs Mac probes on pull requests and main. [Reproduction steps and scope](docs/DESKTOP_TESTS.md#hosted-checks).
+
 ## Document status, live counts and spelling commits, 2026-12-28
 
 [Navigation and counting](docs/DOCUMENT_STATUS.md) and the [Harbor report](docs/NATIVE_CHECKS_2026-12.md#document-status-and-proofing) cover D01.05, W12.09, W17.02, W17.07 and the Draft part of W17.04. W12.02 now publishes a correction through the same synchronous edit path as typing. A mouse test held the real engine queue, requested an immediate save, read the correction back from the recovery file and checked Undo and follow-on typing. [Reproduce the desktop checks](docs/DESKTOP_TESTS.md).

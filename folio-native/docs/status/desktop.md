@@ -116,7 +116,7 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 | D08.03 | Intel macOS build | M4 | Specified | — | Not built |
 | D08.04 | Windows build and installer | M4 | Specified | — | Platform decision (program plan dependency 2) |
 | D08.05 | Linux build and packaging | M5 | Specified | — | Not built |
-| D08.06 | CI on every push: Rust and Flutter checks | M1 | Automated verified | [Mac and Linux checks](../DESKTOP_TESTS.md) · [CI](../../../.github/workflows/ci.yml) | Branch runs start on Linux. Verify the complete hosted suite and the separate Mac job on main or a pull request. |
+| D08.06 | CI on every push: Rust and Flutter checks | M1 | Automated verified | [Mac and Linux checks](../DESKTOP_TESTS.md) · [CI](../../../.github/workflows/ci.yml) | [Linux run 52203599972](https://github.com/MichaelDanCurtis/Folio/actions/runs/52203599972) passed. Check the hosted Mac job on main or a pull request. |
 | D08.07 | Migration backups when the workspace format changes | M2 | Implemented | Legacy recovery hydration (0.55, 0.79) | Explicit migration tests and backup copy |
 
 ## D09 Performance, resources, lifecycle and cancellation

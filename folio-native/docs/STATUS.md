@@ -129,13 +129,14 @@ ROADMAP §7 asks for the highest-risk dependencies to be evaluated early. "Evalu
 | R6 | Collaboration | Local only. Co-authoring on OneDrive/SharePoint needs Microsoft's co-authoring protocols or a Folio service. | — | An architecture decision before M4. Offline conflict handling (D07.04) can start from the existing external-change guards. |
 | R7 | Font licensing | Office documents use Calibri, Cambria and Aptos, which can't be bundled. Metric-compatible open fonts exist for some (Carlito for Calibri, Caladea for Cambria), and layout fidelity depends on them. | — | A decision on bundled substitutes and substitution notices (W01.03). Record the reference fonts in the baseline. |
 | R8 | Platforms | macOS only. Windows is the ROADMAP breadth reference, and some features are Windows-only. | — | Windows timing (program plan dependency 2), needed before M4. |
-| R9 | Evidence reproducibility | The December samples, screenshots and logs are local to `release/verification`. Older archives used `release/validation`. These runs establish local results only. | [Reproduce the checks](../VALIDATION.md) | Store the archives or their hashes with the repo. Check both GitHub runner platforms and retain run links with the candidate. |
+| R9 | Evidence reproducibility | The December examples are local to `release/verification` and `release/workbook-verification`. [GitHub Linux checks](https://github.com/MichaelDanCurtis/Folio/actions/runs/52203599972) passed on `a7e1bb1`. | [Reproduce the checks](../VALIDATION.md) | Preserve sample hashes with the candidate. Retain the hosted Mac run link alongside Linux after a pull request or push to main. |
 
 ## Change log
 
 | Date | Change |
 |---|---|
 | 2026-12-28 | [Document navigation and counts](DOCUMENT_STATUS.md) and the [packaged Mac check](NATIVE_CHECKS_2026-12.md#document-status-and-proofing) moved D01.05, W12.09, W17.02 and W17.07 to Native verified. Draft is part of W17.04. Three other modes remain open. |
+| 2026-12-28 | The [first complete Linux branch run](https://github.com/MichaelDanCurtis/Folio/actions/runs/52203599972) passed 600 Rust and 583 Flutter tests. D08.06 remains Automated verified. |
 | 2026-12-28 | Reproduced and fixed the Linux file, menu and layout test failures. The [desktop checks](DESKTOP_TESTS.md) distinguish regular file writes, the simulated AppKit channel and native Mac probes. D02.04, D02.06 and D08.06 retain their existing states. |
 | 2026-12-28 | [Cell formatting and comments](NATIVE_CHECKS_2026-12.md#cell-formatting-and-document-comments) moved X04.01–X04.04, X04.07, X04.08 and W13.01 to Native verified. Independent readers checked the saved workbooks, the resolved thread and the two workspaces. |
 | 2026-12-27 | [Worksheet transfers](SHEET_TRANSFERS.md) moved X03.12 to Native verified. Two workbooks retained the right totals and independent Undo. Both reopened as saved. The release also fixes a table style timing issue and overlapping proofreading requests. |
