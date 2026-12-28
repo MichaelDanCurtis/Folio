@@ -5290,6 +5290,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                         ...action,
                       }, refreshDocument: true);
                     },
+                    onPainterCommand: model.painterCommand,
                     onCopy: (action) async {
                       await flush();
                       return model.core.call({
@@ -5303,7 +5304,9 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                       return model.core.call(action);
                     },
                     onPaste: (action) async {
-                      await flush();
+                      // The sheet owns pending format operations. Reentering
+                      // flush here would make a paint wait on itself.
+                      if (action['op'] != 'paintFormats') await flush();
                       await model.mutate({
                         'op': 'pasteCells',
                         'baseRevision': model.revision,

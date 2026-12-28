@@ -321,3 +321,266 @@ fn package_edits_save_the_same_scoped_names_and_spills_as_the_grid() {
         .unwrap();
     assert_caches(&mut reopened, "renamed-scopes.xlsx");
 }
+
+fn pickup(c: &mut Core, range: &str) -> Value {
+    let response = c
+        .dispatch(
+            json!({"op":"captureFormats","sheetId":"sheet-1","range":range,
+        "workspaceId":c.workspace["id"],"baseRevision":c.workspace["revision"]}),
+        )
+        .unwrap();
+    assert_eq!(response.as_object().unwrap().len(), 1);
+    assert!(response["token"]
+        .as_str()
+        .unwrap()
+        .starts_with("folio-painter-"));
+    response["token"].clone()
+}
+fn paint_request(c: &Core, brush: &Value, sheet: &str, range: &str) -> Value {
+    json!({"op":"paintFormats","token":brush,"sheetId":sheet,"range":range,
+        "workspaceId":c.workspace["id"],"baseRevision":c.workspace["revision"]})
+}
+
+#[test]
+fn painter_clips_the_last_tile_preserves_clipboard_and_undo_and_reopens() {
+    let mut c = source();
+    let clip = copy(&mut c, "B2");
+    let before = c.workspace.clone();
+    let brush = pickup(&mut c, "B1:C2");
+    assert_eq!(c.workspace, before);
+    let request = paint_request(&c, &brush, "sheet-2", "A1:C3");
+    let prepared = c
+        .dispatch(json!({"op":"prepareLayoutEdit","edit":request}))
+        .unwrap();
+    assert_eq!(c.workspace, before);
+    let mut sizes = json!({});
+    for (id, rows) in prepared["layoutRows"].as_object().unwrap() {
+        sizes[id] = json!({});
+        for r in rows.as_array().unwrap() {
+            sizes[id][r.to_string()] = json!(35);
+        }
+    }
+    c.dispatch(json!({"op":"commitLayoutEdit","token":prepared["layoutToken"],"sizes":sizes}))
+        .unwrap();
+    let after = c.workspace.clone();
+    assert_eq!(
+        after["revision"].as_u64(),
+        Some(before["revision"].as_u64().unwrap() + 1)
+    );
+    for sheet in 0..2 {
+        assert_eq!(
+            after["sheets"][sheet]["cells"],
+            before["sheets"][sheet]["cells"]
+        );
+    }
+    let result = export(&mut c, "paint-clipped.xlsx");
+    let sheets = crate::xlsx::import(&result).unwrap().0;
+    for projection in [&after["sheets"], &sheets] {
+        let styles = &projection[1]["cellStyles"];
+        for address in ["A1", "A3", "C1", "C3"] {
+            assert_eq!(styles[address]["bold"], true, "{address}");
+            assert_eq!(styles[address]["numFmt"], "0.0000");
+            assert_eq!(styles[address]["fontName"], "Georgia");
+        }
+        for address in ["B1", "B3"] {
+            assert_eq!(styles[address]["wrapText"], true);
+        }
+        for address in ["A2", "B2", "C2", "A4", "B4", "C4", "D1", "D3"] {
+            assert_ne!(styles[address]["bold"], true);
+            assert_ne!(styles[address]["wrapText"], true);
+        }
+        assert_eq!(styles["C5"]["italic"], true);
+    }
+    c.dispatch(json!({"op":"undo"})).unwrap();
+    assert_eq!(c.workspace["sheets"], before["sheets"]);
+    c.dispatch(json!({"op":"redo"})).unwrap();
+    assert_eq!(c.workspace["sheets"], after["sheets"]);
+    paste(&mut c, &clip, "G4", "all");
+    assert_eq!(c.workspace["sheets"][0]["cells"]["G4"], "=F4*2");
+    // A second application uses captured formats, even after editing the source.
+    c.dispatch(
+        json!({"op":"formatCells","sheetId":"sheet-1","addresses":["B1"],"style":{"bold":false}}),
+    )
+    .unwrap();
+    c.dispatch(paint_request(&c, &brush, "sheet-1", "D8"))
+        .unwrap();
+    assert_eq!(c.workspace["sheets"][0]["cellStyles"]["D8"]["bold"], true);
+    assert_eq!(
+        c.workspace["sheets"][0]["cellStyles"]["E8"]["wrapText"],
+        true
+    );
+    assert_eq!(c.workspace["sheets"][0]["cells"]["D8"], "destination");
+    verify_clean_reopen(&mut c, "paint-clipped");
+}
+
+fn verify_clean_reopen(c: &mut Core, name: &str) {
+    let dir = std::env::temp_dir().join(format!("folio-restart-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let before = c.snapshot()["fileStates"].clone();
+    let path = dir.join("working.folio");
+    let book = c
+        .dispatch(json!({"op":"exportOffice","format":"xlsx","path":dir.join("working.xlsx")}))
+        .unwrap();
+    assert_eq!(book["contentSignature"], before["xlsx"]);
+    let saved = c.dispatch(json!({"op":"save","path":path})).unwrap();
+    assert_eq!(saved["contentSignature"], before["folio"]);
+    let mut reopened = Core::new();
+    let after = reopened.dispatch(json!({"op":"load","path":path})).unwrap();
+    assert_eq!(after["fileStates"], before, "{name}");
+    assert_eq!(reopened.workspace["sheets"], c.workspace["sheets"]);
+    assert_eq!(
+        reopened.workspace["officeWorkbook"],
+        c.workspace["officeWorkbook"]
+    );
+    reopened
+        .dispatch(json!({"op":"cells","cells":[{"sheetId":"sheet-1","address":"E9","value":"23"}]}))
+        .unwrap();
+    let changed = reopened.snapshot()["fileStates"].clone();
+    for kind in ["xlsx", "folio"] {
+        assert_ne!(changed[kind], before[kind], "{name} {kind}");
+    }
+    reopened.dispatch(json!({"op":"undo"})).unwrap();
+    assert_eq!(reopened.snapshot()["fileStates"], before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn first_paste_and_paint_reopen_without_a_false_save_prompt() {
+    for paint in [false, true] {
+        let mut c = source();
+        if paint {
+            let brush = pickup(&mut c, "B1");
+            c.dispatch(paint_request(&c, &brush, "sheet-1", "B2"))
+                .unwrap();
+        } else {
+            let clip = copy(&mut c, "B2");
+            paste(&mut c, &clip, "F4", "all");
+        }
+        assert_eq!(c.workspace["sheets"][0]["hiddenRows"], json!([3]));
+        verify_clean_reopen(&mut c, if paint { "first-paint" } else { "first-paste" });
+    }
+}
+
+#[test]
+fn newly_added_sheet_gets_a_stable_baseline_on_its_first_package_edit() {
+    for action in ["paint", "rename", "table"] {
+        let mut c = source();
+        let brush = pickup(&mut c, "B1");
+        c.dispatch(paint_request(&c, &brush, "sheet-1", "B2"))
+            .unwrap();
+        let added = c.dispatch(json!({"op":"addSheet"})).unwrap();
+        let id = added["workspace"]["sheets"][2]["id"].as_str().unwrap();
+        let request = match action {
+            "rename" => json!({"op":"structure","sheetId":id,"action":"rename","name":"Costs"}),
+            "table" => {
+                json!({"op":"table","sheetId":id,"action":"create","range":"A1:B2","name":"Plan"})
+            }
+            _ => paint_request(&c, &brush, id, "B2"),
+        };
+        c.dispatch(request).unwrap();
+        verify_clean_reopen(&mut c, &format!("added-{action}"));
+    }
+}
+
+#[test]
+fn painter_rejects_invalid_modes_stale_state_cut_and_overshoot_atomically() {
+    let mut c = source();
+    let old = pickup(&mut c, "B1");
+    let clip = copy(&mut c, "B1:C2");
+    let current = pickup(&mut c, "B1:C2");
+    let before = c.workspace.clone();
+    let request = paint_request(&c, &current, "sheet-1", "E3");
+    for (key, bad) in [
+        ("token", old.clone()),
+        ("token", clip["token"].clone()),
+        ("mode", json!("values")),
+        ("mode", json!("all")),
+        ("transpose", json!(true)),
+        ("move", json!(true)),
+        ("skipBlanks", json!(true)),
+        ("workspaceId", json!("unrelated")),
+        ("baseRevision", json!(88888)),
+        ("sheetId", json!("gone")),
+        ("range", json!("XFD1048576")),
+        ("range", json!("A1:A100001")),
+        ("range", json!("B2:A1")),
+    ] {
+        let mut bad_request = request.clone();
+        bad_request[key] = bad;
+        assert!(c.dispatch(bad_request).is_err(), "{key}");
+        assert_eq!(c.workspace, before);
+    }
+    assert!(c
+        .dispatch(
+            json!({"op":"pasteCells","sheetId":"sheet-1","range":"E3","mode":"all","token":current})
+        )
+        .is_err());
+    assert!(c.dispatch(json!({"op":"pasteCells","sheetId":"sheet-1","range":"A4:C6","mode":"formats","token":clip["token"]})).is_err());
+    assert_eq!(c.workspace, before);
+    c.dispatch(json!({"op":"releaseFormats","token":old}))
+        .unwrap();
+    c.dispatch(request).unwrap();
+    c.dispatch(json!({"op":"releaseFormats","token":current}))
+        .unwrap();
+    assert!(c
+        .dispatch(paint_request(&c, &current, "sheet-1", "E6"))
+        .is_err());
+    let busy = pickup(&mut c, "B1");
+    let cut = c
+        .dispatch(json!({"op":"cutCells","sheetId":"sheet-1","range":"D8"}))
+        .unwrap();
+    let before = c.workspace.clone();
+    assert!(c
+        .dispatch(json!({"op":"captureFormats","sheetId":"sheet-1","range":"B1"}))
+        .is_err());
+    assert!(c
+        .dispatch(paint_request(&c, &busy, "sheet-1", "E6"))
+        .is_err());
+    assert_eq!(c.workspace, before);
+    c.dispatch(
+        json!({"op":"pasteCells","move":true,"sheetId":"sheet-1","range":"H8","token":cut["token"],
+        "workspaceId":before["id"],"baseRevision":before["revision"]}),
+    )
+    .unwrap();
+    assert_eq!(c.workspace["sheets"][0]["cells"]["H8"], "destination");
+    let first = pickup(&mut c, "B1");
+    c.dispatch(json!({"op":"new","blank":true})).unwrap();
+    assert!(c
+        .dispatch(paint_request(&c, &first, "sheet-1", "A1"))
+        .is_err());
+}
+
+#[test]
+fn painter_preserves_rich_destination_runs_and_rejects_merged_regions() {
+    let mut c = Core::new();
+    c.dispatch(json!({"op":"importOffice","path":concat!(env!("CARGO_MANIFEST_DIR"),"/../test/fixtures/rich-text.xlsx")})).unwrap();
+    let id = c.workspace["sheets"][0]["id"].as_str().unwrap().to_owned();
+    let original = c.workspace.clone();
+    let brush = c
+        .dispatch(json!({"op":"captureFormats","sheetId":id,"range":"C2"}))
+        .unwrap();
+    for range in ["J2", "M2"] {
+        assert!(c
+            .dispatch(paint_request(&c, &brush["token"], &id, range))
+            .is_err());
+        assert!(c
+            .dispatch(json!({"op":"captureFormats","sheetId":id,"range":range}))
+            .is_err());
+        assert_eq!(c.workspace, original);
+    }
+    c.dispatch(paint_request(&c, &brush["token"], &id, "S2:T2"))
+        .unwrap();
+    let saved = export(&mut c, "painter-runs.xlsx");
+    let imported = crate::xlsx::import(&saved).unwrap().0;
+    for address in ["S2", "T2"] {
+        assert_eq!(
+            imported[0]["cells"][address],
+            original["sheets"][0]["cells"][address]
+        );
+        assert_eq!(
+            imported[0]["cellStyles"][address]["_richText"],
+            original["sheets"][0]["cellStyles"][address]["_richText"]
+        );
+    }
+    assert!(imported[0]["cellStyles"]["S2"]["_richText"].is_array());
+}

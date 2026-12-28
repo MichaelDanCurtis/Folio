@@ -4,12 +4,14 @@ import 'workspace_focus.dart';
 import 'document_notes.dart';
 import 'dart:async';
 import 'dart:math' as math;
-import 'document_case.dart' show documentText;
+import 'document_case.dart' show documentText, wordAtCaret;
 import 'document_fields.dart';
 import 'document_formatting_marks.dart';
 import 'document_links.dart';
 import 'document_pictures.dart';
 import 'format_painter.dart';
+import 'format_painter_controls.dart';
+import 'package:flutter/gestures.dart' show kPrimaryMouseButton;
 import 'sheet_zoom.dart';
 import 'document_page_setup.dart';
 import 'document_revisions.dart';
@@ -180,41 +182,75 @@ class DocumentViewState extends State<DocumentView> {
   PaintedFormat? painter;
   bool painterSticky = false;
 
-  void startPainter({bool sticky = false}) {
+  bool _explicitPainter = false;
+  int? _paintPointer;
+
+  void startPainter({bool sticky = false, bool explicit = false}) {
+    if (!controller.selection.isValid) return;
     setState(() {
+      _paintPointer = null;
       painter = captureFormat(
         controller.document.toDelta(),
         controller.selection,
       );
       painterSticky = sticky;
+      _explicitPainter = explicit;
     });
     _focus.requestFocus();
   }
 
-  void stopPainter() => setState(() => painter = null);
+  void _forgetPainter() {
+    painter = null;
+    painterSticky = false;
+    _explicitPainter = false;
+    _paintPointer = null;
+  }
 
-  /// Paints onto the selection the pointer just made, or the word clicked.
+  void stopPainter() {
+    setState(_forgetPainter);
+    _focus.requestFocus();
+  }
+
+  void _finishPaint(PointerUpEvent event) {
+    if (event.pointer != _paintPointer) return;
+    _paintPointer = null;
+    final format = painter;
+    // Quill finishes the selection during pointer dispatch. Commit before
+    // the next platform event so an immediate Undo targets this paint.
+    scheduleMicrotask(() {
+      if (mounted &&
+          format != null &&
+          painter == format &&
+          _focus.hasFocus &&
+          _paintPointer == null &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        _paintSelection();
+      }
+    });
+  }
+
   void _paintSelection() {
     final format = painter;
-    if (format == null || !mounted) return;
-    var target = controller.selection;
-    if (target.isCollapsed) {
-      final text = documentText(controller.document.toDelta());
-      var s = target.start, e = target.start;
-      bool word(int i) =>
-          RegExp(r"[\p{L}\p{N}'’]", unicode: true).hasMatch(text[i]);
-      while (s > 0 && word(s - 1)) {
-        s--;
-      }
-      while (e < text.length && word(e)) {
-        e++;
-      }
-      target = TextSelection(baseOffset: s, extentOffset: e);
+    if (format == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Copy formatting first with $painterModifier+C.'),
+        ),
+      );
+      return;
     }
-    final change = paintFormat(controller.document.toDelta(), target, format);
-    if (!painterSticky) setState(() => painter = null);
-    if (change.isEmpty) return;
-    controller.compose(change, controller.selection, q.ChangeSource.local);
+    final selection = controller.selection;
+    final delta = controller.document.toDelta();
+    if (!selection.isValid) return;
+    final target = selection.isCollapsed
+        ? wordAtCaret(documentText(delta), selection)
+        : selection;
+    final change = paintFormat(delta, target, format);
+    if (!painterSticky) setState(_forgetPainter);
+    if (change.isNotEmpty) {
+      controller.compose(change, selection, q.ChangeSource.local);
+    }
+    _focus.requestFocus();
   }
 
   /// Show/Hide ¶, for the session.
@@ -254,6 +290,7 @@ class DocumentViewState extends State<DocumentView> {
   void didUpdateWidget(DocumentView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != controller) {
+      _forgetPainter();
       oldWidget.controller.removeListener(_listsChanged);
       controller.addListener(_listsChanged);
     }
@@ -1097,7 +1134,8 @@ class DocumentViewState extends State<DocumentView> {
                     child: const Text('Styles…'),
                   ),
                   Tooltip(
-                    message: 'Format Painter (double-click to keep it on)',
+                    message:
+                        'Format Painter (double-click to keep it on, $painterModifier+C / V)',
                     child: Semantics(
                       button: true,
                       selected: painter != null,
@@ -1246,6 +1284,15 @@ class DocumentViewState extends State<DocumentView> {
             ],
           ),
         ).inWorkspacePane(WorkspacePane.commands),
+        if (painter != null)
+          PainterBar(
+            key: const Key('document-painter-status'),
+            sticky: painterSticky,
+            explicit: _explicitPainter,
+            accent: const Color(0xff1656a6),
+            onApply: _paintSelection,
+            onCancel: stopPainter,
+          ).inWorkspacePane(WorkspacePane.commands),
         Expanded(
           child: ValueListenableBuilder<int>(
             valueListenable: zoom,
@@ -1257,11 +1304,18 @@ class DocumentViewState extends State<DocumentView> {
               child: Stack(
                 children: [
                   Listener(
-                    // The editor sets the selection as this pointer is
-                    // released; paint once it has.
-                    onPointerUp: (_) {
-                      if (painter != null) Timer.run(_paintSelection);
+                    onPointerDown: (event) {
+                      if (painter == null || _explicitPainter) return;
+                      if (event.buttons == kPrimaryMouseButton) {
+                        _paintPointer = event.pointer;
+                      } else {
+                        stopPainter();
+                      }
                     },
+                    onPointerCancel: (event) {
+                      if (_paintPointer == event.pointer) _paintPointer = null;
+                    },
+                    onPointerUp: _finishPaint,
                     child: editor!,
                   ),
                   if (showMarks)
@@ -1287,6 +1341,18 @@ class DocumentViewState extends State<DocumentView> {
                 // Our vendored Quill forwards custom shortcuts before its editor bindings.
                 // ignore: experimental_member_use
                 onKeyPressed: (event, _) {
+                  final command = painterCommand(event);
+                  if (command != null) {
+                    if (event is KeyDownEvent) {
+                      switch (command) {
+                        case PainterCommand.capture:
+                          startPainter(sticky: true, explicit: true);
+                        case PainterCommand.apply:
+                          _paintSelection();
+                      }
+                    }
+                    return KeyEventResult.handled;
+                  }
                   final keyboard = HardwareKeyboard.instance;
                   if (controller case final FolioDocumentController rich
                       when event.logicalKey == LogicalKeyboardKey.keyV &&

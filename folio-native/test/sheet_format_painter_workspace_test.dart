@@ -123,5 +123,44 @@ void main() {
     await tester.pumpAndSettle();
     await drive(screen.flush);
     expect(style('A9')['bold'], isNot(true));
+
+    final grid = screen.sheetKey.currentState!;
+    final before = model.revision;
+    await tester.tap(find.byKey(const Key('cell-A1')));
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.tap(find.byKey(const Key('cell-A2')));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    expect(grid.selectedRange, 'A1:A2');
+    await drive(grid.startFormatPainter);
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('cell-C10'))),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    await gesture.moveTo(tester.getCenter(find.byKey(const Key('cell-B8'))));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Paint B8:C10'), findsOneWidget);
+    expect(model.revision, before);
+    await gesture.up();
+    await drive(screen.flush);
+    expect(model.revision, before + 1);
+    expect(grid.painterToken, isNull);
+    expect(grid.selectedRange, 'B8:C10');
+    for (final a in ['B8', 'B9', 'B10', 'C8', 'C9', 'C10']) {
+      expect(style(a)['bold'], true);
+      expect(style(a)['numFmt'], '0.00%');
+    }
+    expect(style('B11')['bold'], isNot(true));
+    expect(style('D8')['bold'], isNot(true));
+    expect(sheet()['cells'], values);
+    await drive(() => screen.history(false));
+    expect(style('B9')['bold'], isNot(true));
+    expect(sheet()['cells'], values);
+    await drive(() => screen.history(true));
+    expect(style('B9')['bold'], true);
+    expect(sheet()['cells'], values);
+    await drive(screen.flush);
   });
 }

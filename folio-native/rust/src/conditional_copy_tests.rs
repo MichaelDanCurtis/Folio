@@ -437,3 +437,36 @@ fn conditional_copied_threshold_formulas_recalculate_and_stop_if_true_survives_m
     assert_eq!(s["D1"]["bold"], true);
     assert!(s["D1"]["italic"].is_null());
 }
+
+#[test]
+fn painter_repeats_conditional_rules_without_overwriting_target_data_or_neighbors() {
+    let mut c = core();
+    add(
+        &mut c,
+        "s",
+        expression("A1", "A1>$Z$1", json!({"fill":"#FF0000"})),
+    );
+    add(
+        &mut c,
+        "s",
+        expression("D1:D5", "D1>=0", json!({"fill":"#0000FF"})),
+    );
+    let capture = c
+        .dispatch(json!({"op":"captureFormats","sheetId":"s","range":"A1:A2"}))
+        .unwrap();
+    let before = c.workspace.clone();
+    c.dispatch(json!({"op":"paintFormats","sheetId":"s","range":"D1:D3","token":capture["token"]}))
+        .unwrap();
+    let sheet = &c.workspace["sheets"][0];
+    assert_eq!(sheet["cells"], before["sheets"][0]["cells"]);
+    let rules = &sheet["conditionalFormats"];
+    assert_eq!(rules[0]["sqref"], "D1:D1 D3:D3");
+    assert_eq!(rules[0]["formulas"], json!(["D1>$Z$1"]));
+    assert_eq!(rules[1]["sqref"], "D4:D5");
+    assert_eq!(rules[2]["sqref"], "A1:A1");
+    let rendered = styles(&mut c, "s", &["D1", "D2", "D3"]);
+    assert_eq!(rendered["D3"]["fill"], "#FF0000");
+    assert!(rendered["D2"]["fill"].is_null());
+    c.dispatch(json!({"op":"undo"})).unwrap();
+    assert_eq!(c.workspace["sheets"], before["sheets"]);
+}

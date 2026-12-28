@@ -23,6 +23,7 @@ impl Core {
             packages: self.packages.clone(),
             package_digests: self.package_digests.clone(),
             clipboard: self.clipboard.clone().filter(|s| !s.cut),
+            format_brush: self.format_brush.clone(),
             layout_serial: self.layout_serial,
             scenario_source_serial: self.scenario_source_serial,
             goal_seek_serial: self.goal_seek_serial,

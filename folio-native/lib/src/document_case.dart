@@ -108,6 +108,20 @@ Delta changeCaseDelta(Delta document, int start, int end, TextCase mode) {
   return change..trim();
 }
 
+/// RegExpMatch offsets use the same UTF-16 coordinates as Quill. A
+/// surrogate pair or a combining mark must not split the active word.
+TextSelection wordAtCaret(String text, TextSelection caret) {
+  if (!caret.isValid || !caret.isCollapsed) return caret;
+  final word = RegExp(r"[\p{L}\p{M}\p{N}'’]+", unicode: true);
+  for (final match in word.allMatches(text)) {
+    if (match.start > caret.start) break;
+    if (match.end >= caret.start) {
+      return TextSelection(baseOffset: match.start, extentOffset: match.end);
+    }
+  }
+  return caret;
+}
+
 /// Applies [mode] (or the Shift+F3 cycle when null) to the selection, or to
 /// the word at a collapsed caret, keeping the same range selected.
 void applyTextCase(q.QuillController controller, [TextCase? mode]) {
@@ -115,15 +129,8 @@ void applyTextCase(q.QuillController controller, [TextCase? mode]) {
   final delta = controller.document.toDelta();
   final plain = documentText(delta);
   if (selection.isCollapsed) {
-    var s = selection.start, e = selection.start;
-    while (s > 0 && _wordChar(plain[s - 1])) {
-      s--;
-    }
-    while (e < plain.length && _wordChar(plain[e])) {
-      e++;
-    }
-    if (s == e) return;
-    selection = TextSelection(baseOffset: s, extentOffset: e);
+    selection = wordAtCaret(plain, selection);
+    if (selection.isCollapsed) return;
   }
   final text = plain.substring(selection.start, selection.end);
   final chosen = mode ?? nextCaseCycle(text);

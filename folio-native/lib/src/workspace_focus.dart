@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'format_painter_controls.dart' show painterModifier;
 
 /// F6 stops, in reading order. The ribbon's commands are reached with
 /// Down from a tab, and count as part of that stop when leaving with F6.
@@ -215,6 +216,10 @@ Future<void> showKeyboardGuide(
             ('Enter / Space', 'Activate a button or menu'),
             ('Esc', 'Close a menu or return to the editor'),
             ('Ctrl+F6 / Ctrl+Shift+F6', 'Switch between open files'),
+            (
+              '$painterModifier+C / V',
+              'Copy / apply formatting. Esc finishes.',
+            ),
             if (sheet) ...[
               ('Shift+F10', 'Open the selected cell menu'),
               ('F2 / Shift+F2', 'Edit the cell or its note'),

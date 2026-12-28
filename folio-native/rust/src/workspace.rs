@@ -21,6 +21,7 @@ pub struct Core {
     calculator: crate::calculation::WorkbookCalculator,
     packages: HashMap<String, Arc<crate::office::Package>>,
     clipboard: Option<Arc<crate::sheet_clipboard::Snapshot>>,
+    format_brush: Option<Arc<crate::sheet_clipboard::FormatBrush>>,
     package_digests: HashMap<String, (std::sync::Weak<crate::office::Package>, String)>,
     layout: Option<LayoutEdit>,
     layout_serial: u64,
@@ -1091,6 +1092,20 @@ impl Core {
             adopted.contains(&"officeStyles"),
         )?;
         let updated = self.recalculate_package(&next, &updated, &projection)?;
+        let projection = crate::xlsx::import(&updated)?.0;
+        self.rebase_package_edit(&mut next, updated, &projection)?;
+        self.commit(next)
+    }
+
+    // Paste can create the first Office package, and any package edit can
+    // assign a path to a newly added sheet. Initialize its missing metadata
+    // just as Load will, before computing the saved content signatures.
+    fn rebase_package_edit(
+        &mut self,
+        next: &mut Value,
+        updated: crate::office::Package,
+        projection: &Value,
+    ) -> Result<(), String> {
         let id = format!(
             "package-{}",
             SystemTime::now()
@@ -1098,12 +1113,22 @@ impl Core {
                 .unwrap()
                 .as_nanos()
         );
-        crate::file_state::replace_package(&mut next, "officeWorkbook", &id);
-        bind_rules(&mut next["sheets"], &crate::xlsx::import(&updated)?.0);
+        crate::file_state::replace_package(next, "officeWorkbook", &id);
+        bind_rules(&mut next["sheets"], projection);
         next["officeWorkbook"]["baseline"] = next["sheets"].clone();
-        validate(&next)?;
+        if self.workspace["officeWorkbook"]["packageId"].is_null()
+            || self.workspace["sheets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| !s["officePath"].is_string())
+        {
+            crate::xlsx_styles::hydrate_from_projection(next, &updated, projection)?;
+            hydrate_sheet_metadata(next, &updated)?;
+        }
+        validate(next)?;
         self.packages.insert(id, Arc::new(updated));
-        self.commit(next)
+        Ok(())
     }
     fn commit(&mut self, next: Value) -> Result<Value, String> {
         self.commit_document(next, None)
@@ -1896,7 +1921,21 @@ impl Core {
     pub fn dispatch(&mut self, r: Value) -> Result<Value, String> {
         self.want_delta = r.get("delta").and_then(Value::as_u64);
         let epoch = self.epoch;
+        let replacing = matches!(
+            r["op"].as_str(),
+            Some(
+                "new"
+                    | "newFromTemplate"
+                    | "load"
+                    | "recoverWorkspace"
+                    | "importOffice"
+                    | "replace"
+            )
+        );
         let result = self.dispatch_op(r);
+        if replacing && result.is_ok() {
+            self.format_brush = None;
+        }
         // A cut describes exactly one state of this workbook. A staged edit
         // consumes the cut only when the layout transaction commits here.
         if epoch != self.epoch && self.clipboard.as_ref().is_some_and(|s| s.cut) {
@@ -1944,6 +1983,7 @@ impl Core {
                 | "documentImage"
                 | "compatibilityReport"
                 | "previewMove"
+                | "releaseFormats"
                 | "previewNumberFormat"
                 | "validationEntryCheck"
                 | "validationChoices"
@@ -2021,6 +2061,7 @@ impl Core {
                             | "formatCellText"
                             | "fillCells"
                             | "pasteCells"
+                            | "paintFormats"
                             | "sheetGeometry"
                             | "structure"
                             | "table"
@@ -2045,6 +2086,7 @@ impl Core {
                     packages: self.packages.clone(),
                     package_digests: self.package_digests.clone(),
                     clipboard: self.clipboard.clone(),
+                    format_brush: self.format_brush.clone(),
                     calculator,
                     serialized_size: self.serialized_size,
                     stable_document: self.stable_document.clone(),
@@ -3570,7 +3612,17 @@ impl Core {
             "previewMove" => {
                 crate::sheet_move::preview(&self.workspace, &r, self.clipboard.as_deref())
             }
-            "copyCells" | "cutCells" => {
+            "releaseFormats" => {
+                if self
+                    .format_brush
+                    .as_ref()
+                    .is_some_and(|brush| r["token"] == brush.token)
+                {
+                    self.format_brush = None;
+                }
+                Ok(json!({}))
+            }
+            "copyCells" | "cutCells" | "captureFormats" => {
                 if r.get("workspaceId")
                     .is_some_and(|id| *id != self.workspace["id"])
                 {
@@ -3581,7 +3633,17 @@ impl Core {
                 {
                     return Err("The workbook changed. Copy the selection again.".into());
                 }
+                if op == "captureFormats" && self.clipboard.as_ref().is_some_and(|s| s.cut) {
+                    return Err("Finish or cancel the cut before using Format Painter.".into());
+                }
                 let bytes = self.clipboard_package()?;
+                if op == "captureFormats" {
+                    let brush =
+                        crate::sheet_clipboard::FormatBrush::capture(&self.workspace, &r, bytes)?;
+                    let response = json!({"token":brush.token});
+                    self.format_brush = Some(Arc::new(brush));
+                    return Ok(response);
+                }
                 let copied = crate::sheet_clipboard::Snapshot::new(
                     &self.workspace,
                     &self.calculator.values,
@@ -3589,11 +3651,14 @@ impl Core {
                     &r,
                     bytes,
                 )?;
+                if copied.cut {
+                    self.format_brush = None;
+                }
                 let response = copied.response(&self.calculator.display.values);
                 self.clipboard = Some(Arc::new(copied));
                 Ok(response)
             }
-            "pasteCells" => {
+            "pasteCells" | "paintFormats" => {
                 if r.get("workspaceId")
                     .is_some_and(|v| *v != self.workspace["id"])
                 {
@@ -3604,7 +3669,7 @@ impl Core {
                 {
                     return Err("The workbook changed. Paste again.".into());
                 }
-                let (next, updated) = if r["move"] == true {
+                let (next, updated) = if op == "pasteCells" && r["move"] == true {
                     crate::sheet_move::apply(&self.workspace, &r, self.clipboard.as_deref())?
                 } else {
                     let pkg = crate::office::Package::from_bytes(self.clipboard_package()?)?;
@@ -3612,6 +3677,7 @@ impl Core {
                         &self.workspace,
                         &r,
                         self.clipboard.as_deref(),
+                        self.format_brush.as_deref(),
                         pkg,
                     )?
                 };
@@ -3889,12 +3955,8 @@ impl Core {
                         }
                     }
                     updated = self.recalculate_package(&next, &updated, &projection)?;
-                    crate::xlsx_tables::bind_paths(
-                        &mut next["sheets"],
-                        &crate::xlsx::import(&updated)?.0,
-                        true,
-                    )?;
                     let projected = crate::xlsx::import(&updated)?.0;
+                    crate::xlsx_tables::bind_paths(&mut next["sheets"], &projected, true)?;
                     for sheet in next["sheets"].as_array_mut().unwrap() {
                         if let Some(source) = projected
                             .as_array()
@@ -3905,18 +3967,7 @@ impl Core {
                             sheet["styleDefaults"] = source["styleDefaults"].clone();
                         }
                     }
-                    let id = format!(
-                        "package-{}",
-                        SystemTime::now()
-                            .duration_since(UNIX_EPOCH)
-                            .unwrap()
-                            .as_nanos()
-                    );
-                    crate::file_state::replace_package(&mut next, "officeWorkbook", &id);
-                    bind_rules(&mut next["sheets"], &crate::xlsx::import(&updated)?.0);
-                    next["officeWorkbook"]["baseline"] = next["sheets"].clone();
-                    validate(&next)?;
-                    self.packages.insert(id, Arc::new(updated));
+                    self.rebase_package_edit(&mut next, updated, &projected)?;
                 } else if self.workspace["sheets"]
                     .as_array()
                     .unwrap()
@@ -4078,18 +4129,7 @@ impl Core {
                             }
                         }
                     }
-                    let id = format!(
-                        "package-{}",
-                        SystemTime::now()
-                            .duration_since(UNIX_EPOCH)
-                            .unwrap()
-                            .as_nanos()
-                    );
-                    crate::file_state::replace_package(&mut next, "officeWorkbook", &id);
-                    bind_rules(&mut next["sheets"], &crate::xlsx::import(&updated)?.0);
-                    next["officeWorkbook"]["baseline"] = next["sheets"].clone();
-                    validate(&next)?;
-                    self.packages.insert(id, Arc::new(updated));
+                    self.rebase_package_edit(&mut next, updated, &projection)?;
                 }
                 self.commit(next)
             }

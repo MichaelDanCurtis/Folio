@@ -261,6 +261,13 @@ class WorkspaceModel extends ChangeNotifier {
     _changed();
   }
 
+  // A late release after a tab closes must not recreate its engine session.
+  Future<Map<String, dynamic>> painterCommand(Map<String, dynamic> action) {
+    if (_disposed && action['op'] == 'releaseFormats') return Future.value({});
+    if (_disposed) throw StateError('This workbook has closed.');
+    return core.call(action);
+  }
+
   Future<void> mutate(
     Map<String, dynamic> request, {
     bool refreshDocument = false,
@@ -279,6 +286,7 @@ class WorkspaceModel extends ChangeNotifier {
       'formatCellText',
       'fillCells',
       'pasteCells',
+      'paintFormats',
       'sheetGeometry',
       'structure',
       'table',

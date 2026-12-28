@@ -1,5 +1,8 @@
 //! Clipboard snapshots stay inside the process. The OS receives only selected
 //! display text (TSV and HTML) and an opaque token, never an attached workbook.
+mod painter;
+pub use painter::FormatBrush;
+
 use crate::{
     formula::{address, parse_address, COLS, ROWS},
     office::*,
@@ -338,10 +341,32 @@ pub fn paste(
     w: &Value,
     r: &Value,
     snapshot: Option<&Snapshot>,
+    brush: Option<&FormatBrush>,
     mut pkg: Package,
 ) -> Result<(Value, Package), String> {
     let sheet = sheet_index(w, r)?;
-    let requested_mode = r["mode"].as_str().unwrap_or("all");
+    let painting = r["op"] == "paintFormats";
+    let brush = if painting {
+        if r.get("mode").is_some_and(|v| *v != "formats")
+            || ["move", "transpose", "skipBlanks"]
+                .iter()
+                .any(|key| r[*key] == true)
+        {
+            return Err("Format Painter only applies formatting. Nothing changed.".into());
+        }
+        Some(
+            brush
+                .filter(|b| r["token"] == b.token)
+                .ok_or("Pick up the formatting again. Nothing changed.")?,
+        )
+    } else {
+        None
+    };
+    let requested_mode = if painting {
+        "formats"
+    } else {
+        r["mode"].as_str().unwrap_or("all")
+    };
     let merge_conditional = requested_mode == "allMergeConditional";
     let widths = matches!(requested_mode, "columnWidths" | "allColumnWidths");
     let number_formats = matches!(
@@ -367,7 +392,7 @@ pub fn paste(
     {
         return Err("Choose a paste option".into());
     }
-    let internal = r.get("token").is_some();
+    let internal = !painting && r.get("token").is_some();
     let source = if internal {
         Some(snapshot.filter(|s| r["token"] == s.token).ok_or(
             "The copied cells are no longer available. Copy them again, or use Paste text.",
@@ -378,7 +403,7 @@ pub fn paste(
     if source.is_some_and(|s| s.cut) {
         return Err("Use Paste to move the cut cells, or copy them to use Paste Special.".into());
     }
-    let text = if source.is_none() {
+    let text = if !painting && source.is_none() {
         if matches!(mode, "formats" | "validation" | "columnWidths" | "comments")
             || number_formats
             || widths
@@ -396,13 +421,9 @@ pub fn paste(
     } else {
         None
     };
-    let (height, width) = source
-        .map(|s| {
-            (
-                s.area.bottom - s.area.top + 1,
-                s.area.right - s.area.left + 1,
-            )
-        })
+    let pattern = brush.map(|b| b.area).or_else(|| source.map(|s| s.area));
+    let (height, width) = pattern
+        .map(|area| (area.bottom - area.top + 1, area.right - area.left + 1))
         .unwrap_or_else(|| {
             let t = text.as_ref().unwrap();
             (t.len(), t[0].len())
@@ -424,8 +445,11 @@ pub fn paste(
     if area.bottom >= ROWS || area.right >= COLS {
         return Err("The pasted range exceeds worksheet bounds. Nothing changed.".into());
     }
-    if (mode != "columnWidths" && (area.bottom - area.top + 1) % ph != 0)
-        || (area.right - area.left + 1) % pw != 0
+    // A painted rectangle is an explicit boundary. Clip the final tile at
+    // that boundary. Normal Paste still requires a whole number of tiles.
+    if !painting
+        && ((mode != "columnWidths" && (area.bottom - area.top + 1) % ph != 0)
+            || (area.right - area.left + 1) % pw != 0)
     {
         return Err("Select one destination cell, or a range that is an exact multiple of the copied range.".into());
     }
@@ -523,13 +547,20 @@ pub fn paste(
             &source.package,
             Some(source_path),
         )?);
-        if ["all", "formats"].contains(&mode) {
-            // Theme/indexed-color IDs are workbook-relative. Until conversion
-            // is implemented, never silently reinterpret a copied theme.
-            for path in ["xl/theme/theme1.xml", "xl/metadata.xml"] {
-                if source.package.entries.get(path) != pkg.entries.get(path) {
-                    return Err("These workbooks use different themes or cell metadata. Use Paste values; source-format conversion needs additional support.".into());
-                }
+    }
+    let formatting = brush
+        .map(|b| (&b.package, &b.projection, b.sheet))
+        .or_else(|| {
+            source
+                .filter(|_| matches!(mode, "all" | "formats"))
+                .map(|s| (&s.package, &s.projection, s.sheet))
+        });
+    if let Some((source_package, _, _)) = formatting {
+        // Theme/indexed-color IDs are workbook-relative. Never silently
+        // reinterpret a copied theme.
+        for path in ["xl/theme/theme1.xml", "xl/metadata.xml"] {
+            if source_package.entries.get(path) != pkg.entries.get(path) {
+                return Err("The workbook theme or cell metadata changed. Copy again or paste values. Nothing changed.".into());
             }
         }
     }
@@ -549,7 +580,7 @@ pub fn paste(
             let (dr, dc) = ((row - area.top) % ph, (col - area.left) % pw);
             let (sr, sc) = if transpose { (dc, dr) } else { (dr, dc) };
             let to = address(row, col);
-            let from = source.map(|s| address(s.area.top + sr, s.area.left + sc));
+            let from = pattern.map(|a| address(a.top + sr, a.left + sc));
             let raw_value = source
                 .map(|s| {
                     s.workbook["sheets"][s.sheet]["cells"][from.as_ref().unwrap()]
@@ -557,7 +588,8 @@ pub fn paste(
                         .unwrap_or("")
                         .to_string()
                 })
-                .unwrap_or_else(|| text.as_ref().unwrap()[sr][sc].clone());
+                .or_else(|| text.as_ref().map(|t| t[sr][sc].clone()))
+                .unwrap_or_default();
             if r["skipBlanks"] == true && raw_value.is_empty() {
                 continue;
             }
@@ -668,17 +700,20 @@ pub fn paste(
                 crate::xlsx::fragment_inner(&base, &(inner + &extras))?
             };
             let mut attributes = vec![("r", Some(to.clone()))];
-            if let Some(source) = source.filter(|_| ["all", "formats"].contains(&mode)) {
-                let source_style = source_bases
-                    .as_ref()
-                    .unwrap()
-                    .at(from.as_ref().unwrap())?
-                    .to_string();
+            if let Some((source_package, _, _)) = formatting {
+                let source_style = if let Some(b) = brush {
+                    b.style_at(sr, sc)
+                } else {
+                    source_bases
+                        .as_ref()
+                        .unwrap()
+                        .at(from.as_ref().unwrap())?
+                        .to_string()
+                };
                 let mapped = if let Some(id) = style_map.get(&source_style) {
                     id.clone()
                 } else {
-                    let id =
-                        crate::xlsx_styles::transfer(&source.package, &mut pkg, &source_style)?;
+                    let id = crate::xlsx_styles::transfer(source_package, &mut pkg, &source_style)?;
                     style_map.insert(source_style, id.clone());
                     id
                 };
@@ -740,13 +775,7 @@ pub fn paste(
             path,
         )?;
     }
-    if let Some(source) = source.filter(|_| matches!(mode, "all" | "formats")) {
-        let target_names = w["sheets"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|s| s["name"].as_str().unwrap().to_owned())
-            .collect::<Vec<_>>();
+    if let Some((_, source_projection, source_index)) = formatting {
         for key in [
             "conditionalFormats",
             "extendedConditionalFormats",
@@ -755,8 +784,8 @@ pub fn paste(
             next["sheets"][sheet][key] = projection[sheet][key].clone();
         }
         crate::conditional_copy::copy_rules(
-            &source.projection,
-            source.sheet,
+            source_projection,
+            source_index,
             &mut next["sheets"][sheet],
             &target_names,
             sheet,

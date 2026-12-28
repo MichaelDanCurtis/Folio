@@ -2,6 +2,7 @@ import 'command_buttons.dart';
 import 'dart:async';
 import 'dart:collection';
 import 'sheet_entry_key.dart';
+import 'format_painter_controls.dart';
 import 'workspace_focus.dart';
 import 'sheet_text_overflow.dart';
 import 'sheet_data_bar.dart';
@@ -117,6 +118,8 @@ class SheetView extends StatefulWidget {
   /// Borders: `range`, `preset`, `line` (style) and `color`.
   final Future<void> Function(Map<String, dynamic>)? onBorders;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>)? onCopy;
+  final Future<Map<String, dynamic>> Function(Map<String, dynamic>)?
+  onPainterCommand;
   final Future<void> Function(Map<String, dynamic>)? onPaste;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>)?
   onCutCommand;
@@ -167,6 +170,7 @@ class SheetView extends StatefulWidget {
     this.onBorders,
     this.onZoom,
     this.onCopy,
+    this.onPainterCommand,
     this.onPaste,
     this.onCutCommand,
     this.onTable,
@@ -325,6 +329,9 @@ class SheetViewState extends State<SheetView> {
       _scheduleSelectionAnnouncement();
     } else {
       _announceSelection?.cancel();
+    }
+    if (_paintDrag != null && !gridFocus.hasFocus && mounted) {
+      setState(_dropPaintDrag);
     }
     if (_stroke != null && !gridFocus.hasFocus && mounted) {
       setState(_dropStroke);
@@ -610,10 +617,15 @@ class SheetViewState extends State<SheetView> {
         oldWidget.workspaceId != widget.workspaceId) {
       _cut = null;
       _dropStroke();
+      _dropPaintDrag();
+    }
+    if (oldWidget.workspaceId != widget.workspaceId) {
+      _forgetPainter(oldWidget);
     }
     if (oldWidget.sheet['id'] != widget.sheet['id'] ||
         oldWidget.workspaceId != widget.workspaceId) {
       extendSelectionMode = false;
+      _dropPaintDrag();
       _leaveBorders();
     }
     _overflowIndex = null;
@@ -1039,6 +1051,7 @@ class SheetViewState extends State<SheetView> {
   void edit([String? initial]) {
     final session = ++_editSession;
     setState(() {
+      if (painterToken != null || _capturingPainter) _forgetPainter();
       extendSelectionMode = false;
       _leaveBorders();
       editing = true;
@@ -1344,7 +1357,7 @@ class SheetViewState extends State<SheetView> {
       if (!mounted) return;
       setState(() {
         _cut = null;
-        painterToken = null;
+        _forgetPainter();
       });
       if (widget.workspaceId != scope || widget.revision != revision) return;
       await SheetClipboard.write(result, requireToken: true);
@@ -1399,8 +1412,12 @@ class SheetViewState extends State<SheetView> {
         !cut.area.contains(r, c)) {
       return null;
     }
-    final a = cut.area;
-    const edge = BorderSide(color: Color(0xff126944), width: 2);
+    return _rangeOutline(cut.area, r, c, const Color(0xff126944));
+  }
+
+  BoxDecoration? _rangeOutline(TableArea? a, int r, int c, Color color) {
+    if (a == null || !a.contains(r, c)) return null;
+    final edge = BorderSide(color: color, width: 2);
     return BoxDecoration(
       border: Border(
         top: r == a.top ? edge : BorderSide.none,
@@ -1514,7 +1531,7 @@ class SheetViewState extends State<SheetView> {
       if (mounted) {
         setState(() {
           _cut = null;
-          painterToken = null;
+          _forgetPainter();
         });
       }
       await SheetClipboard.write(copied);
@@ -1526,61 +1543,256 @@ class SheetViewState extends State<SheetView> {
     }
   }
 
-  /// Format Painter (X04.12): the copied cells' token, and whether it stays
-  /// on for more than one paint (a double-click) until Esc.
+  /// The engine keeps a private, format-only pattern. An ordinary Copy
+  /// remains usable after a paint, including its formulas and cell styles.
   String? painterToken;
   bool painterSticky = false;
+  bool _explicitPainter = false, _capturingPainter = false;
+  Completer<void>? _paintDone;
+  int _painterGeneration = 0;
+  String _paintSource = '';
+  int _sourceRows = 1, _sourceColumns = 1;
+  ({int pointer, int row, int column, RenderSparseSheetViewport viewport})?
+  _paintDrag;
+  TableArea? _paintPreview;
 
-  Future<void> startFormatPainter({bool sticky = false}) async {
-    if (widget.onCopy == null) return;
-    final id = widget.sheet['id'], range = selectedRange;
+  bool get _directPainter =>
+      painterToken != null &&
+      !_explicitPainter &&
+      !_canPoint &&
+      !editing &&
+      !formulaDirty &&
+      widget.referenceOwner == null;
+
+  void _dropPaintDrag() {
+    _paintPreview = null;
+    _paintDrag = null;
+  }
+
+  Future<void> _releasePainter(
+    Future<Map<String, dynamic>> Function(Map<String, dynamic>) command,
+    String token,
+  ) async {
+    try {
+      await command({'op': 'releaseFormats', 'token': token});
+    } catch (e) {
+      if (mounted) fail(e);
+    }
+  }
+
+  void _forgetPainter([SheetView? owner]) {
+    _painterGeneration++;
+    final token = painterToken;
+    final command = (owner ?? widget).onPainterCommand;
+    _dropPaintDrag();
+    painterToken = null;
+    painterSticky = false;
+    _explicitPainter = false;
+    if (token != null && command != null) {
+      unawaited(_releasePainter(command, token));
+    }
+  }
+
+  Future<void> startFormatPainter({
+    bool sticky = false,
+    bool explicit = false,
+  }) async {
+    final command = widget.onPainterCommand;
+    if (_clipboardBusy || command == null || widget.onPaste == null) return;
+    if (_cut != null) {
+      fail('Finish or cancel the cut before using Format Painter.');
+      return;
+    }
+    final scope = (widget.workspaceId, widget.sheet['id']);
+    final range = selectedRange, area = selectionArea;
+    final name = widget.sheet['name'];
+    final prior = painterToken;
+    _clipboardBusy = true;
+    _capturingPainter = true;
+    final generation = ++_painterGeneration;
+    bool current() =>
+        mounted &&
+        generation == _painterGeneration &&
+        scope == (widget.workspaceId, widget.sheet['id']);
     try {
       await flush();
-      if (!mounted || widget.sheet['id'] != id) return;
-      final copied = await widget.onCopy!({
-        'sheetId': id,
+      if (!current()) return;
+      final revision = widget.revision;
+      final captured = await command({
+        'op': 'captureFormats',
+        'sheetId': scope.$2,
+        'workspaceId': ?scope.$1,
+        'baseRevision': ?revision,
         'range': range,
-        'sourceDefaultColumnWidth':
-            widget.sheet['defaultColumnWidth'] ??
-            columnMetrics.fitPixels(columnLayout.defaultExtent),
       });
-      if (!mounted) return;
+      final token = captured['token'] as String;
+      if (!current() || revision != widget.revision) {
+        await _releasePainter(command, token);
+        if (mounted && painterToken == prior && prior != null) {
+          setState(() => _forgetPainter());
+        }
+        if (mounted &&
+            scope == (widget.workspaceId, widget.sheet['id']) &&
+            revision != widget.revision) {
+          fail('The workbook changed. Pick up the formatting again.');
+        }
+        return;
+      }
       setState(() {
-        _cut = null;
+        _dropPaintDrag();
         _leaveBorders();
-        painterToken = copied['token'] as String?;
+        _paintSource = '$name!$range';
+        _sourceRows = area.bottom - area.top + 1;
+        _sourceColumns = area.right - area.left + 1;
+        painterToken = token;
         painterSticky = sticky;
+        _explicitPainter = explicit;
       });
       gridFocus.requestFocus();
     } catch (e) {
-      fail(e);
+      if (current()) fail(e);
+    } finally {
+      _capturingPainter = false;
+      _clipboardBusy = false;
     }
   }
 
   void stopFormatPainter() {
-    if (painterToken != null) setState(() => painterToken = null);
+    if (painterToken == null && !_capturingPainter) return;
+    setState(() => _forgetPainter());
+    gridFocus.requestFocus();
   }
 
-  /// Paints the copied cell formats from the cell just clicked, over the
-  /// copied range's size.
-  Future<void> _paintFormats() async {
-    final token = painterToken;
-    if (token == null || widget.onPaste == null) return;
-    if (!painterSticky) setState(() => painterToken = null);
+  TableArea _paintArea(TableArea area) {
+    if (area.top != area.bottom || area.left != area.right) return area;
+    return TableArea(
+      area.top,
+      area.left,
+      area.top + _sourceRows - 1,
+      area.left + _sourceColumns - 1,
+    );
+  }
+
+  void _startPaintDrag(
+    PointerDownEvent event,
+    BuildContext context,
+    int r,
+    int c,
+  ) {
+    if (event.buttons != kPrimaryMouseButton ||
+        _clipboardBusy ||
+        _paintDrag != null) {
+      return;
+    }
+    final viewport = _viewport(context);
+    if (viewport == null) return;
+    gridFocus.requestFocus();
+    setState(() {
+      _paintDrag = (
+        pointer: event.pointer,
+        row: r,
+        column: c,
+        viewport: viewport,
+      );
+      _paintPreview = _paintArea(TableArea(r, c, r, c));
+    });
+  }
+
+  TableArea? _paintAt(PointerEvent event) {
+    final drag = _paintDrag;
+    if (drag == null || event.pointer != drag.pointer) return null;
+    final at = drag.viewport.cellAt(event.position);
+    if (at == null) return null;
+    final (r, c) = at;
+    return _paintArea(
+      TableArea(
+        r < drag.row ? r : drag.row,
+        c < drag.column ? c : drag.column,
+        r > drag.row ? r : drag.row,
+        c > drag.column ? c : drag.column,
+      ),
+    );
+  }
+
+  void _movePaintDrag(PointerMoveEvent event) {
+    if (_paintDrag?.pointer != event.pointer) return;
+    final next = _paintAt(event);
+    final old = _paintPreview;
+    if (next?.top == old?.top &&
+        next?.left == old?.left &&
+        next?.bottom == old?.bottom &&
+        next?.right == old?.right) {
+      return;
+    }
+    setState(() => _paintPreview = next);
+  }
+
+  void _endPaintDrag(PointerEvent event) {
+    if (event.pointer != _paintDrag?.pointer) return;
+    final destination = event is PointerUpEvent ? _paintAt(event) : null;
+    setState(_dropPaintDrag);
+    if (destination != null && _directPainter) {
+      unawaited(_paintFormats(destination));
+    }
+  }
+
+  Future<void> _paintFormats([TableArea? destination]) async {
+    final token = painterToken, paste = widget.onPaste;
+    if (token == null) {
+      fail('Copy formatting first with $painterModifier+C.');
+      return;
+    }
+    if (_clipboardBusy || paste == null || _paintDrag != null) return;
+    final scope = (widget.workspaceId, widget.sheet['id']);
+    final previous = selectedRange;
+    final revision = widget.revision;
+    final target = destination ?? _paintArea(selectionArea);
+    if (target.bottom >= 1048576 || target.right >= 16384) {
+      fail(
+        'The format would extend beyond the worksheet. Choose another cell.',
+      );
+      return;
+    }
+    final generation = _painterGeneration;
+    bool current() =>
+        mounted &&
+        generation == _painterGeneration &&
+        scope == (widget.workspaceId, widget.sheet['id']);
+    _clipboardBusy = true;
+    final done = Completer<void>();
+    setState(() => _paintDone = done);
     try {
-      await widget.onPaste!({
-        'sheetId': widget.sheet['id'],
-        'workspaceId': ?widget.workspaceId,
+      await _flushGrid();
+      if (!current()) return;
+      if (revision != widget.revision) {
+        fail('The worksheet changed. Choose the target again.');
+        return;
+      }
+      await paste({
+        'op': 'paintFormats',
+        'sheetId': scope.$2,
+        'workspaceId': ?scope.$1,
         'baseRevision': ?widget.revision,
-        'range': selectedRange,
-        'mode': 'formats',
-        'transpose': false,
-        'skipBlanks': false,
+        'range': _rangeText(target),
         'token': token,
       });
-      if (mounted) gridFocus.requestFocus();
+      if (!current()) return;
+      if (!painterSticky) setState(() => _forgetPainter());
+      // A delayed edit must not pull focus out of another range or field.
+      if (selectedRange == previous &&
+          !editing &&
+          !formulaDirty &&
+          gridFocus.hasPrimaryFocus) {
+        await selectTarget(
+          SheetTarget(target.top, target.left, target.bottom, target.right),
+        );
+      }
     } catch (e) {
-      fail(e);
+      if (current()) fail(e);
+    } finally {
+      _clipboardBusy = false;
+      if (mounted) setState(() => _paintDone = null);
+      done.complete();
     }
   }
 
@@ -2175,7 +2387,7 @@ class SheetViewState extends State<SheetView> {
         setState(() {
           _dropStroke();
           _borderTool = tool == _borderTool ? null : tool;
-          painterToken = null;
+          _forgetPainter();
           extendSelectionMode = false;
         });
         gridFocus.requestFocus();
@@ -2219,7 +2431,7 @@ class SheetViewState extends State<SheetView> {
   /// The selection's bottom-right cell carries the fill handle (X01.13).
   Widget _fillHandleFrame(int r, int c, Widget cell) {
     if (widget.referenceOwner != null || _canPoint) return cell;
-    if (_borderTool != null) return cell;
+    if (_borderTool != null || _directPainter) return cell;
     final area = selectionArea;
     final preview = _fillPlan?.range;
     final inPreview =
@@ -2719,6 +2931,21 @@ class SheetViewState extends State<SheetView> {
     }
     if (e is! KeyDownEvent) return KeyEventResult.ignored;
     final k = e.logicalKey;
+    if (replay == null && widget.onPainterCommand != null) {
+      switch (painterCommand(e)) {
+        case PainterCommand.capture:
+          unawaited(startFormatPainter(explicit: true, sticky: true));
+          return KeyEventResult.handled;
+        case PainterCommand.apply:
+          unawaited(_paintFormats());
+          return KeyEventResult.handled;
+        case null:
+          break;
+      }
+    }
+    if (_paintDrag != null && k != LogicalKeyboardKey.escape) {
+      setState(_dropPaintDrag);
+    }
     if (_borderTool == null &&
         !keyboard.isMetaPressed &&
         !keyboard.isControlPressed &&
@@ -2758,7 +2985,8 @@ class SheetViewState extends State<SheetView> {
       cancelCut();
       return KeyEventResult.handled;
     }
-    if (k == LogicalKeyboardKey.escape && painterToken != null) {
+    if (k == LogicalKeyboardKey.escape &&
+        (painterToken != null || _capturingPainter)) {
       stopFormatPainter();
       return KeyEventResult.handled;
     }
@@ -2827,6 +3055,7 @@ class SheetViewState extends State<SheetView> {
     final navigation = _navigationKey(k, keyboard, replay);
     if (navigation != null) return navigation;
     if (keyboard.isMetaPressed || keyboard.isControlPressed) {
+      if (keyboard.isAltPressed) return KeyEventResult.ignored;
       if (k == LogicalKeyboardKey.keyV) {
         if (keyboard.isShiftPressed) {
           pasteSpecial();
@@ -4625,18 +4854,19 @@ class SheetViewState extends State<SheetView> {
                                 width: 24,
                                 child: Tooltip(
                                   message:
-                                      'Format Painter (double-click to keep it on)',
+                                      'Format Painter (double-click to keep it on, $painterModifier+C / V)',
                                   child: Semantics(
                                     button: true,
                                     selected: painterToken != null,
                                     child: InkWell(
                                       key: const Key('sheet-format-painter'),
-                                      onTap: widget.onCopy == null
+                                      onTap: widget.onPainterCommand == null
                                           ? null
                                           : () => painterToken == null
                                                 ? startFormatPainter()
                                                 : stopFormatPainter(),
-                                      onDoubleTap: widget.onCopy == null
+                                      onDoubleTap:
+                                          widget.onPainterCommand == null
                                           ? null
                                           : () => startFormatPainter(
                                               sticky: true,
@@ -5177,6 +5407,22 @@ class SheetViewState extends State<SheetView> {
             range: _stroke == null ? null : _strokeRange(_stroke!),
             onDone: _finishDrawing,
           ),
+        if (painterToken != null)
+          PainterBar(
+            key: const Key('sheet-painter-status'),
+            sticky: painterSticky,
+            explicit: _explicitPainter,
+            source: _paintSource,
+            preview: _paintPreview == null ? null : _rangeText(_paintPreview!),
+            accent: const Color(0xff11633e),
+            onApply: _paintDone != null
+                ? null
+                : () {
+                    gridFocus.requestFocus();
+                    unawaited(_paintFormats());
+                  },
+            onCancel: stopFormatPainter,
+          ).inWorkspacePane(WorkspacePane.commands),
         if (_cut case final cut?)
           Material(
             key: const Key('cut-cells-status'),
@@ -5661,10 +5907,11 @@ class SheetViewState extends State<SheetView> {
                     : banded
                     ? tableColor(table).withValues(alpha: 0.07)
                     : const Color(0xffffffff);
+                final painting = _directPainter;
                 final inRange =
                     !browsing &&
-                    hasRangeSelection &&
-                    selectionArea.contains(r, c);
+                    ((hasRangeSelection && selectionArea.contains(r, c)) ||
+                        (painting && (_paintPreview?.contains(r, c) ?? false)));
                 final outline = _pointOutline(r, c);
                 final drawing = _borderTool != null && !browsing;
                 final frame = _cellFrame(
@@ -5675,6 +5922,13 @@ class SheetViewState extends State<SheetView> {
                 );
                 final preview = drawing
                     ? _stroke?.preview(r, c, borderLine, borderColor)
+                    : painting
+                    ? _rangeOutline(
+                        _paintPreview,
+                        r,
+                        c,
+                        const Color(0xff107c41),
+                      )
                     : null;
                 return Semantics(
                   key: ValueKey('cell-semantics-$a'),
@@ -5687,6 +5941,8 @@ class SheetViewState extends State<SheetView> {
                       ? () => source.pointAt(r, c)
                       : active && editing
                       ? null
+                      : painting
+                      ? () => _paintFormats(_paintArea(TableArea(r, c, r, c)))
                       : () => select(r, c, shiftPressed: extendSelectionMode),
                   customSemanticsActions: drawing
                       ? {
@@ -5720,9 +5976,21 @@ class SheetViewState extends State<SheetView> {
                     behavior: HitTestBehavior.opaque,
                     // Selection must precede the next keystroke, without
                     // waiting for the double-click recognizer's timeout.
-                    onPointerMove: drawing ? _moveStroke : _movePointDrag,
-                    onPointerUp: drawing ? _endStroke : _stopPointDrag,
-                    onPointerCancel: drawing ? _endStroke : _stopPointDrag,
+                    onPointerMove: drawing
+                        ? _moveStroke
+                        : painting
+                        ? _movePaintDrag
+                        : _movePointDrag,
+                    onPointerUp: drawing
+                        ? _endStroke
+                        : painting
+                        ? _endPaintDrag
+                        : _stopPointDrag,
+                    onPointerCancel: drawing
+                        ? _endStroke
+                        : painting
+                        ? _endPaintDrag
+                        : _stopPointDrag,
                     onPointerDown: (event) {
                       if (drawing) {
                         _beginStroke(event, context, r, c);
@@ -5740,6 +6008,14 @@ class SheetViewState extends State<SheetView> {
                         return;
                       }
                       if (browsing) return;
+                      if (painting) {
+                        if (event.buttons == kPrimaryMouseButton) {
+                          _startPaintDrag(event, context, r, c);
+                        } else {
+                          stopFormatPainter();
+                        }
+                        return;
+                      }
                       final filterButton =
                           columnExtent(c) >= 42 &&
                           ((tableHeader && widget.onTable != null) ||
@@ -5761,24 +6037,19 @@ class SheetViewState extends State<SheetView> {
                       }
                       if (event.buttons == kPrimaryMouseButton &&
                           !(active && editing)) {
-                        if (painterToken != null) {
-                          select(r, c, extend: false).then((selected) {
-                            if (selected) _paintFormats();
-                          });
-                        } else {
-                          select(r, c);
-                        }
+                        select(r, c);
                       }
                     },
                     child: GestureDetector(
                       excludeFromSemantics: true,
                       onSecondaryTapDown:
                           drawing ||
+                              painting ||
                               widget.onReview == null ||
                               active && editing
                           ? null
                           : (details) => cellMenu(r, c, details.globalPosition),
-                      onDoubleTap: drawing
+                      onDoubleTap: drawing || painting
                           ? null
                           : () async {
                               if (browsing ||
@@ -5790,7 +6061,7 @@ class SheetViewState extends State<SheetView> {
                               edit();
                             },
                       child: IgnorePointer(
-                        ignoring: browsing || drawing,
+                        ignoring: browsing || drawing || painting,
                         child: _fillHandleFrame(
                           r,
                           c,
@@ -6107,8 +6378,18 @@ class SheetViewState extends State<SheetView> {
   }
 
   Future<void>? _flushTask;
-  Future<void> flush() =>
+  Future<void> _flushGrid() =>
       _flushTask ??= _flushEntries().whenComplete(() => _flushTask = null);
+
+  /// A paint is accepted at pointer-up. Save, Undo and leaving the file
+  /// must see that edit even when the platform key arrives in the same frame.
+  Future<void> flush() async {
+    do {
+      if (_paintDone case final pending?) await pending.future;
+      if (!mounted) return;
+      await _flushGrid();
+    } while (_paintDone != null);
+  }
 
   Future<void> _flushEntries() async {
     while (mounted) {
@@ -6140,6 +6421,7 @@ class SheetViewState extends State<SheetView> {
 
   @override
   void dispose() {
+    _forgetPainter();
     editModeNotifier.dispose();
     _clearOverflowPainters();
     _announceSelection?.cancel();
