@@ -91,9 +91,9 @@ class BorderStroke {
     bool show(String side, bool outer) =>
         all || outer && (selected == 'outside' || side == selected);
     final border = {
-      if (show('top', r == a.top)) 'top': stroke,
+      if (r == a.top && show('top', true)) 'top': stroke,
       if (show('bottom', r == a.bottom)) 'bottom': stroke,
-      if (show('left', c == a.left)) 'left': stroke,
+      if (c == a.left && show('left', true)) 'left': stroke,
       if (show('right', c == a.right)) 'right': stroke,
     };
     return BoxDecoration(

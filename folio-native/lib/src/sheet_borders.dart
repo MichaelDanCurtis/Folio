@@ -80,9 +80,21 @@ BorderSide borderSide(Object? side) {
 
 /// The border a cell's `border` style paints, or null when it has none.
 /// Sides without a line fall back to [gridline] so the grid stays visible.
-Border? cellBorder(Map? style, BorderSide gridline) {
-  final border = style?['border'];
-  if (border is! Map) return null;
+Border? cellBorder(Map? style, BorderSide gridline, {Map? above, Map? before}) {
+  final source = style?['border'];
+  if (source is! Map) return null;
+  // All Borders deliberately stores both representations of interior edges
+  // in XLSX. Paint an identical shared line once, on its upper/left cell.
+  bool shared(Object? a, Object? b) =>
+      a is Map &&
+      b is Map &&
+      a['style'] == b['style'] &&
+      borderSide(a) == borderSide(b);
+  final skipTop = shared(source['top'], above?['bottom']);
+  final skipLeft = shared(source['left'], before?['right']);
+  final border = skipTop || skipLeft
+      ? {...source, if (skipTop) 'top': null, if (skipLeft) 'left': null}
+      : source;
   final top = borderSide(border['top']),
       left = borderSide(border['left']),
       bottom = borderSide(border['bottom']),

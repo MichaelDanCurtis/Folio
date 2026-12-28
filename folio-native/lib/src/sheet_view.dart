@@ -5305,6 +5305,26 @@ class SheetViewState extends State<SheetView> {
     _dragViewport = null;
   }
 
+  Border? _cellFrame(int r, int c, Map style, BorderSide gridline) {
+    final lines = style['border'];
+    if (lines is! Map) return null;
+    Map? edges(int r, int c) {
+      final other = cellStyle(widget.sheet, cellAddress(r, c))['border'];
+      return other is Map ? other : null;
+    }
+
+    return cellBorder(
+      style,
+      gridline,
+      above: lines['top'] != null && r > 0 && !visibleRows.isHidden(r - 1)
+          ? edges(r - 1, c)
+          : null,
+      before: lines['left'] != null && c > 0 && !visibleColumns.isHidden(c - 1)
+          ? edges(r, c - 1)
+          : null,
+    );
+  }
+
   Widget _grid(Map? worksheetFilter, TableArea? filterArea) {
     const line = Color(0xffdfe3e8);
     final owner = widget.referenceOwner;
@@ -5498,7 +5518,12 @@ class SheetViewState extends State<SheetView> {
                     selectionArea.contains(r, c);
                 final outline = _pointOutline(r, c);
                 final drawing = _borderTool != null && !browsing;
-                final frame = cellBorder(style, const BorderSide(color: line));
+                final frame = _cellFrame(
+                  r,
+                  c,
+                  style,
+                  const BorderSide(color: line),
+                );
                 final preview = drawing
                     ? _stroke?.preview(r, c, borderLine, borderColor)
                     : null;

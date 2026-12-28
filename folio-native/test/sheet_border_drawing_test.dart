@@ -9,6 +9,69 @@ import 'package:folio_native/src/sheet_view.dart';
 
 void main() {
   testWidgets(
+    'adjacent grid cells share one double edge, including at a frozen boundary',
+    (t) async {
+      const line = {'style': 'double', 'color': '#21634A'};
+      const box = {
+        'border': {'left': line, 'right': line, 'top': line, 'bottom': line},
+      };
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SheetView(
+              sheet: const {
+                'id': 's',
+                'name': 'Summary',
+                'cells': {},
+                'frozenPane': {'rows': 1, 'columns': 1},
+                'cellStyles': {
+                  'A1': box,
+                  'A2': box,
+                  'B1': box,
+                  'B2': box,
+                  'C2': {
+                    'border': {
+                      'left': {'style': 'double', 'color': '#C00000'},
+                    },
+                  },
+                },
+              },
+              calculated: const {},
+              onSelection: (_) {},
+              onChanges: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      Border frame(String cell) =>
+          (t.widget<Container>(find.byKey(Key('sheet-frame-$cell'))).decoration
+                      as BoxDecoration)
+                  .border
+              as Border;
+      expect(frame('A1').right.width, 3);
+      expect(frame('A1').bottom.width, 3);
+      expect(frame('B1').left, BorderSide.none);
+      expect(frame('A2').top, BorderSide.none);
+      expect(frame('B2').top, BorderSide.none);
+      expect(frame('B2').left, BorderSide.none);
+      expect(frame('B2').bottom.width, 3);
+      expect(frame('B2').right.width, 3);
+      expect(
+        frame('C2').left.color,
+        const Color(0xffc00000),
+        reason: 'keep distinct colours',
+      );
+      expect(
+        box['border']!['left'],
+        line,
+        reason: 'painting does not mutate the file',
+      );
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
     'patterned edges have visible gaps and distinct pixel sequences',
     (t) async {
       final samples = <String, String>{};
@@ -166,7 +229,8 @@ void main() {
 
       await choose('border-tool-grid');
       final grid = await draw(rect('B2').center, rect('D4').center);
-      expect(preview('C3')?.border?.top.width, 1);
+      expect(preview('C3')?.border?.bottom.width, 1);
+      expect(preview('C3')?.border?.top, BorderSide.none);
       await grid.up();
       await t.pumpAndSettle();
       expect(actions.last['range'], 'B2:D4');
