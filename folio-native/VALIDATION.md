@@ -1,5 +1,11 @@
 # Folio Native validation
 
+## Document status, live counts and spelling commits, 2026-12-28
+
+[Navigation and counting](docs/DOCUMENT_STATUS.md) and the [Harbor report](docs/NATIVE_CHECKS_2026-12.md#document-status-and-proofing) cover D01.05, W12.09, W17.02, W17.07 and the Draft part of W17.04. W12.02 now publishes a correction through the same synchronous edit path as typing. A mouse test held the real engine queue, requested an immediate save, read the correction back from the recovery file and checked Undo and follow-on typing. [Reproduce the desktop checks](docs/DESKTOP_TESTS.md).
+
+Development and release Rust suites each passed 600 tests on Mac, with nine opt-in exclusions. The Linux debug suite gave the same result. The release [Office corpus](docs/status/CORPUS.md) again had 376 stable imports out of 387 files, with 18 strict cache differences across 23,120 formulas. The Mac and Linux Flutter suites passed 585 tests apiece with six skipped, including the extra two workbook samples in the passing set. The subsequent correction change passed 29 focused tests per platform, then 19 workflow tests including a two-CPU Linux run. The desktop tests now wait on real editor operations and cover a queued save, an immediate Undo and a cold dictionary. These checks leave reference Office comparison open.
+
 ## File operations and local CI checks, 2026-12-28
 
 [Reproduce the checks](docs/DESKTOP_TESTS.md). A fresh Debian 12 arm64 container used Rust 1.98.1 and Flutter 3.44.7, an isolated copy of the tracked native source, a debug Linux shared library and installed Liberation fonts. The initial Linux run on `8350f6d` passed 556 Flutter tests with 15 failures and nine skipped. Seven file and menu failures reproduced in isolation. The wider run also caught a review menu test and seven layout tests. The main causes were implicit Apple channel assumptions and Mac-only font paths. A template test also needed to wait for its asynchronous preview before settling animations.

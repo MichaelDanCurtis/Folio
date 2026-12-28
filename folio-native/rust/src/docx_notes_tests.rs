@@ -200,3 +200,58 @@ fn invalid_notes_are_refused() {
     .is_err());
     assert!(check(run("<w:r><w:endnoteReference w:id=\"1\"/></w:r>")).is_err());
 }
+
+#[test]
+fn word_count_tracks_live_references_without_exporting_or_reusing_deleted_notes() {
+    let pkg = package();
+    let (mut document, _) = docx::import(&pkg).unwrap();
+    let counts = crate::docx_note_text::read;
+    assert_eq!(
+        counts(&document),
+        json!({
+            "footnotes":["Source one.", "Italic source.\nSecond line"],
+            "endnotes":["The end."],"textBoxes":[]
+        })
+    );
+    notes_mut(&mut document, &mut |n| {
+        if n["attrs"]["kind"] == "endnote" {
+            n["attrs"]["text"] = json!("Rewritten\nend");
+        }
+    });
+    document["content"].as_array_mut().unwrap().remove(0);
+    let again = document["content"][0].clone();
+    document["content"].as_array_mut().unwrap().push(again);
+    assert_eq!(
+        counts(&document),
+        json!({
+            "footnotes":[], "endnotes":["Rewritten\nend"],"textBoxes":[]
+        })
+    );
+}
+
+#[test]
+fn word_count_reads_new_notes_and_undo_redo_in_a_blank_workspace() {
+    let mut core = crate::workspace::Core::new();
+    core.dispatch(json!({"op":"new","blank":true})).unwrap();
+    let count = |core: &mut crate::workspace::Core| {
+        core.dispatch(json!({"op":"documentNotesText"})).unwrap()
+    };
+    let before = count(&mut core);
+    let note = json!({"type":"noteRef","attrs":{"kind":"footnote","id":null,"text":"Same"}});
+    core.dispatch(json!({"op":"document","document":{"type":"doc","content":[{
+        "type":"paragraph","content":[{"type":"text","text":"Body"},note,note,
+            {"type":"noteRef","attrs":{"kind":"endnote","id":null,"text":"Last"}}]
+    }]}}))
+    .unwrap();
+    let workspace = core.workspace.clone();
+    let current = count(&mut core);
+    assert_eq!(
+        current,
+        json!({"footnotes":["Same","Same"],"endnotes":["Last"],"textBoxes":[]})
+    );
+    assert_eq!(core.workspace, workspace);
+    core.dispatch(json!({"op":"undo"})).unwrap();
+    assert_eq!(count(&mut core), before);
+    core.dispatch(json!({"op":"redo"})).unwrap();
+    assert_eq!(count(&mut core), current);
+}

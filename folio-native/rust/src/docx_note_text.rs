@@ -1,64 +1,61 @@
-//! The text Word Count can include (W12.09): footnotes, endnotes and text
-//! boxes, which Folio keeps in the source package.
-use crate::office::{parse, Package};
+//! Word Count (W12.09) uses the live document. Deleting a shape or editing
+//! a note changes the count even before a new DOCX has been exported.
 use serde_json::{json, Value};
 
-const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-#[cfg(test)]
-const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
-
-/// Each paragraph's text, from its runs.
-fn paragraphs(node: roxmltree::Node) -> String {
-    node.descendants()
-        .filter(|n| n.has_tag_name((W, "p")))
-        .map(|p| {
-            p.descendants()
-                .filter_map(|n| match n.tag_name() {
-                    t if t.namespace() == Some(W) && t.name() == "t" => {
-                        Some(n.text().unwrap_or("").to_string())
-                    }
-                    _ => crate::docx::run_separator(n).map(str::to_string),
-                })
-                .collect::<String>()
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+fn collect_notes<'a>(
+    node: &'a Value,
+    seen: &mut std::collections::HashSet<(&'a str, &'a str)>,
+    footnotes: &mut Vec<&'a str>,
+    endnotes: &mut Vec<&'a str>,
+    boxes: &mut Vec<&'a str>,
+) {
+    if node["type"] == "officeBlock" {
+        boxes.extend(
+            node["attrs"]["textBoxParagraphs"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str),
+        );
+        return;
+    }
+    if node["type"] == "noteRef" {
+        let attrs = &node["attrs"];
+        let Some(kind) = attrs["kind"].as_str() else {
+            return;
+        };
+        // A source note can be referenced more than once. Two freshly
+        // inserted notes, even with identical text, don't have ids yet.
+        if let Some(id) = attrs["id"].as_str() {
+            if !seen.insert((kind, id)) {
+                return;
+            }
+        }
+        let text = attrs["text"].as_str().unwrap_or_default();
+        match kind {
+            "footnote" => footnotes.push(text),
+            "endnote" => endnotes.push(text),
+            _ => {}
+        }
+        return;
+    }
+    for child in node["content"].as_array().into_iter().flatten() {
+        collect_notes(child, seen, footnotes, endnotes, boxes);
+    }
 }
 
-fn notes(pkg: &Package, part: &str, tag: &str) -> Result<Vec<String>, String> {
-    let Ok(xml) = pkg.text(part) else {
-        return Ok(vec![]);
-    };
-    let doc = parse(xml)?;
-    Ok(doc
-        .descendants()
-        .filter(|n| n.has_tag_name((W, tag)))
-        // Separators are Word's own, not the author's notes.
-        .filter(|n| n.attribute((W, "type")).is_none_or(|t| t == "normal"))
-        .map(paragraphs)
-        .collect())
-}
-
-fn text_boxes(pkg: &Package) -> Result<Vec<String>, String> {
-    let Ok(xml) = pkg.text("word/document.xml") else {
-        return Ok(vec![]);
-    };
-    let doc = parse(xml)?;
-    Ok(crate::docx::preview_elements(doc.root_element())
-        .filter(|n| n.has_tag_name((W, "txbxContent")))
-        .map(paragraphs)
-        .collect())
-}
-
-pub fn read(pkg: Option<&Package>) -> Result<Value, String> {
-    let Some(pkg) = pkg else {
-        return Ok(json!({"footnotes":[],"endnotes":[],"textBoxes":[]}));
-    };
-    Ok(json!({
-        "footnotes": notes(pkg, "word/footnotes.xml", "footnote")?,
-        "endnotes": notes(pkg, "word/endnotes.xml", "endnote")?,
-        "textBoxes": text_boxes(pkg)?,
-    }))
+/// Entries in textBoxes are individual paragraphs. A newline within a box
+/// paragraph is a manual break. In a note it delimits two paragraphs.
+pub fn read(document: &Value) -> Value {
+    let (mut footnotes, mut endnotes, mut boxes) = (vec![], vec![], vec![]);
+    collect_notes(
+        document,
+        &mut Default::default(),
+        &mut footnotes,
+        &mut endnotes,
+        &mut boxes,
+    );
+    json!({"footnotes":footnotes, "endnotes":endnotes, "textBoxes":boxes})
 }
 
 #[cfg(test)]
@@ -67,7 +64,9 @@ mod tests {
 
     #[test]
     fn notes_and_boxes_skip_separators_and_fallbacks() {
-        let mut pkg = Package::default();
+        const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+        let mut pkg = crate::docx::new_package();
         pkg.set(
             "word/footnotes.xml",
             format!(
@@ -80,10 +79,21 @@ mod tests {
                 r#"<w:document xmlns:w="{W}" xmlns:mc="{MC}"><w:body><w:p><w:r><mc:AlternateContent><mc:Choice><w:txbxContent><w:p><w:r><w:t>Boxed</w:t><w:tab/><w:t>text</w:t></w:r></w:p></w:txbxContent></mc:Choice><mc:Fallback><w:txbxContent><w:p><w:r><w:t>Boxed</w:t></w:r></w:p></w:txbxContent></mc:Fallback></mc:AlternateContent></w:r></w:p></w:body></w:document>"#
             ),
         );
+        let mut doc = crate::docx::import(&pkg).unwrap().0;
+        doc["content"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"type":"paragraph","content":[
+                {"type":"noteRef","attrs":{"kind":"footnote","id":"1","text":"First note\nmore"}}
+            ]}));
         assert_eq!(
-            read(Some(&pkg)).unwrap(),
+            read(&doc),
             json!({"footnotes":["First note\nmore"],"endnotes":[],"textBoxes":["Boxed\ttext"]})
         );
-        assert_eq!(read(None).unwrap()["footnotes"], json!([]));
+        doc["content"].as_array_mut().unwrap().clear();
+        assert_eq!(
+            read(&doc),
+            json!({"footnotes":[],"endnotes":[],"textBoxes":[]})
+        );
     }
 }

@@ -24,20 +24,43 @@ String nodeText(Map node) => node['type'] == 'hardBreak'
                 : '',
           );
 
-// Count projected document text, including embedded tables. Inline formatting
-// must not split a word, while adjacent blocks/cells need a word boundary.
-int documentWordCount(Map document) {
-  String text(Map node) {
-    if (node['text'] is String) return node['text'] as String;
-    if (node['type'] == 'hardBreak') return '\n';
-    final inline = ['paragraph', 'heading'].contains(node['type']);
-    return (node['content'] as List? ?? [])
-        .map((child) => text(child as Map))
-        .join(inline ? '' : '\n');
+/// The status bar and Word Count use the same body text. A line break
+/// separates words but stays in its paragraph. Paragraphs in table cells
+/// count once, including cells represented by a single editor embed.
+List<String> documentParagraphs(Map document) {
+  final result = <String>[];
+  void visit(Map node) {
+    if (node['type'] == 'paragraph' || node['type'] == 'heading') {
+      result.add(nodeText(node).replaceAll('\uFFFC', ''));
+      return;
+    }
+    // A preserved shape's preview also includes the text boxes. Count those
+    // separately through the same option as footnotes and endnotes.
+    if (node['type'] == 'officeBlock') {
+      final body = node['attrs']?['bodyParagraphs'];
+      if (body is List) {
+        result.addAll(body.whereType<String>());
+        return;
+      }
+    }
+    for (final child in node['content'] as List? ?? const []) {
+      visit(child as Map);
+    }
   }
 
-  return RegExp(r'\S+').allMatches(text(document)).length;
+  visit(document);
+  return result;
 }
+
+final _words = RegExp(r'\S+');
+
+int paragraphWordCount(String text) => _words.allMatches(text).length;
+
+int countParagraphWords(Iterable<String> paragraphs) =>
+    paragraphs.fold(0, (count, text) => count + paragraphWordCount(text));
+
+int documentWordCount(Map document) =>
+    countParagraphWords(documentParagraphs(document));
 
 const _marks = {
   'bold': 'bold',

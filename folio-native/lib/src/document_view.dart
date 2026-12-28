@@ -99,7 +99,9 @@ class DocumentView extends StatefulWidget {
 
   /// The zoom percentage, shared with the status bar.
   final ValueNotifier<int>? zoom;
+  final bool draft;
   const DocumentView({
+    this.draft = false,
     super.key,
     required this.controller,
     required this.undo,
@@ -717,9 +719,15 @@ class DocumentViewState extends State<DocumentView> {
       ),
       q.ChangeSource.local,
     );
+    revealCaret(start);
+  }
+
+  void revealCaret(int start) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final limit = controller.document.length - 1;
       final render = _editorKey.currentState?.renderEditor;
-      if (!mounted || render == null) return;
+      if (render == null) return;
       render.showOnScreen(
         rect: render
             .getLocalRectForCaret(TextPosition(offset: start.clamp(0, limit)))
@@ -1236,6 +1244,7 @@ class DocumentViewState extends State<DocumentView> {
             valueListenable: zoom,
             builder: (context, percent, editor) => DocumentPageFrame(
               geometry: page,
+              draft: widget.draft,
               zoom: percent / 100,
               onViewport: (size) => _viewport = size,
               child: Stack(

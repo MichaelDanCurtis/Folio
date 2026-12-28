@@ -147,6 +147,7 @@ void main() {
       'docs/STATUS.md',
       'docs/ASSISTANT_REVIEW.md',
       'docs/DAILY_WORKFLOW.md',
+      'docs/DOCUMENT_STATUS.md',
       'docs/NATIVE_CHECKS_2026-12.md',
       'docs/PROOFING.md',
       'docs/WORKBOOK_EXPORTS.md',

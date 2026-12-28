@@ -7,7 +7,8 @@ Reusable implementation instructions: [Goal prompt](docs/GOAL_PROMPT.md).
 
 Start with the [report and budget](docs/DAILY_WORKFLOW.md) or try the
 [workbook-backed assistant](docs/ASSISTANT_REVIEW.md). The current branch
-adds [multi-tab save and recovery](docs/WORKING_FILES.md), [local proofing](docs/PROOFING.md),
+adds [document status and navigation](docs/DOCUMENT_STATUS.md),
+[multi-tab save and recovery](docs/WORKING_FILES.md), [local proofing](docs/PROOFING.md),
 [worksheet export](docs/WORKBOOK_EXPORTS.md) and [Mac cell transfer](docs/CLIPBOARD_EXCHANGE.md).
 See the [packaged Mac check](docs/NATIVE_CHECKS_2026-12.md), [validation results](VALIDATION.md)
 and [remaining requirements](docs/STATUS.md). Desktop Word and Excel comparison

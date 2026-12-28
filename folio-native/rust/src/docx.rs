@@ -177,8 +177,17 @@ pub(crate) fn preview_elements<'a, 'input: 'a>(
 
 /// A preserved object remains one read-only embed. Keep real paragraph
 /// boundaries in its preview without splitting words at formatting changes.
-fn preserved_text(block: roxmltree::Node) -> String {
+fn preserved_text(block: roxmltree::Node, attrs: &mut Value) -> String {
     let mut text = String::new();
+    // A text box can be inside a paragraph that also has ordinary body
+    // runs. Keep the two stories separate for Word Count without flattening
+    // the surrounding text or counting the alternate representation twice.
+    let boxes = block
+        .descendants()
+        .any(|n| n.has_tag_name((W, "txbxContent")));
+    let mut body = Vec::<String>::new();
+    let mut boxed = Vec::<String>::new();
+    let (mut last_body, mut last_box) = (None, None);
     let mut paragraph = None;
     for node in preview_elements(block) {
         let chunk = if node.tag_name().name() == "t" {
@@ -196,6 +205,23 @@ fn preserved_text(block: roxmltree::Node) -> String {
         }
         paragraph = owner;
         text.push_str(chunk);
+        if boxes {
+            let (lines, previous) = if node.ancestors().any(|n| n.has_tag_name((W, "txbxContent")))
+            {
+                (&mut boxed, &mut last_box)
+            } else {
+                (&mut body, &mut last_body)
+            };
+            if lines.is_empty() || *previous != owner {
+                lines.push(String::new());
+                *previous = owner;
+            }
+            lines.last_mut().unwrap().push_str(chunk);
+        }
+    }
+    if !boxed.is_empty() {
+        attrs["bodyParagraphs"] = json!(body);
+        attrs["textBoxParagraphs"] = json!(boxed);
     }
     text
 }
@@ -437,7 +463,9 @@ pub(crate) fn read_block(
             return toc;
         }
     }
-    json!({"type":"officeBlock","attrs":{"officeId":id,"label":format!("Preserved Word {typ}")},"content":[{"type":"paragraph","content":[{"type":"text","text":preserved_text(node)}]}]})
+    let mut attrs = json!({"officeId":id,"label":format!("Preserved Word {typ}")});
+    let text = preserved_text(node, &mut attrs);
+    json!({"type":"officeBlock","attrs":attrs,"content":[{"type":"paragraph","content":[{"type":"text","text":text}]}]})
 }
 pub fn export(
     document: &Value,

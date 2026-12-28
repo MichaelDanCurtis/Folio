@@ -121,3 +121,22 @@ folder='release/workbook-verification/Cell formatting'
 python3 scripts/verification/verify_native_formats.py "$folder"
 (cd "$folder" && shasum -a 256 -c SHA256SUMS)
 ```
+
+## Document status and proofing
+
+On 28 December UTC, a sandboxed Folio 0.82.0+1 Mac preview used an isolated three-page Harbor report with two explicit page breaks, one six-cell table, a manual line break and a footnote. Preview ZIP SHA-256 was `74f77ada23dbc7aec5de9b07210d565fa092a3bb0fabba8d7d8bc02c02bed81d`. Each run began with zero Folio processes, used one window and ended with a normal Quit and zero processes.
+
+| Requirement | Action | Observed result |
+|---|---|---|
+| D01.05 | Open Go to page with Ctrl+Alt+G. Enter 9, then 3. Open the bottom preview button. Return and click the counter to go to 2. | The dialog disabled Go to and Preview for 9. The caret moved to Next steps and preview opened on page 3. Page 2 placed the caret at Expenses. |
+| W12.09 | Click Word Count with the checkbox on, then off. Select “Please review” and press Ctrl+Shift+G. | Including notes gave 38 words and 14 paragraphs. The body alone gave 35 and 13. Both showed three pages and 14 body lines. The selection had two words, 12 non-space characters and 13 with the space. |
+| W17.02, W17.04, W17.07 | Keep the selection and switch to Draft. Toggle ¶, zoom to 125%, choose Whole Page and then Page Width. | Draft expanded the writing area. Spaces, paragraph ends and a line break appeared. The two fit commands restored the paper view at 49% and 118% on this window. The selection survived. Revision stayed at zero. Only Draft was exercised from W17.04. |
+| D01.05, W12.01, W12.02 | Switch to UK English, save DOCX and budget, quit and reopen. Right-click “labor”, choose “labour”, Undo, Redo and save. | The restored report showed en-GB, 35 words and three pages. The proofing menu separated suggestions and dictionary actions from editing actions. Clicking the suggestion changed the flagged word. Undo restored the saved state, Redo restored the correction. The report stayed on page 2. |
+
+The local evidence in `release/workbook-verification/Document status` contains 23 screenshots, two Folio snapshots, two DOCX copies and the XLSX, Open XML SDK output, independent readback and checksums. The corrected DOCX SHA-256 was `3aa3a62e73fffa5e7622a705eebc3490d30281e707eb827c7dfe3887397f45ee`. The SDK reported no schema errors for either file. The [reader](../scripts/verification/verify_document_status.py) verified the note, paragraph boundaries, table text and budget formula with a cached 600. It compared the saved workspace content before and after correction. See the [count and navigation limits](DOCUMENT_STATUS.md#what-the-numbers-mean).
+
+```sh
+python3 scripts/verification/verify_document_status.py "release/workbook-verification/Document status"
+```
+
+A second build with synchronous mouse correction used ZIP SHA-256 `b5ee1afb9f4f177ca0bf19ed632619552e6d26379601e95561e9c3aff8400c1e`. Reopen the saved report, right-click Harbor in the heading and select Harbour. Undo restored Harbor at revision 5. Redo and Save produced `Corrected heading.docx` at revision 6. The independent reader verified both UK spellings and the SDK found no errors. Quit returned the Folio process count to zero.

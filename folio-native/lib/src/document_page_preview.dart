@@ -4,7 +4,12 @@ import 'document_page_layout.dart';
 
 class DocumentPagePreview extends StatefulWidget {
   final Map snapshot;
-  const DocumentPagePreview({required this.snapshot, super.key});
+  final int initialPage;
+  const DocumentPagePreview({
+    required this.snapshot,
+    this.initialPage = 1,
+    super.key,
+  });
   @override
   State<DocumentPagePreview> createState() => _DocumentPagePreviewState();
 }
@@ -33,7 +38,10 @@ class _DocumentPagePreviewState extends State<DocumentPagePreview> {
           result.dispose();
           return;
         }
-        setState(() => layout = result);
+        setState(() {
+          layout = result;
+          page = (widget.initialPage - 1).clamp(0, result.pages.length - 1);
+        });
       } catch (e) {
         if (mounted) {
           setState(() => error = e is FormatException ? e.message : '$e');

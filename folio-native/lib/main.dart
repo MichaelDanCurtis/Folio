@@ -2,8 +2,9 @@ import 'src/compatibility_report.dart';
 import 'src/csv_export.dart';
 import 'src/document_pdf.dart' show exportDocumentPdf;
 import 'src/name_manager.dart';
-import 'src/document_case.dart' show documentText;
 import 'src/document_word_count.dart';
+import 'src/document_page_index.dart';
+import 'src/document_status.dart';
 import 'src/document_pictures.dart' show preloadPictures;
 import 'src/document_page_preview.dart';
 import 'src/formula_inspector.dart';
@@ -381,6 +382,8 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   final searchKey = GlobalKey<SearchPanelState>();
   final documentKey = GlobalKey<DocumentViewState>();
   final documentZoom = ValueNotifier<int>(100);
+  final _documentStatus = GlobalKey<DocumentStatusState>();
+  bool _draftView = false;
   DocumentAnchor? anchor;
   Map<String, dynamic>? attachedRange;
   String ribbon = 'Home';
@@ -697,7 +700,11 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   void _documentChanged() {
-    if (restoring) return;
+    // Quill also notifies on every caret and selection change. The document
+    // stream records content edits synchronously before that notification.
+    if (restoring || (!_documentEdits.hasChanges && _inputChange == null)) {
+      return;
+    }
     final doc = deltaToDocument(
       editor.document.toDelta(),
       attributes: model.workspace['document']['attrs'] as Map?,
@@ -760,7 +767,10 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
 
   void _modelChanged() {
     if (!mounted) return;
-    if (_documentSession != model.documentSession) _reviewingDocument = false;
+    if (_documentSession != model.documentSession) {
+      _reviewingDocument = false;
+      _draftView = false;
+    }
     editor.readOnly =
         recordingNeedsAuthor || _discardingDocumentEdits || _reviewingDocument;
     final previousRevision = _modelRevision;
@@ -3665,37 +3675,111 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     }
   }
 
-  Future<void> showPagePreview() async {
+  Object get _pageVersion => (
+    model.workspace['id'],
+    model.documentSession,
+    model.revision,
+    model.documentEpoch,
+    _documentEditSerial,
+  );
+
+  Future<DocumentPageIndex?> _readPages(Locale? locale) async {
+    final version = _pageVersion;
+    bool current() =>
+        mounted &&
+        widget.active &&
+        !spreadsheet &&
+        !_leavingWorkspace &&
+        !_reviewingDocument &&
+        version == _pageVersion;
+    await _documentPending;
+    await _historyPending;
+    if (!current()) return null;
+    final snapshot = await model.core.call({'op': 'documentPagePreview'});
+    if (!current() ||
+        snapshot['workspaceId'] != model.workspace['id'] ||
+        snapshot['baseRevision'] != model.revision) {
+      return null;
+    }
+    return DocumentPageIndex.build(
+      snapshot,
+      model.workspace['document'] as Map,
+      locale: locale,
+    );
+  }
+
+  void _changeDraftView(bool draft) {
+    if (_reviewingDocument || draft == _draftView) return;
+    final selection = editor.selection;
+    setState(() => _draftView = draft);
+    documentKey.currentState?.requestEditorFocus();
+    if (selection.isValid) {
+      documentKey.currentState?.revealCaret(selection.extentOffset);
+    }
+  }
+
+  Future<void> showPagePreview({int initialPage = 1}) async {
     if (spreadsheet || _leavingWorkspace) return;
     await flush();
+    if (!mounted || !widget.active || spreadsheet) return;
+    final version = _pageVersion;
     final snapshot = await model.core.call({'op': 'documentPagePreview'});
+    if (!mounted || version != _pageVersion || !widget.active || spreadsheet) {
+      return;
+    }
     await preloadPictures(model, snapshot);
-    if (!mounted) return;
+    if (!mounted ||
+        version != _pageVersion ||
+        !widget.active ||
+        spreadsheet ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
     await showDialog<void>(
       context: context,
-      builder: (_) => DocumentPagePreview(snapshot: snapshot),
+      builder: (_) =>
+          DocumentPagePreview(snapshot: snapshot, initialPage: initialPage),
     );
   }
 
   Future<void> showWordCount() async {
     if (spreadsheet || _leavingWorkspace) return;
     await flush();
-    if (!mounted) return;
-    final selection = editor.selection;
-    final text = documentText(editor.document.toDelta());
-    final notes = await model.core.call({'op': 'documentNotesText'});
-    final layout = selection.isCollapsed
-        ? await model.core.call({'op': 'documentPagePreview'})
-        : null;
-    if (!mounted) return;
+    if (!mounted || !widget.active || spreadsheet) return;
+    final version = _pageVersion;
+    final range = editor.selection;
+    final delta = editor.document.toDelta();
+    final selection = selectedParagraphs(delta, range);
+    final document = selection == null
+        ? documentParagraphs(deltaToDocument(delta))
+        : <String>[];
+    final notes = selection == null
+        ? notesParagraphs(await model.core.call({'op': 'documentNotesText'}))
+        : <String>[];
+    Map? layout;
+    if (selection == null) {
+      try {
+        layout = await model.core.call({'op': 'documentPagePreview'});
+      } on StateError {
+        // The engine can reject layout for a preserved object. Text still counts.
+      } on FormatException {
+        // Expose missing layout without hiding text statistics.
+      }
+    }
+    if (!mounted ||
+        spreadsheet ||
+        !widget.active ||
+        version != _pageVersion ||
+        range != editor.selection ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
     await showDialog<void>(
       context: context,
       builder: (_) => DocumentWordCountDialog(
-        document: documentParagraphs(model.workspace['document'] as Map),
-        notes: notesParagraphs(notes),
-        selection: selection.isCollapsed
-            ? null
-            : text.substring(selection.start, selection.end),
+        document: document,
+        notes: notes,
+        selection: selection,
         layout: layout,
       ),
     );
@@ -3982,6 +4066,12 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         ...searchShortcuts,
         if (!spreadsheet) ...bookmarkShortcuts,
         if (!spreadsheet) ...wordCountShortcuts,
+        if (!spreadsheet && !_reviewingDocument)
+          const SingleActivator(
+            LogicalKeyboardKey.keyG,
+            control: true,
+            alt: true,
+          ): const GoToPageIntent(),
         ...commentShortcuts,
         if (spreadsheet)
           const SingleActivator(LogicalKeyboardKey.f2, shift: true):
@@ -4025,6 +4115,14 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
             onInvoke: (_) {
               if (!_leavingWorkspace) {
                 guard(() => showSheetReviews(kind: 'note'));
+              }
+              return null;
+            },
+          ),
+          GoToPageIntent: CallbackAction<GoToPageIntent>(
+            onInvoke: (_) {
+              if (ModalRoute.of(context)?.isCurrent == true) {
+                unawaited(_documentStatus.currentState?.goToPage());
               }
               return null;
             },
@@ -4530,9 +4628,11 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                 label: const Text('Page preview…'),
               ),
               const SizedBox(width: 12),
-              const Text(
-                'Continuous view · Section 1 page size',
-                style: TextStyle(fontSize: 12, color: muted),
+              Text(
+                _draftView
+                    ? 'Draft view · Wrap to window'
+                    : 'Continuous view · Section 1 page size',
+                style: const TextStyle(fontSize: 12, color: muted),
               ),
             ],
           ),
@@ -4848,6 +4948,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                 controller: editor,
                 model: model,
                 zoom: documentZoom,
+                draft: _draftView,
                 ribbon: ribbon,
                 proofreading: proofreading,
                 onBookmarks: () => guard(showBookmarks),
@@ -5187,162 +5288,184 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         decoration: const BoxDecoration(
           border: Border(top: BorderSide(color: line)),
         ),
-        child: Row(
-          children: [
-            if (spreadsheet)
-              Tooltip(
-                message: 'Check errors on this sheet',
-                child: InkWell(
-                  key: const Key('status-error-checking'),
-                  onTap: () => guard(showFormulaProblems),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        sheetErrorCount == 0
-                            ? Icons.check_circle_outline
-                            : Icons.error_outline,
-                        size: 13,
-                        color: sheetErrorCount == 0
-                            ? officeColor
-                            : const Color(0xffa84919),
+        child: !spreadsheet
+            ? _reviewingDocument
+                  ? const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Reviewing changes',
+                        style: TextStyle(fontSize: 11, color: muted),
                       ),
-                      const SizedBox(width: 4),
-                      Text(
-                        sheetErrorCount == 1
-                            ? '1 error'
-                            : '$sheetErrorCount errors',
-                        style: const TextStyle(fontSize: 10, color: muted),
-                      ),
-                    ],
-                  ),
-                ),
-              )
-            else
-              InkWell(
-                key: const Key('status-word-count'),
-                onTap: () => guard(showWordCount),
-                child: Text(
-                  '$_wordCount words',
-                  style: const TextStyle(fontSize: 9, color: muted),
-                ),
-              ),
-            if (spreadsheet)
-              if (model.snapshot['iteration'] case final Map iteration)
-                if (iterationLabel(iteration) case final String label)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 10),
-                    child: Tooltip(
-                      message: iterationDescription(iteration),
-                      child: InkWell(
-                        key: const Key('status-iteration'),
-                        onTap: () => guard(showIterationOptions),
-                        child: Text(
-                          label,
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            color: label == 'Converged'
+                    )
+                  : _documentStatusBar()
+            : Row(
+                children: [
+                  Tooltip(
+                    message: 'Check errors on this sheet',
+                    child: InkWell(
+                      key: const Key('status-error-checking'),
+                      onTap: () => guard(showFormulaProblems),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            sheetErrorCount == 0
+                                ? Icons.check_circle_outline
+                                : Icons.error_outline,
+                            size: 13,
+                            color: sheetErrorCount == 0
                                 ? officeColor
                                 : const Color(0xffa84919),
                           ),
-                        ),
+                          const SizedBox(width: 4),
+                          Text(
+                            sheetErrorCount == 1
+                                ? '1 error'
+                                : '$sheetErrorCount errors',
+                            style: const TextStyle(fontSize: 10, color: muted),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-            const SizedBox(width: 20),
-            Text(
-              'Revision ${model.revision}',
-              style: const TextStyle(fontSize: 9, color: muted),
-            ),
-            const SizedBox(width: 12),
-            if (spreadsheet && sheetKey.currentState != null)
-              ValueListenableBuilder<EditMode?>(
-                valueListenable: sheetKey.currentState!.editModeNotifier,
-                builder: (_, mode, _) => mode == null
-                    ? const SizedBox.shrink()
-                    : Padding(
-                        padding: const EdgeInsets.only(right: 12),
-                        child: Text(
-                          mode.label,
-                          key: const Key('edit-mode'),
-                          style: const TextStyle(fontSize: 9, color: muted),
+                  if (model.snapshot['iteration'] case final Map iteration)
+                    if (iterationLabel(iteration) case final String label)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 10),
+                        child: Tooltip(
+                          message: iterationDescription(iteration),
+                          child: InkWell(
+                            key: const Key('status-iteration'),
+                            onTap: () => guard(showIterationOptions),
+                            child: Text(
+                              label,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: label == 'Converged'
+                                    ? officeColor
+                                    : const Color(0xffa84919),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-              ),
-            Expanded(child: _statusSummary(spreadsheet)),
-            const SizedBox(width: 20),
-            if (spreadsheet)
-              SheetZoomControl(
-                key: ValueKey('zoom-control-$sheetId'),
-                zoom: clampZoom((currentSheet['zoom'] as num?) ?? 100),
-                onZoom: (percent, {required commit}) =>
-                    sheetKey.currentState?.setZoom(percent, commit: commit),
-                onZoomToSelection: () =>
-                    sheetKey.currentState?.zoomToSelection(),
-              )
-            else
-              ValueListenableBuilder<int>(
-                valueListenable: documentZoom,
-                builder: (_, percent, _) => SheetZoomControl(
-                  key: const Key('document-zoom-control'),
-                  zoom: percent,
-                  steps: documentZoomSteps,
-                  onZoom: (percent, {required commit}) =>
-                      documentKey.currentState?.setZoom(percent),
-                  presets: [
-                    (
-                      'zoom-page-width',
-                      'Page Width',
-                      () => documentKey.currentState?.zoomToPageWidth(),
+                  const SizedBox(width: 20),
+                  Text(
+                    'Revision ${model.revision}',
+                    style: const TextStyle(fontSize: 9, color: muted),
+                  ),
+                  const SizedBox(width: 12),
+                  if (sheetKey.currentState != null)
+                    ValueListenableBuilder<EditMode?>(
+                      valueListenable: sheetKey.currentState!.editModeNotifier,
+                      builder: (_, mode, _) => mode == null
+                          ? const SizedBox.shrink()
+                          : Padding(
+                              padding: const EdgeInsets.only(right: 12),
+                              child: Text(
+                                mode.label,
+                                key: const Key('edit-mode'),
+                                style: const TextStyle(
+                                  fontSize: 9,
+                                  color: muted,
+                                ),
+                              ),
+                            ),
                     ),
-                    (
-                      'zoom-whole-page',
-                      'Whole Page',
-                      () => documentKey.currentState?.zoomToWholePage(),
-                    ),
-                  ],
-                ),
+                  Expanded(child: _sheetStatusSummary()),
+                  const SizedBox(width: 20),
+                  SheetZoomControl(
+                    key: ValueKey('zoom-control-$sheetId'),
+                    zoom: clampZoom((currentSheet['zoom'] as num?) ?? 100),
+                    onZoom: (percent, {required commit}) =>
+                        sheetKey.currentState?.setZoom(percent, commit: commit),
+                    onZoomToSelection: () =>
+                        sheetKey.currentState?.zoomToSelection(),
+                  ),
+                ],
               ),
-          ],
-        ),
       ),
     ],
   );
 
+  Widget _documentStatusBar() => DocumentStatus(
+    key: _documentStatus,
+    editor: editor,
+    active: widget.active && !_reviewingDocument,
+    version: _pageVersion,
+    words: _wordCount,
+    revision: model.revision,
+    draft: _draftView,
+    language: proofreading.language,
+    readPages: _readPages,
+    onLanguage: (language) => guard(() async {
+      await proofreading.configure(language: language);
+      if (mounted) documentKey.currentState?.requestEditorFocus();
+    }),
+    onDraft: _changeDraftView,
+    onPreview: (page) => guard(() => showPagePreview(initialPage: page)),
+    onJump: (offset) =>
+        documentKey.currentState?.reveal(offset, offset, requestFocus: true),
+    onCount: () => guard(showWordCount),
+    zoom: ValueListenableBuilder<int>(
+      valueListenable: documentZoom,
+      builder: (_, percent, _) => SheetZoomControl(
+        key: const Key('document-zoom-control'),
+        zoom: percent,
+        steps: documentZoomSteps,
+        onZoom: (percent, {required commit}) =>
+            documentKey.currentState?.setZoom(percent),
+        presets: [
+          (
+            'zoom-page-width',
+            'Page Width',
+            () {
+              _changeDraftView(false);
+              documentKey.currentState?.zoomToPageWidth();
+            },
+          ),
+          (
+            'zoom-whole-page',
+            'Whole Page',
+            () {
+              _changeDraftView(false);
+              documentKey.currentState?.zoomToWholePage();
+            },
+          ),
+        ],
+      ),
+    ),
+  );
+
   /// Selection aggregates for a worksheet range (Average, Count and Sum
-  /// by default; right-click to choose), otherwise the workspace summary.
-  Widget _statusSummary(bool spreadsheet) {
-    SelectionStats? stats;
-    if (spreadsheet) {
-      final sheet = currentSheet;
-      final rows = VisibleRows(sheet), columns = VisibleColumns(sheet);
-      stats = selectionStats(
-        range: selectedCell,
-        cells: sheet['cells'] as Map? ?? {},
-        calculated: (model.snapshot['calculated'] as Map?)?[sheetId] ?? {},
-        formatted: (model.snapshot['formatted'] as Map?)?[sheetId] ?? {},
-        rowHidden: rows.isHidden,
-        columnHidden: columns.isHidden,
-      );
-    }
+  /// by default, right-click to choose).
+  Widget _sheetStatusSummary() {
+    final sheet = currentSheet;
+    final rows = VisibleRows(sheet), columns = VisibleColumns(sheet);
+    final stats = selectionStats(
+      range: selectedCell,
+      cells: sheet['cells'] as Map? ?? {},
+      calculated: (model.snapshot['calculated'] as Map?)?[sheetId] ?? {},
+      formatted: (model.snapshot['formatted'] as Map?)?[sheetId] ?? {},
+      rowHidden: rows.isHidden,
+      columnHidden: columns.isHidden,
+    );
     final text = stats == null
-        ? (spreadsheet ? '1,048,576 rows · 16,384 columns' : 'Local workspace')
+        ? '1,048,576 rows · 16,384 columns'
         : statusText(stats, _statusAggregates);
     return GestureDetector(
       key: const Key('status-summary'),
-      onSecondaryTapDown: !spreadsheet
-          ? null
-          : (details) async {
-              final chosen = await chooseAggregates(
-                context,
-                details.globalPosition,
-                _statusAggregates,
-              );
-              if (chosen != null && mounted) {
-                setState(() => _statusAggregates = chosen);
-              }
-            },
+      onSecondaryTapDown: (details) async {
+        final chosen = await chooseAggregates(
+          context,
+          details.globalPosition,
+          _statusAggregates,
+        );
+        if (chosen != null && mounted) {
+          setState(() => _statusAggregates = chosen);
+        }
+      },
       child: Text(
         text,
         textAlign: TextAlign.right,

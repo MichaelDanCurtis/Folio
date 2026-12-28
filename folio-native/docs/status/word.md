@@ -168,7 +168,7 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 | W12.06 | Proofing language per paragraph; spelling in other languages | M4 | Specified | — | English only |
 | W12.07 | Thesaurus | M3 | Specified | — | Not built |
 | W12.08 | Translation of a selection or document | M4 | Specified | — | Not built |
-| W12.09 | Word count dialog (pages, words, characters, paragraphs, including notes) | M1 | Automated verified | Word Count from the status bar or Ctrl+Shift+G: pages and lines from the page layout, words, characters with and without spaces, paragraphs, for the document or the selection; text boxes, footnotes and endnotes from the source package (`document_word_count.dart`, `docx_note_text.rs`) | Lines for a selection; notes added in Folio (notes are read from the source package). [Native report count](../NATIVE_CHECKS_2026-12.md) checked. Selection and notes remain. |
+| W12.09 | Word count dialog (pages, words, characters, paragraphs, including notes) | M1 | Native verified | 0.82.0+1 [Mac report](../NATIVE_CHECKS_2026-12.md#document-status-and-proofing). Word Count shows body, table and selected text, live notes and optional box text. Pages and lines use print layout. [Document status](../DOCUMENT_STATUS.md). | Line and page counts for selections, segmentation in other languages, older combined shape previews and comparison with Word. |
 | W12.10 | AutoCorrect and AutoFormat as you type (quotes, lists, capitalisation) | M2 | Specified | — | Not built |
 
 ## W13 Comments, track changes, compare and merge
@@ -223,9 +223,9 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 | ID | Requirement | M | State | Evidence | Gap / next step |
 |---|---|---|---|---|---|
 | W17.01 | Continuous authoring view with page preview | M1 | Native verified | 0.68 ([PAGINATION](../PAGINATION.md)) | Print layout editing (W05.07) |
-| W17.02 | Zoom in the editor: percentage, page width, whole page | M1 | Automated verified | 10–500% from the status bar, Command/Ctrl with + and −, Page Width and Whole Page; the page is laid out unscaled and drawn scaled, so clicks, the caret and scrolling follow; kept per document for the session (`scaled_box.dart`) | A Draft view to zoom; pinch zoom; native check |
+| W17.02 | Zoom in the editor: percentage, page width, whole page | M1 | Native verified | 0.82.0+1 [Mac report](../NATIVE_CHECKS_2026-12.md#document-status-and-proofing). Status slider and percentage presets from 10 to 500%, keyboard zoom, Whole Page and Page Width. Selection survived Draft at 125% and both fit commands. | Pinch zoom, persistent zoom preferences and comparison with Word. |
 | W17.03 | Outline view: promote, demote, collapse and move headings | M3 | Specified | — | Not built |
-| W17.04 | Draft, web layout, read mode and focus mode | M3 | Specified | — | Not built |
+| W17.04 | Draft, web layout, read mode and focus mode | M3 | Specified | Draft is in the [Mac report](../NATIVE_CHECKS_2026-12.md#document-status-and-proofing) and preserves the selection. The full set of modes remains open. | Web layout, read mode and focus mode still need implementation and checks. |
 | W17.05 | Split window and side-by-side documents | M4 | Specified | — | Not built |
 | W17.06 | Accessibility checker with fixes | M3 | Specified | — | Not built |
-| W17.07 | Show/hide formatting marks (¶) | M1 | Automated verified | Show/Hide ¶ (Ctrl/Cmd+Shift+8) paints paragraph marks, spaces, tabs and line breaks from the editor's caret geometry; never copied, saved or counted (`document_formatting_marks.dart`) | Marks inside tables (edited in a dialog) and hidden text; native check |
+| W17.07 | Show/hide formatting marks (¶) | M1 | Native verified | 0.82.0+1 [Mac report](../NATIVE_CHECKS_2026-12.md#document-status-and-proofing). Show/Hide ¶ on Home and Ctrl/Cmd+Shift+8. Space, paragraph and break marks follow the writing surface without entering counts or exported text. | Check marks inside tables and hidden text. Compare against Word. |

@@ -10,7 +10,7 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 | D01.02 | Ribbon tabs grouping the existing commands (Home, Insert, Layout, Review, Formulas, Data) with keyboard access | M1 | Native verified | 0.79 Formulas tab ([WATCH_WINDOW](../WATCH_WINDOW.md)) | Full Office group layout, KeyTips and ribbon collapse |
 | D01.03 | Contextual tabs that appear for the selected object (table, picture, chart, header/footer) | M2 | Specified | — | Not built |
 | D01.04 | Command search ("Tell me") that runs any ribbon command by name | M2 | Specified | — | Not built |
-| D01.05 | Document status bar: page, word count including tables, language, view and zoom controls | M1 | Automated verified | 0.15 word count includes table text | Page/language/zoom items; native check |
+| D01.05 | Document status bar: page, word count including tables, language, view and zoom controls | M1 | Native verified | 0.82.0+1 [Mac report](../NATIVE_CHECKS_2026-12.md#document-status-and-proofing). [Document status](../DOCUMENT_STATUS.md) covers physical print page, Go to, words in the selection and tables, proofing across tabs, view controls, preview and zoom. | Check very large documents, section restarts and language settings against Word. |
 | D01.06 | Workbook status bar: Sum, Average, Count and other selection aggregates | M1 | Native verified | Workbook essentials Task 2 ([plan](../../../docs/superpowers/plans/2026-09-25-m1-workbook-editing-essentials.md)). [Mac 0.82 check, December 2026](../NATIVE_CHECKS_2026-12.md) | Persist aggregate choices and compare how Excel treats hidden cells. |
 | D01.07 | Several documents and workbooks open at once, as tabs or windows, with independent save state | M2 | Native verified | [Seven-tab test](../NATIVE_CHECKS_2026-12.md) and 0.82 native check, 2026-09-26 ([NATIVE_CHECKS_2026-09](../NATIVE_CHECKS_2026-09.md)): ⌘T tab strip, ⌥⌘O, save state per tab, File/Edit menus on the tab in front, ⌥⌘W and Quit prompts per tab; automated in the open files [plan](../../../docs/superpowers/plans/2026-09-26-open-files.md) | Separate windows (D01.08); tab titles show "Untitled workspace" instead of the file name |
 | D01.08 | Separate windows for one file (New Window, Arrange All) and task switching | M4 | Specified | — | Not built |
@@ -116,7 +116,7 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 | D08.03 | Intel macOS build | M4 | Specified | — | Not built |
 | D08.04 | Windows build and installer | M4 | Specified | — | Platform decision (program plan dependency 2) |
 | D08.05 | Linux build and packaging | M5 | Specified | — | Not built |
-| D08.06 | CI on every push: Rust and Flutter checks | M1 | Automated verified | [Mac and Linux checks](../DESKTOP_TESTS.md) · [CI](../../../.github/workflows/ci.yml) | Hosted runner start blocked by GitHub account limits |
+| D08.06 | CI on every push: Rust and Flutter checks | M1 | Automated verified | [Mac and Linux checks](../DESKTOP_TESTS.md) · [CI](../../../.github/workflows/ci.yml) | Branch runs start on Linux. Verify the complete hosted suite and the separate Mac job on main or a pull request. |
 | D08.07 | Migration backups when the workspace format changes | M2 | Implemented | Legacy recovery hydration (0.55, 0.79) | Explicit migration tests and backup copy |
 
 ## D09 Performance, resources, lifecycle and cancellation

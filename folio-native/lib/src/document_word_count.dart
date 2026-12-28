@@ -1,8 +1,9 @@
 // Word Count (W12.09): pages, words, characters, paragraphs and lines for
 // the document or the selection, optionally with text boxes and notes.
+import 'package:dart_quill_delta/dart_quill_delta.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'document_bookmarks.dart';
+import 'document_codec.dart';
 import 'document_page_layout.dart';
 
 class WordCountIntent extends Intent {
@@ -30,7 +31,7 @@ class TextStatistics {
     for (final raw in paragraphs) {
       // Objects Folio keeps as placeholders are not text.
       final p = raw.replaceAll('￼', '');
-      words += RegExp(r'\S+').allMatches(p).length;
+      words += paragraphWordCount(p);
       final visible = p.replaceAll('\n', '');
       withSpaces += visible.characters.length;
       characters += visible.characters.where((c) => c.trim().isNotEmpty).length;
@@ -40,14 +41,23 @@ class TextStatistics {
   }
 }
 
-/// The body's paragraphs, including those in tables.
-List<String> documentParagraphs(Map document) => [
-  for (final p in DocumentBookmarkIndex(document).paragraphs) p.text,
-];
+/// Slice the editor operations before decoding. A selected table is a
+/// single embed, but all of its paragraphs participate in the counts.
+List<String>? selectedParagraphs(Delta delta, TextSelection selection) {
+  if (!selection.isValid || selection.isCollapsed) return null;
+  final slice = delta.slice(selection.start, selection.end);
+  final length = slice.operations.fold(0, (n, op) => n + op.length!);
+  if (length != selection.end - selection.start) return null;
+  return documentParagraphs(deltaToDocument(slice));
+}
+
+String formatCount(int value) =>
+    value.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => ',');
 
 /// Footnote, endnote and text box paragraphs from `documentNotesText`.
 List<String> notesParagraphs(Map notes) => [
-  for (final key in ['textBoxes', 'footnotes', 'endnotes'])
+  ...(notes['textBoxes'] as List? ?? const []).whereType<String>(),
+  for (final key in ['footnotes', 'endnotes'])
     for (final note in notes[key] as List? ?? [])
       ...(note as String).split('\n'),
 ];
@@ -55,8 +65,8 @@ List<String> notesParagraphs(Map notes) => [
 class DocumentWordCountDialog extends StatefulWidget {
   final List<String> document;
 
-  /// The selected text, or null when the whole document is counted.
-  final String? selection;
+  /// The selected paragraphs, or null for the whole document.
+  final List<String>? selection;
   final List<String> notes;
 
   /// The `documentPagePreview` snapshot, for pages and lines.
@@ -76,6 +86,7 @@ class DocumentWordCountDialog extends StatefulWidget {
 class _DocumentWordCountDialogState extends State<DocumentWordCountDialog> {
   bool includeNotes = true;
   int? pages, lines;
+  bool failed = false;
 
   @override
   void didChangeDependencies() {
@@ -95,7 +106,7 @@ class _DocumentWordCountDialogState extends State<DocumentWordCountDialog> {
           });
         }
       } catch (_) {
-        // Pages and lines stay unavailable; the text counts are still right.
+        if (mounted) setState(() => failed = true);
       }
     });
   }
@@ -104,12 +115,14 @@ class _DocumentWordCountDialogState extends State<DocumentWordCountDialog> {
   Widget build(BuildContext context) {
     final selected = widget.selection;
     final stats = TextStatistics.of([
-      if (selected != null) ...selected.split('\n') else ...widget.document,
+      ...selected ?? widget.document,
       if (includeNotes && selected == null) ...widget.notes,
     ]);
-    String number(int? n) => n == null
-        ? '…'
-        : n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => ',');
+    String number(int? n) {
+      if (n != null) return formatCount(n);
+      return failed || widget.layout == null ? 'Unavailable' : '…';
+    }
+
     final rows = [
       if (selected == null) ('Pages', pages, 'word-count-pages'),
       ('Words', stats.words, 'word-count-words'),
@@ -124,8 +137,9 @@ class _DocumentWordCountDialogState extends State<DocumentWordCountDialog> {
     ];
     return AlertDialog(
       title: const Text('Word Count'),
+      scrollable: true,
       content: SizedBox(
-        width: 320,
+        width: 340,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -146,16 +160,15 @@ class _DocumentWordCountDialogState extends State<DocumentWordCountDialog> {
                 ),
               ),
             const SizedBox(height: 8),
-            CheckboxListTile(
-              key: const Key('word-count-include-notes'),
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              value: includeNotes,
-              onChanged: selected == null
-                  ? (v) => setState(() => includeNotes = v ?? false)
-                  : null,
-              title: const Text('Include text boxes, footnotes and endnotes'),
-            ),
+            if (selected == null)
+              CheckboxListTile(
+                key: const Key('word-count-include-notes'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: includeNotes,
+                onChanged: (v) => setState(() => includeNotes = v ?? false),
+                title: const Text('Include text boxes, footnotes and endnotes'),
+              ),
           ],
         ),
       ),

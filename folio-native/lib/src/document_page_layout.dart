@@ -151,6 +151,25 @@ class PagePlacement {
   ]);
   double get height => to - from;
   late final String text = _block.fragmentText(from, to);
+
+  /// First UTF-16 editor position inside this fragment. List labels occupy
+  /// no editor space. Fields and note marks occupy exactly one position,
+  /// even when they paint as several characters.
+  int? get paragraphOffset {
+    if (!_block.paragraph) return null;
+    final painted = from == 0 ? _block.textStart : _block.consumedText(from);
+    var offset = painted;
+    for (final span in _block.generatedText) {
+      if (painted < span.start) break;
+      if (painted < span.end) {
+        offset -= painted - span.start;
+        break;
+      }
+      offset -= span.end - span.start - span.editorLength;
+    }
+    return offset;
+  }
+
   void paint(Canvas canvas) {
     canvas.save();
     canvas.clipRect(Rect.fromLTWH(offset.dx, offset.dy, _block.width, height));
@@ -264,6 +283,7 @@ class _MeasuredBlock {
   final Map properties;
   final bool paragraph;
   final int textStart;
+  final List<({int start, int end, int editorLength})> generatedText;
   final List<double> rowBoundaries;
   final int headerRows;
   final _TableGeometry? tableGeometry;
@@ -277,6 +297,7 @@ class _MeasuredBlock {
     this.properties = const {},
     this.paragraph = false,
     this.textStart = 0,
+    this.generatedText = const [],
     this.rowBoundaries = const [],
     this.headerRows = 0,
     this.tableGeometry,
@@ -807,9 +828,11 @@ class _PageFlow {
     final manualBreaks = <({int offset, String kind})>[];
     final pictures = <({String src, Size size})>[];
     final available0 = math.max(1.0, width - left - right);
+    final generated = <({int start, int end, int editorLength})>[];
     final label = labels[block];
     if (label != null && label.isNotEmpty) {
       final value = '$label ';
+      generated.add((start: 0, end: value.length, editorLength: 0));
       if (textStart < value.length) {
         spans.add(TextSpan(text: value.substring(textStart)));
       }
@@ -875,6 +898,11 @@ class _PageFlow {
       if (n['type'] == 'noteRef') {
         // A note reference shows its mark, raised and smaller.
         final mark = noteMarks[n] ?? '*';
+        generated.add((
+          start: position,
+          end: position + mark.length,
+          editorLength: 1,
+        ));
         if (position + mark.length > textStart) {
           spans.add(
             TextSpan(
@@ -904,6 +932,13 @@ class _PageFlow {
             kind: n['attrs']['breakType'] as String,
           ));
         }
+      }
+      if (n['type'] == 'pageField') {
+        generated.add((
+          start: position,
+          end: position + value.length,
+          editorLength: 1,
+        ));
       }
       if (n['type'] == 'pageField' && position + value.length > textStart) {
         sites.add((
@@ -1000,6 +1035,7 @@ class _PageFlow {
       forceBreaks: forced,
       paragraph: true,
       textStart: textStart,
+      generatedText: generated,
     );
   }
 

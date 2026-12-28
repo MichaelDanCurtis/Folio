@@ -3066,12 +3066,7 @@ impl Core {
                     }
                 }
             }
-            "documentNotesText" => crate::docx_note_text::read(
-                self.workspace["officeDocument"]["packageId"]
-                    .as_str()
-                    .and_then(|id| self.packages.get(id))
-                    .map(AsRef::as_ref),
-            ),
+            "documentNotesText" => Ok(crate::docx_note_text::read(&self.workspace["document"])),
             "documentStyles" => {
                 let catalog = self.workspace["document"]["attrs"]
                     .get(crate::docx_styles::KEY)

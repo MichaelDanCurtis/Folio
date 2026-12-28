@@ -108,12 +108,14 @@ class DocumentPageFrame extends StatefulWidget {
 
   /// The zoom (1 is 100%), and the viewport size for fitting zooms.
   final double zoom;
+  final bool draft;
   final ValueChanged<Size>? onViewport;
   const DocumentPageFrame({
     super.key,
     required this.geometry,
     required this.child,
     this.zoom = 1,
+    this.draft = false,
     this.onViewport,
   });
   @override
@@ -130,11 +132,13 @@ class _DocumentPageFrameState extends State<DocumentPageFrame> {
 
   @override
   Widget build(BuildContext context) => ColoredBox(
-    color: const Color(0xffe8ebef),
+    color: widget.draft ? Colors.white : const Color(0xffe8ebef),
     child: LayoutBuilder(
       builder: (context, viewport) {
         widget.onViewport?.call(viewport.biggest);
-        final width = widget.geometry.width * widget.zoom;
+        final width = widget.draft
+            ? math.max(1.0, viewport.maxWidth - 48)
+            : widget.geometry.width * widget.zoom;
         return Scrollbar(
           controller: horizontal,
           thumbVisibility: width + 48 > viewport.maxWidth,
@@ -153,24 +157,34 @@ class _DocumentPageFrameState extends State<DocumentPageFrame> {
                     scale: widget.zoom,
                     child: Container(
                       key: const Key('document-paper'),
-                      width: widget.geometry.width,
+                      width: widget.draft
+                          ? width / widget.zoom
+                          : widget.geometry.width,
                       constraints: BoxConstraints(
-                        minHeight: widget.geometry.height,
+                        minHeight: widget.draft ? 0 : widget.geometry.height,
                       ),
-                      padding: widget.geometry.margins,
-                      foregroundDecoration: BoxDecoration(
-                        border: Border.all(color: const Color(0xffd1d5da)),
-                      ),
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Color(0x14000000),
-                            blurRadius: 8,
-                            offset: Offset(0, 2),
-                          ),
-                        ],
-                      ),
+                      padding: widget.draft
+                          ? EdgeInsets.zero
+                          : widget.geometry.margins,
+                      foregroundDecoration: widget.draft
+                          ? null
+                          : BoxDecoration(
+                              border: Border.all(
+                                color: const Color(0xffd1d5da),
+                              ),
+                            ),
+                      decoration: widget.draft
+                          ? null
+                          : const BoxDecoration(
+                              color: Colors.white,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Color(0x14000000),
+                                  blurRadius: 8,
+                                  offset: Offset(0, 2),
+                                ),
+                              ],
+                            ),
                       child: widget.child,
                     ),
                   ),

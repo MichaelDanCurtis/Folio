@@ -291,7 +291,11 @@ fn read_only_shapes_choose_one_text_representation_and_retain_all_original_branc
         "Start\n500\tUSD\nBudget\n240\tUSD\nBudget\nEnd\nPlan"
     );
     assert_eq!(
-        crate::docx_note_text::read(Some(&p)).unwrap()["textBoxes"],
+        before["content"][0]["attrs"]["bodyParagraphs"],
+        json!(["StartEnd"])
+    );
+    assert_eq!(
+        crate::docx_note_text::read(&before)["textBoxes"],
         json!(["500\tUSD\nBudget", "240\tUSD\nBudget"])
     );
     let mut after = before.clone();
