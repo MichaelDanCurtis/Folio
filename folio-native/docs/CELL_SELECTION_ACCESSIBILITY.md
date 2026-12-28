@@ -48,3 +48,7 @@ transitions, row/column headings, large virtualized ranges and actual Word/Excel
 comparison still require qualification. The separate native Export focus issue
 is not claimed fixed by this selection change. Package-specific native evidence
 belongs in VALIDATION.md.
+
+## Mac selection notifications
+
+The [keyboard check](NATIVE_CHECKS_2026-12.md#keyboard-navigation-and-accessibility) captured five exact selection notifications from the packaged app. On macOS the accessible group label changed on arrow movement without a reliable live-region event. Folio now coalesces movement and sends a direct announcement when supported. Other hosts keep the live region. The [widget tests](../test/workspace_focus_test.dart) cover rapid selection changes and loss of focus. This leaves VoiceOver task testing and native custom actions open.

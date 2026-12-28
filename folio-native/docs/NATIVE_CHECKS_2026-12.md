@@ -140,3 +140,14 @@ python3 scripts/verification/verify_document_status.py "release/workbook-verific
 ```
 
 A second build with synchronous mouse correction used ZIP SHA-256 `b5ee1afb9f4f177ca0bf19ed632619552e6d26379601e95561e9c3aff8400c1e`. Reopen the saved report, right-click Harbor in the heading and select Harbour. Undo restored Harbor at revision 5. Redo and Save produced `Corrected heading.docx` at revision 6. The independent reader verified both UK spellings and the SDK found no errors. Quit returned the Folio process count to zero.
+
+## Keyboard navigation and accessibility
+
+On 28 December UTC, the 0.82.0 Mac preview built from the sources in `98581ed` opened a disposable **Navigation check** workspace. One instance ran throughout. The [keyboard guide](KEYBOARD_ACCESS.md) describes the controls.
+
+- The selected word “budget” stayed selected while F10 and Down reached Bold. Enter changed the report once. Word Count reported one word and six characters. F6 stayed in that dialog. Undo restored the text style. A draft in the assistant remained unsent when focus returned to the editor.
+- The name box selected Budget A2:A3. Values 450 and 150 gave an average of 300 and a sum of 600. Extending to A4 included the sum formula. Shift+F10 opened the cell menu. The status menu added Maximum and reported 600 across the three cells. The Formulas tab exposed Formula inspector.
+- A4 contained `=SUM(A2:A3)`. Editing to `=SUM(A2:A3)+25` and leaving with F6 moved focus to Budget and changed revision 2 to 3. The displayed result was 625. Undo restored 600 at revision 4. Shift+Space and Shift+F10 opened the whole-row menu. Cancel in the Quit prompt returned to the same window. F1 worked, a second Quit asked again, and discarding the fixture exited with zero processes and no engine warning.
+- The Mac accessibility snapshots contained 73 named application buttons on document Home, 65 on worksheet Home and 71 on Formulas. The count excludes the three system window controls. Zoom reported 100%. The focused formula field exposed its text. The grid sent five [verified announcement payloads](../scripts/verification/verify_grid_announcements.swift) for A3, A4, A3:A4, A2:A4 and the return to the grid. The preview alone exposed its accessibility tree. VoiceOver and global settings were left alone.
+
+Local evidence under `release/workbook-verification/Keyboard access` includes 16 screenshots, 13 Mac accessibility snapshots, the notification log, [readback](../scripts/verification/verify_workspace_focus.py) and checksums. To replay the announcement check, compile the Swift script with `swiftc`, pass the packaged preview PID and follow the six keystrokes at the top of the script while Mac accessibility is active. The test checks the exact values on a synthetic Budget sheet. The broader D04 command audit, VoiceOver speech and custom-action delivery remain open.

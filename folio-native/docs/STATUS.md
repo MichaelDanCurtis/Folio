@@ -15,7 +15,7 @@ States are defined in [status/README](status/README.md). `test/status_register_t
 | D01 | [Desktop application, windows and Office-like interaction](status/desktop.md#d01-desktop-application-windows-and-office-like-interaction) | 5 | 0 | 0 | 8 | 0 | 0 | 13 |
 | D02 | [Files: new, open, save, recent, templates, autosave and recovery](status/desktop.md#d02-files-new-open-save-recent-templates-autosave-and-recovery) | 4 | 0 | 3 | 10 | 0 | 0 | 17 |
 | D03 | [Clipboard, drag and drop, undo/redo and shortcuts](status/desktop.md#d03-clipboard-drag-and-drop-undoredo-and-shortcuts) | 2 | 0 | 2 | 6 | 0 | 0 | 10 |
-| D04 | [Accessibility, zoom and localization](status/desktop.md#d04-accessibility-zoom-and-localization) | 9 | 0 | 2 | 0 | 0 | 0 | 11 |
+| D04 | [Accessibility, zoom and localization](status/desktop.md#d04-accessibility-zoom-and-localization) | 8 | 0 | 2 | 1 | 0 | 0 | 11 |
 | D05 | [Printing, page setup and PDF](status/desktop.md#d05-printing-page-setup-and-pdf) | 4 | 0 | 0 | 3 | 0 | 0 | 7 |
 | D06 | [Security, protection, encryption and trusted automation](status/desktop.md#d06-security-protection-encryption-and-trusted-automation) | 5 | 0 | 2 | 0 | 0 | 0 | 7 |
 | D07 | [Collaboration, sharing and conflict recovery](status/desktop.md#d07-collaboration-sharing-and-conflict-recovery) | 3 | 0 | 2 | 0 | 0 | 0 | 5 |
@@ -58,16 +58,16 @@ States are defined in [status/README](status/README.md). `test/status_register_t
 | X17 | [Workbook format fidelity](status/excel.md#x17-workbook-format-fidelity) | 4 | 0 | 7 | 2 | 0 | 0 | 13 |
 | X18 | [Page setup, printing and PDF for workbooks](status/excel.md#x18-page-setup-printing-and-pdf-for-workbooks) | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
 | X19 | [Scale and resource limits](status/excel.md#x19-scale-and-resource-limits) | 4 | 0 | 1 | 1 | 0 | 0 | 6 |
-| **All** | | **198** | **2** | **87** | **120** | **0** | **0** | **407** |
+| **All** | | **197** | **2** | **87** | **121** | **0** | **0** | **407** |
 
 ### M1 daily report and budget
 
 | State | Requirements |
 |---|---:|
-| Specified | 4 |
+| Specified | 3 |
 | Implemented | 0 |
 | Automated verified | 52 |
-| Native verified | 81 |
+| Native verified | 82 |
 | Office compared | 0 |
 | Accepted | 0 |
 | **Total** | **137** |
@@ -83,13 +83,13 @@ Ordered by what blocks the M1 daily-workflow scenario (ROADMAP §6) first, then 
 |---:|---|---|---|---|---|
 | 1 | Capture reference Office builds, exchange the [report and budget](DAILY_WORKFLOW.md) in Word and Excel, and compare layout and interaction. The SDK-edited copies now reopen and recalculate in Folio. | [Office baseline](status/OFFICE_BASELINE.md), [corpus](status/CORPUS.md) | S | High | Licensed Office installations |
 | 2 | [18 of 23,120 formulas differ across two workbooks](status/CORPUS.md#office-created-corpus-real-files). Review 16 malformed expressions in Formulas → Error Checking. The two circular results now fall within the workbook tolerance. Compare iteration order in Excel. | X08.08, X08.11, X08.03 | M | Medium | Excel baseline for ambiguous cases |
-| 3 | [Document status, counts, zoom and formatting marks](NATIVE_CHECKS_2026-12.md#document-status-and-proofing) now have packaged Mac evidence. Check focus, keyboard access and VoiceOver across both editors. | D04.01, D04.03 | M | High | The packaged Mac build |
+| 3 | [Daily keyboard navigation](KEYBOARD_ACCESS.md) and [grid announcements](NATIVE_CHECKS_2026-12.md#keyboard-navigation-and-accessibility) have Mac evidence. Test the same tasks with VoiceOver. | D04.02, D04.03 | M | High | The packaged Mac build |
 | 4 | [Workbook editing](../../docs/superpowers/plans/2026-09-25-m1-workbook-editing-essentials.md) has Mac checks for [duplicates](WORKSHEET_COPIES.md), [transfers](SHEET_TRANSFERS.md), cross-tab pointing and [cell formatting](CELL_FORMATS.md). Extend range limits and compare formatting in Excel. | X03.06, X03.12, X01.06, X04.07, X04.08 | M | High | Excel reference and large-range editing |
 | 5 | Compare [formatted document and table exchange](DOCUMENT_CLIPBOARD.md) with Word and Excel. The Mac checks cover HTML, RTF, TSV and plain text. | D03.05, X01.11 | L | Medium | Office comparison |
 | 6 | Continue the [document editing checks](../../docs/superpowers/plans/2026-09-26-document-editing-essentials.md) with Home commands, links, table resizing and Format Painter. | W01.13, W01.14, W07.06, D03.10, X04.12 | S | High | The packaged Mac build |
 | 7 | Pictures in documents: inline pictures render and insert ([plan](../../docs/superpowers/plans/2026-09-26-document-pictures.md)). Left: floating pictures (risk R1), pictures in tables and headers, paste and drag, native checks | W08.01–W08.02 | S | Medium | Risk R1 for floating pictures |
 | 8 | [Edit and calculation measurements](PERFORMANCE_BASELINE.md) are recorded on Apple silicon. Measure first paint, keystroke to screen, application open/save and memory on the reference configuration. | D09.01–D09.03, D09.05–D09.07 | S | High | The Mac |
-| 9 | Keyboard and VoiceOver audit of the daily workflow | D04.01–D04.03 | M | Medium | The Mac |
+| 9 | Audit the remaining commands and dialog order using the [keyboard guide](KEYBOARD_ACCESS.md) | D04.01 | M | Medium | The Mac |
 | 10 | Compatibility matrix and the pre-save impact report: built and automated-verified ([plan](../../docs/superpowers/plans/2026-09-26-compatibility-report.md), [matrix](status/COMPATIBILITY.md)). Left: Office comparison of the Verified rows, native checks | W16.09, X17.09, D02.17 | S | High | Office baseline (rank 1) |
 | 11 | Proofing accuracy corpus and measurement (ROADMAP §5) | W12.01, W12.04 | L | Medium | Human-reviewed corpus |
 | 12 | [Connected report](ASSISTANT_REVIEW.md) now covers a live selection, calculated effects, Apply and Undo. Stop, reconnect and grammar pass on the signed-in account. Verify first login and native review. | D10.01–D10.05 | M | Medium | Live provider runs |
@@ -135,6 +135,7 @@ ROADMAP §7 asks for the highest-risk dependencies to be evaluated early. "Evalu
 
 | Date | Change |
 |---|---|
+| 2026-12-28 | [Daily keyboard workflow](KEYBOARD_ACCESS.md) moved D04.01 to Native verified for the paths exercised. D04.02 has [Mac notification evidence](NATIVE_CHECKS_2026-12.md#keyboard-navigation-and-accessibility). Custom actions and VoiceOver still need checks. |
 | 2026-12-28 | [Document navigation and counts](DOCUMENT_STATUS.md) and the [packaged Mac check](NATIVE_CHECKS_2026-12.md#document-status-and-proofing) moved D01.05, W12.09, W17.02 and W17.07 to Native verified. Draft is part of W17.04. Three other modes remain open. |
 | 2026-12-28 | The [first complete Linux branch run](https://github.com/MichaelDanCurtis/Folio/actions/runs/52203599972) passed 600 Rust and 583 Flutter tests. D08.06 remains Automated verified. |
 | 2026-12-28 | Reproduced and fixed the Linux file, menu and layout test failures. The [desktop checks](DESKTOP_TESTS.md) distinguish regular file writes, the simulated AppKit channel and native Mac probes. D02.04, D02.06 and D08.06 retain their existing states. |

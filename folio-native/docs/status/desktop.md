@@ -61,8 +61,8 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 
 | ID | Requirement | M | State | Evidence | Gap / next step |
 |---|---|---|---|---|---|
-| D04.01 | Every command reachable by keyboard with visible focus | M1 | Specified | — | No audit; partial evidence in D03.07 |
-| D04.02 | Cell and range selection announced to screen readers; custom cell actions | M1 | Automated verified | 0.76–0.77 ([CELL_SELECTION_ACCESSIBILITY](../CELL_SELECTION_ACCESSIBILITY.md), [CELL_ACTIONS](../CELL_ACTIONS.md)) | Native custom-action delivery; VoiceOver task test |
+| D04.01 | Every command reachable by keyboard with visible focus | M1 | Native verified | 0.82.0 [daily keyboard paths](../KEYBOARD_ACCESS.md) and [Mac check](../NATIVE_CHECKS_2026-12.md#keyboard-navigation-and-accessibility) | Audit remaining commands and dialog order in both editors |
+| D04.02 | Cell and range selection announced to screen readers; custom cell actions | M1 | Automated verified | 0.76–0.77 ([CELL_SELECTION_ACCESSIBILITY](../CELL_SELECTION_ACCESSIBILITY.md), [CELL_ACTIONS](../CELL_ACTIONS.md)) | [Mac announcements](../KEYBOARD_ACCESS.md) verified. Native custom-action delivery and VoiceOver task test remain |
 | D04.03 | VoiceOver task tests for the daily workflow in both editors | M1 | Specified | — | No formal audit |
 | D04.04 | NVDA task tests on Windows | M5 | Specified | — | Needs Windows build |
 | D04.05 | High contrast and increased-contrast modes | M2 | Specified | — | Not built |

@@ -1,5 +1,11 @@
 # Folio Native validation
 
+## Daily keyboard navigation and Mac announcements, 2026-12-28 UTC
+
+The [packaged check](docs/NATIVE_CHECKS_2026-12.md#keyboard-navigation-and-accessibility) covers daily D04.01 routes and five exact Mac selection events for D04.02. [Keyboard shortcuts](docs/KEYBOARD_ACCESS.md) include return to the editor, the context menu, formula entry and moving between files. The Mac Quit path now remembers an approved close across AppKit callbacks. Cancelling still requires a fresh decision. A second Quit from the test workspace exited without calling the stopped engine.
+
+Formatting and analysis were clean. The Mac and Linux Flutter suites each passed 594 tests with six opt-in skips, including the two sample workbooks enabled for this run. The Mac pasteboard, close, file and history menus, keyboard adapter, activation and termination checks passed. The [notification probe](scripts/verification/verify_grid_announcements.swift) and [snapshot reader](scripts/verification/verify_workspace_focus.py) verified the packaged fixture. VoiceOver, native custom actions, all-command coverage and Office comparison remain open.
+
 ## GitHub branch checks, 2026-12-28 UTC
 
 [Ubuntu 24.04 run 52203599972](https://github.com/MichaelDanCurtis/Folio/actions/runs/52203599972) on `a7e1bb1` succeeded. The job ran 600 Rust tests with nine ignored, the engine build, both format checks, Flutter analysis and 583 Flutter tests with eight skipped. The workflow runs Mac probes on pull requests and main. [Reproduction steps and scope](docs/DESKTOP_TESTS.md#hosted-checks).
