@@ -11,6 +11,27 @@ import 'package:folio_native/src/document_codec.dart';
 import 'package:folio_native/src/document_table_conversion_dialog.dart';
 import 'package:folio_native/src/document_tables.dart';
 
+/// Hold a dispatched Undo/Redo until the test observes it. A successful
+/// revision increment by another edit must never count as the shortcut.
+class _ConversionCore extends CoreBridge {
+  String? expected;
+  Completer<void>? release;
+  final history = <String>[];
+
+  @override
+  Future<T> transaction<T>(Future<T> Function(CoreCall dispatch) action) =>
+      super.transaction(
+        (dispatch) => action((request) async {
+          final op = request['op'];
+          if (op == 'undo' || op == 'redo') {
+            history.add(op as String);
+            if (op == expected) await release?.future;
+          }
+          return dispatch(request);
+        }),
+      );
+}
+
 void main() {
   testWidgets(
     'conversion preview, validation, cancel, Apply, Undo, persistence and DOCX export',
@@ -20,6 +41,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       late WorkspaceModel model;
+      late _ConversionCore core;
       late Directory folder;
       await tester.runAsync(() async {
         await CoreBridge.initialize();
@@ -27,7 +49,7 @@ void main() {
           '${Directory.systemTemp.path}/folio-word-conversion-tests',
         );
         await folder.create(recursive: true);
-        final core = CoreBridge();
+        core = _ConversionCore();
         await core.call({'op': 'new'});
         await core.call({
           'op': 'importOffice',
@@ -40,6 +62,21 @@ void main() {
         );
         await model.initialize();
       });
+      Future<void> waitFor(bool Function() ready) async {
+        final elapsed = Stopwatch()..start();
+        while (!ready() && elapsed.elapsed < const Duration(seconds: 15)) {
+          await tester.pump(const Duration(milliseconds: 20));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+        }
+        expect(
+          ready(),
+          isTrue,
+          reason: 'The document operation did not finish',
+        );
+      }
+
       Future<void> drive(Future<void> Function() action) async {
         var done = false;
         Object? error;
@@ -52,12 +89,7 @@ void main() {
             },
           ),
         );
-        for (var i = 0; i < 500 && !done; i++) {
-          await tester.pump(const Duration(milliseconds: 20));
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
-        }
+        await waitFor(() => done);
         if (error != null) throw error!;
         expect(done, isTrue);
         await tester.pumpAndSettle();
@@ -141,18 +173,27 @@ void main() {
       );
       Future<void> historyKey(bool redo) async {
         final previous = model.revision;
+        final count = core.history.length;
+        final op = redo ? 'redo' : 'undo';
+        core.expected = op;
+        core.release = Completer<void>();
         await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
         if (redo) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
         await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
         if (redo) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-        for (var i = 0; i < 100 && model.revision == previous; i++) {
-          await tester.pump(const Duration(milliseconds: 20));
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
+        try {
+          await waitFor(() => core.history.length > count);
+          expect(core.history.last, op);
+          expect(model.revision, previous);
+        } finally {
+          core.release!.complete();
+          core.expected = null;
         }
-        await tester.pumpAndSettle();
+        // The key dispatches synchronously, but the pending history queue
+        // includes real filesystem and native engine work on the host.
+        await drive(screen.flush);
+        expect(core.history.skip(count), [op]);
         expect(
           model.revision,
           previous + 1,
