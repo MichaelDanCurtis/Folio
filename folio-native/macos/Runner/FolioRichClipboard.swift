@@ -25,7 +25,7 @@ enum FolioRichClipboard {
   private static func attributes(_ run: [String: Any]) -> [NSAttributedString.Key: Any] {
     var result = [NSAttributedString.Key: Any]()
     let points = CGFloat((run["size"] as? NSNumber)?.doubleValue ?? 11)
-    let size = points.isFinite && (1...400).contains(points) ? points : 11
+    let size = points.isFinite && (1...1638).contains(points) ? points : 11
     let family = run["font"] as? String ?? "Aptos"
     let manager = NSFontManager.shared
     var font = manager.font(withFamily: family, traits: [], weight: 5, size: size)
@@ -36,7 +36,7 @@ enum FolioRichClipboard {
     if run["underline"] as? Bool == true { result[.underlineStyle] = NSUnderlineStyle.single.rawValue }
     if run["strike"] as? Bool == true { result[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
     result[.foregroundColor] = color(run["color"])
-    result[.backgroundColor] = color(run["background"])
+    result[.backgroundColor] = color(run["background"]) ?? color(run["wordShading"])
     if let href = run["link"] as? String, let url = URL(string: href),
        let scheme = url.scheme?.lowercased(), ["https", "http", "mailto"].contains(scheme) {
       result[.link] = url

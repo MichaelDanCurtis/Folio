@@ -17,6 +17,8 @@ import 'document_page_setup.dart';
 import 'document_revisions.dart';
 import 'document_named_styles.dart';
 import 'document_text_style.dart';
+import 'document_highlighter.dart';
+import 'document_run_format.dart';
 import 'document_paragraph_format.dart';
 import 'document_paragraph_dialog.dart';
 import 'draft_text_field.dart';
@@ -184,11 +186,20 @@ class DocumentViewState extends State<DocumentView> {
 
   bool _explicitPainter = false;
   int? _paintPointer;
+  String? _ink;
+  bool get _painting => painter != null || _ink != null;
+  void _useHighlighter(String? ink) {
+    setState(() {
+      _forgetPainter();
+      _ink = ink;
+    });
+    _focus.requestFocus();
+  }
 
   void startPainter({bool sticky = false, bool explicit = false}) {
     if (!controller.selection.isValid) return;
     setState(() {
-      _paintPointer = null;
+      _forgetPainter();
       painter = captureFormat(
         controller.document.toDelta(),
         controller.selection,
@@ -201,6 +212,7 @@ class DocumentViewState extends State<DocumentView> {
 
   void _forgetPainter() {
     painter = null;
+    _ink = null;
     painterSticky = false;
     _explicitPainter = false;
     _paintPointer = null;
@@ -214,13 +226,14 @@ class DocumentViewState extends State<DocumentView> {
   void _finishPaint(PointerUpEvent event) {
     if (event.pointer != _paintPointer) return;
     _paintPointer = null;
-    final format = painter;
+    final format = painter, ink = _ink;
     // Quill finishes the selection during pointer dispatch. Commit before
     // the next platform event so an immediate Undo targets this paint.
     scheduleMicrotask(() {
       if (mounted &&
-          format != null &&
+          _painting &&
           painter == format &&
+          _ink == ink &&
           _focus.hasFocus &&
           _paintPointer == null &&
           ModalRoute.of(context)?.isCurrent == true) {
@@ -231,6 +244,21 @@ class DocumentViewState extends State<DocumentView> {
 
   void _paintSelection() {
     final format = painter;
+    if (_ink case final ink?) {
+      final selection = controller.selection;
+      final target = selection.isCollapsed
+          ? wordAtCaret(documentText(controller.document.toDelta()), selection)
+          : selection;
+      if (target.isValid && !target.isCollapsed) {
+        applyRunProperty(
+          controller,
+          'background',
+          ink.isEmpty ? null : ink,
+          target: target,
+        );
+      }
+      return;
+    }
     if (format == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -1119,6 +1147,8 @@ class DocumentViewState extends State<DocumentView> {
               if (ribbon == 'Home')
                 DocumentTextToolbar(
                   controller: controller,
+                  activeInk: _ink,
+                  onInk: _useHighlighter,
                   focus: _focus,
                   styles: () =>
                       model?.workspace['document']?['attrs']?['wordStyles']
@@ -1284,6 +1314,12 @@ class DocumentViewState extends State<DocumentView> {
             ],
           ),
         ).inWorkspacePane(WorkspacePane.commands),
+        if (_ink case final ink?)
+          HighlightBar(
+            key: const Key('document-highlight-status'),
+            ink: ink,
+            onStop: stopPainter,
+          ).inWorkspacePane(WorkspacePane.commands),
         if (painter != null)
           PainterBar(
             key: const Key('document-painter-status'),
@@ -1305,7 +1341,7 @@ class DocumentViewState extends State<DocumentView> {
                 children: [
                   Listener(
                     onPointerDown: (event) {
-                      if (painter == null || _explicitPainter) return;
+                      if (!_painting || _explicitPainter) return;
                       if (event.buttons == kPrimaryMouseButton) {
                         _paintPointer = event.pointer;
                       } else {
@@ -1341,6 +1377,18 @@ class DocumentViewState extends State<DocumentView> {
                 // Our vendored Quill forwards custom shortcuts before its editor bindings.
                 // ignore: experimental_member_use
                 onKeyPressed: (event, _) {
+                  if (event is KeyDownEvent &&
+                      event.logicalKey == LogicalKeyboardKey.escape) {
+                    final raw = _editorKey.currentState;
+                    if (raw?.selectionOverlay?.toolbar != null) {
+                      raw!.hideToolbar();
+                      return KeyEventResult.handled;
+                    }
+                    if (_painting) {
+                      stopPainter();
+                      return KeyEventResult.handled;
+                    }
+                  }
                   final command = painterCommand(event);
                   if (command != null) {
                     if (event is KeyDownEvent) {
@@ -1423,12 +1471,6 @@ class DocumentViewState extends State<DocumentView> {
                   ...linkShortcuts,
                   ...documentZoomShortcuts,
                   ...formattingMarkShortcuts,
-                  // Not Quill's own const Escape activator, which would
-                  // replace this entry when the shortcut maps merge.
-                  const SingleActivator(
-                    LogicalKeyboardKey.escape,
-                    includeRepeats: false,
-                  ): const CancelFormatPainter(),
                   const SingleActivator(LogicalKeyboardKey.keyZ, meta: true):
                       const UndoWorkspace(),
                   const SingleActivator(
@@ -1447,7 +1489,6 @@ class DocumentViewState extends State<DocumentView> {
                     },
                   ),
                   ...documentMarkActions(controller, _focus),
-                  CancelFormatPainter: _CancelPainterAction(this),
                   ToggleFormattingMarks: CallbackAction<ToggleFormattingMarks>(
                     onInvoke: (_) {
                       toggleMarks();
@@ -1485,21 +1526,6 @@ class DocumentViewState extends State<DocumentView> {
         ),
       ],
     );
-  }
-}
-
-/// Esc turns the painter off; otherwise it passes through.
-class _CancelPainterAction extends Action<CancelFormatPainter> {
-  final DocumentViewState view;
-  _CancelPainterAction(this.view);
-  @override
-  bool isEnabled(CancelFormatPainter intent) => view.painter != null;
-  @override
-  bool consumesKey(CancelFormatPainter intent) => view.painter != null;
-  @override
-  Object? invoke(CancelFormatPainter intent) {
-    view.stopPainter();
-    return null;
   }
 }
 

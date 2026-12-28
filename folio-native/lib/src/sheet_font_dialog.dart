@@ -1,9 +1,9 @@
 import 'command_buttons.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'draft_text_field.dart';
 import 'sheet_font.dart';
+import 'editor_font_catalog.dart';
 
 class _CharacterSelectorController extends TextEditingController {
   _CharacterSelectorController(String text) : super(text: text);
@@ -54,7 +54,6 @@ class SheetFontDialog extends StatefulWidget {
 }
 
 class _SheetFontDialogState extends State<SheetFontDialog> {
-  static const _channel = MethodChannel('folio/fonts');
   static const underlines = {
     'none': 'None',
     'single': 'Single',
@@ -96,18 +95,7 @@ class _SheetFontDialogState extends State<SheetFontDialog> {
   late final color = TextEditingController(
     text: common['color'] as String? ?? '',
   );
-  List<String> families = [
-    'Aptos',
-    'Arial',
-    'Calibri',
-    'Cambria',
-    'Courier New',
-    'Georgia',
-    'Helvetica',
-    'Menlo',
-    'Times New Roman',
-    'Verdana',
-  ];
+  List<String> families = defaultFontFamilies;
   bool installedCatalog = false;
   String? error;
   @override
@@ -167,18 +155,12 @@ class _SheetFontDialogState extends State<SheetFontDialog> {
   }
 
   Future<void> loadFonts() async {
-    try {
-      final list = await _channel.invokeListMethod<String>('families');
-      if (mounted && list != null && list.isNotEmpty) {
-        setState(() {
-          families = list;
-          installedCatalog = true;
-        });
-      }
-    } on MissingPluginException {
-      /* Other hosts retain editable family names. */
-    } on PlatformException {
-      /* A font name remains usable for portable files. */
+    final list = await installedFontFamilies();
+    if (mounted && list != null) {
+      setState(() {
+        families = list;
+        installedCatalog = true;
+      });
     }
   }
 

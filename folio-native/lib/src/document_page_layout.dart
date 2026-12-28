@@ -855,13 +855,14 @@ class _PageFlow {
         }
         if (type == 'textStyle') {
           attrs['size'] = a['fontSize'];
+          attrs['wordShading'] = a['shading'];
           style = style.copyWith(
             fontFamily: a['fontFamily'] as String?,
             color: wordTextColor(a['color']),
           );
         }
         if (type == 'highlight') {
-          style = style.copyWith(backgroundColor: wordTextColor(a['color']));
+          attrs['background'] = a['color'];
         }
         if (type == 'link') {
           attrs['link'] = a['href'];

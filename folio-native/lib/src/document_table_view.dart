@@ -259,10 +259,6 @@ class DocumentBlockContent extends StatelessWidget {
               fontFamily: a?['fontFamily'],
               color: color(a?['color']),
             );
-          case 'highlight':
-            style = style.copyWith(
-              backgroundColor: color(mark['attrs']?['color']),
-            );
           case 'link':
             style = style.copyWith(
               color: const Color(0xff185abd),
@@ -277,6 +273,10 @@ class DocumentBlockContent extends StatelessWidget {
         }
         if (mark['type'] == 'textStyle' && mark['attrs']?['fontSize'] != null) {
           direct['size'] = mark['attrs']['fontSize'];
+          direct['wordShading'] = mark['attrs']['shading'];
+        }
+        if (mark['type'] == 'highlight') {
+          direct['background'] = mark['attrs']?['color'];
         }
         if (mark['type'] == 'link') direct['link'] = mark['attrs']?['href'];
       }

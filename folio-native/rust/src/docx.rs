@@ -369,21 +369,24 @@ pub(crate) fn read_block(
             {
                 ts.insert("fontFamily".into(), json!(f));
             }
-            if !ts.is_empty() {
-                marks.push(json!({"type":"textStyle","attrs":ts}));
-            }
+            // Word allows a highlight over text shading. Keep the two
+            // layers separate so removing a highlight reveals the fill.
             if let Some(color) = rp
                 .and_then(|p| child(p, "shd"))
                 .and_then(|n| attr(n, "fill"))
                 .filter(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit()))
             {
-                marks.push(json!({"type":"highlight","attrs":{"color":format!("#{color}")}}));
+                ts.insert("shading".into(), json!(format!("#{color}")));
+            }
+            if !ts.is_empty() {
+                marks.push(json!({"type":"textStyle","attrs":ts}));
             }
             if let Some(color) = rp
                 .and_then(|p| child(p, "highlight"))
                 .and_then(|n| attr(n, "val"))
+                .and_then(highlight_color)
             {
-                marks.push(json!({"type":"highlight","attrs":{"color":highlight_color(color)}}));
+                marks.push(json!({"type":"highlight","attrs":{"color":color}}));
             }
             if let Some(link) = run
                 .ancestors()
@@ -874,17 +877,24 @@ fn write_inline(n: &Value, links: &HashMap<String, String>) -> String {
                     add(tag, format!("<w:{tag} w:val=\"{val}\"/>"));
                 }
                 "highlight" => {
-                    if let Some(c) = m["attrs"]["color"].as_str() {
-                        add(
-                            "shd",
-                            format!(
-                                "<w:shd w:val=\"clear\" w:fill=\"{}\"/>",
-                                esc(c.trim_start_matches('#'))
-                            ),
-                        );
+                    if let Some(color) = m["attrs"]["color"].as_str() {
+                        let hex = color.trim_start_matches('#');
+                        if let Some((name, _)) = HIGHLIGHTS
+                            .iter()
+                            .find(|(_, rgb)| rgb[1..].eq_ignore_ascii_case(hex))
+                        {
+                            add("highlight", format!("<w:highlight w:val=\"{name}\"/>"));
+                        } else if let Some(shading) = run_shading(hex) {
+                            // Previous Folio files and pasted HTML can have
+                            // arbitrary RGB highlights. Word needs shading.
+                            add("shd", shading);
+                        }
                     }
                 }
                 "textStyle" => {
+                    if let Some(shading) = m["attrs"]["shading"].as_str().and_then(run_shading) {
+                        add("shd", shading);
+                    }
                     if let Some(c) = m["attrs"]["color"].as_str() {
                         add(
                             "color",
@@ -892,9 +902,13 @@ fn write_inline(n: &Value, links: &HashMap<String, String>) -> String {
                         );
                     }
                     if let Some(s) = m["attrs"]["fontSize"].as_f64().or_else(|| {
-                        m["attrs"]["fontSize"]
-                            .as_str()
-                            .and_then(|s| s.parse::<f64>().ok())
+                        // Match the pixel sizes used by older Folio menus.
+                        match m["attrs"]["fontSize"].as_str()? {
+                            "small" => Some(7.5),
+                            "large" => Some(13.5),
+                            "huge" => Some(16.5),
+                            other => other.parse::<f64>().ok(),
+                        }
                     }) {
                         add(
                             "sz",
@@ -1119,6 +1133,57 @@ mod tests {
     }
 
     #[test]
+    fn old_size_menu_labels_export_at_their_visible_point_sizes() {
+        for (label, points) in [("small", 7.5), ("large", 13.5), ("huge", 16.5)] {
+            let doc = json!({"type":"doc","content":[{"type":"paragraph","content":[
+                {"type":"text","text":"Size","marks":[
+                    {"type":"textStyle","attrs":{"fontSize":label}}
+                ]}
+            ]}]});
+            let pkg = Package::from_bytes(export(&doc, None, None).unwrap()).unwrap();
+            let saved = import(&pkg).unwrap().0;
+            assert_eq!(
+                saved["content"][0]["content"][0]["marks"][0]["attrs"]["fontSize"],
+                points
+            );
+        }
+    }
+
+    #[test]
+    fn named_highlights_and_independent_run_shading_are_reversible() {
+        for (name, rgb) in HIGHLIGHTS {
+            let doc = json!({"type":"doc","content":[{"type":"paragraph","content":[
+                {"type":"text","text":"Plan","marks":[
+                    {"type":"textStyle","attrs":{"fontSize":13.5,"shading":"#FFFF00"}},
+                    {"type":"highlight","attrs":{"color":rgb}},
+                    {"type":"underline"}
+                ]}
+            ]}]});
+            let pkg = Package::from_bytes(export(&doc, None, None).unwrap()).unwrap();
+            let xml = pkg.text("word/document.xml").unwrap();
+            let expected = format!(
+                r#"<w:sz w:val="27"/><w:highlight w:val="{name}"/><w:u w:val="single"/><w:shd w:val="clear" w:fill="FFFF00"/>"#
+            );
+            assert!(xml.contains(&expected), "{name}: {xml}");
+            let mut edited = import(&pkg).unwrap().0;
+            let run = &mut edited["content"][0]["content"][0];
+            let marks = run["marks"].as_array_mut().unwrap();
+            assert!(marks
+                .iter()
+                .any(|m| m["type"] == "highlight" && m["attrs"]["color"] == rgb));
+            assert!(marks
+                .iter()
+                .any(|m| m["type"] == "textStyle" && m["attrs"]["shading"] == "#FFFF00"));
+            marks.retain(|m| m["type"] != "highlight");
+            let cleared = Package::from_bytes(export(&edited, None, None).unwrap()).unwrap();
+            let xml = cleared.text("word/document.xml").unwrap();
+            assert!(!xml.contains("w:highlight"));
+            assert!(xml.contains("w:fill=\"FFFF00\""));
+        }
+        assert_eq!(highlight_color("none"), None);
+    }
+
+    #[test]
     fn formatted_tabs_are_word_elements_and_round_trip_with_marks() {
         let doc = json!({"type":"doc","content":[{"type":"paragraph","content":[
             {"type":"text","text":"\tA\t\tB\t","marks":[{"type":"bold"},{"type":"link","attrs":{"href":"https://example.org"}}]}
@@ -1182,24 +1247,34 @@ mod tests {
     }
 }
 
-fn highlight_color(s: &str) -> String {
-    match s {
-        "yellow" => "#FFFF00",
-        "green" => "#00FF00",
-        "cyan" => "#00FFFF",
-        "magenta" => "#FF00FF",
-        "blue" => "#0000FF",
-        "red" => "#FF0000",
-        "darkBlue" => "#000080",
-        "darkCyan" => "#008080",
-        "darkGreen" => "#008000",
-        "darkMagenta" => "#800080",
-        "darkRed" => "#800000",
-        "darkYellow" => "#808000",
-        "darkGray" => "#808080",
-        "lightGray" => "#C0C0C0",
-        "black" => "#000000",
-        _ => "#FFFFFF",
-    }
-    .into()
+const HIGHLIGHTS: [(&str, &str); 16] = [
+    ("yellow", "#FFFF00"),
+    ("green", "#00FF00"),
+    ("cyan", "#00FFFF"),
+    ("magenta", "#FF00FF"),
+    ("blue", "#0000FF"),
+    ("red", "#FF0000"),
+    ("darkBlue", "#000080"),
+    ("darkCyan", "#008080"),
+    ("darkGreen", "#008000"),
+    ("darkMagenta", "#800080"),
+    ("darkRed", "#800000"),
+    ("darkYellow", "#808000"),
+    ("darkGray", "#808080"),
+    ("lightGray", "#C0C0C0"),
+    ("black", "#000000"),
+    ("white", "#FFFFFF"),
+];
+
+fn highlight_color(name: &str) -> Option<&'static str> {
+    HIGHLIGHTS
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, color)| *color)
+}
+
+fn run_shading(color: &str) -> Option<String> {
+    let hex = color.trim_start_matches('#');
+    (hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| format!("<w:shd w:val=\"clear\" w:fill=\"{hex}\"/>"))
 }

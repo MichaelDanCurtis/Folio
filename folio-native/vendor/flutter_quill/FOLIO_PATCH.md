@@ -116,3 +116,11 @@ Focused and real-workspace tests cover Shift+Enter, toolbar insertion, ordinary
 Enter input, paragraph/list identity, line/caret geometry, formatting, rich
 internal copy, Backspace, search/bookmarks, Apply/Cancel, history and recovery.
 Native IME, accessibility and external clipboard qualification remain pending.
+
+## Word text shading
+
+`Attribute.wordShading` is an inline string kept in the normal attribute registry and inline key set. The Folio codec uses it for the RGB fill of a Word run (`w:shd`). Quill's existing background attribute remains available for the foreground highlighter (`w:highlight`). Folio's inline renderer, table cells and page layout draw the highlight over the shading. Removing the highlight reveals the fill without replacing the text or removing its other marks.
+
+## First mouse drag
+
+`EditorTextSelectionGestureDetectorBuilder.onDragSelectionStart` takes the pointer kind from the drag. When a mouse drag beats the tap deadline the editor may have never received a tap. The null kind otherwise requests the touch toolbar after a primary mouse drag. The Mac and Linux tests in `test/document_run_format_test.dart` verify that the mouse selection remains available without a menu, and that a subsequent right click opens it.

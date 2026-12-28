@@ -315,6 +315,9 @@ class EditorTextSelectionGestureDetectorBuilder {
   ///  which triggers this callback.
   @protected
   void onDragSelectionStart(DragStartDetails details) {
+    // A quick primary drag can win the gesture before a tap records its
+    // pointer kind. Do not open the touch menu on the first mouse drag.
+    kind = details.kind ?? kind;
     renderEditor!.handleDragStart(details);
   }
 

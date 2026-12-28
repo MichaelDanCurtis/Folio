@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'document_ink.dart';
 import 'document_lists.dart';
 import 'package:dart_quill_delta/dart_quill_delta.dart';
 
@@ -115,7 +116,12 @@ Delta documentToDelta(Map document) {
                             k == 'value' &&
                             m['attrs']['value'] is bool) ||
                         (m['type'] == 'textStyle' &&
-                            ['fontFamily', 'fontSize', 'color'].contains(k)) ||
+                            [
+                              'fontFamily',
+                              'fontSize',
+                              'color',
+                              'shading',
+                            ].contains(k)) ||
                         (m['type'] == 'highlight' && k == 'color'),
                   ),
             ),
@@ -133,6 +139,7 @@ Delta documentToDelta(Map document) {
           for (final pair in {
             'fontFamily': 'font',
             'fontSize': 'size',
+            'shading': 'wordShading',
             'color': 'color',
           }.entries) {
             if (a[pair.key] != null) attrs[pair.value] = a[pair.key];
@@ -147,6 +154,7 @@ Delta documentToDelta(Map document) {
             ? mark['attrs']['href']
             : mark['attrs']?['value'] != false;
       }
+      normalizeTextBackground(attrs);
       if (child['type'] == 'hardBreak') {
         // An inline atom retains source metadata and cannot be confused with
         // a literal Unicode line separator in an imported text run.
@@ -387,6 +395,7 @@ List<Map<String, dynamic>> _readMarks(Map attrs) {
   for (final pair in {
     'font': 'fontFamily',
     'size': 'fontSize',
+    'wordShading': 'shading',
     'color': 'color',
   }.entries) {
     if (attrs[pair.key] != null) textStyle[pair.value] = attrs[pair.key];

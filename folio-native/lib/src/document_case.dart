@@ -158,6 +158,7 @@ const clearedCharacterAttributes = [
   'size',
   'color',
   'background',
+  'wordShading',
   'script',
 ];
 

@@ -6,6 +6,7 @@ import 'package:html/parser.dart' as html;
 
 import 'clipboard_table.dart';
 import 'document_codec.dart';
+import 'document_ink.dart';
 import 'document_links.dart';
 import 'document_tables.dart';
 
@@ -83,13 +84,14 @@ Map<String, dynamic> _marks(Map? source) {
   final family = source['font'];
   if (family is String && _family.hasMatch(family)) attrs['font'] = family;
   final size = num.tryParse('${source['size']}');
-  if (size != null && size.isFinite && size >= 1 && size <= 400) {
+  if (size != null && size.isFinite && size >= 1 && size <= 1638) {
     attrs['size'] = size;
   }
-  for (final key in ['color', 'background']) {
+  for (final key in ['color', 'background', 'wordShading']) {
     final color = _color(source[key]);
     if (color != null) attrs[key] = color;
   }
+  normalizeTextBackground(attrs);
   final link = _link(source['link']);
   if (link != null) attrs['link'] = link;
   return attrs;
@@ -106,11 +108,16 @@ String _span(String text, Map attrs) {
   if (attrs['link'] case final String url) {
     content = '<a href="${_escape(url)}">$content</a>';
   }
+  if (attrs['background'] case final String ink) {
+    content =
+        '<mark style="background-color:$ink;color:inherit">$content</mark>';
+  }
   final declarations = [
     if (attrs['font'] != null) "font-family:${_escape(attrs['font'])}",
     if (attrs['size'] != null) "font-size:${attrs['size']}pt",
     if (attrs['color'] != null) "color:${attrs['color']}",
-    if (attrs['background'] != null) "background-color:${attrs['background']}",
+    if (attrs['wordShading'] != null)
+      "background-color:${attrs['wordShading']}",
   ];
   if (declarations.isNotEmpty) {
     content = '<span style="${declarations.join(';')}">$content</span>';
@@ -308,10 +315,10 @@ Map<String, dynamic> _attributes(Element e, Map inherited) {
         next['underline'] = lower.contains('underline');
         next['strike'] = lower.contains('line-through');
       case 'color':
-        next['color'] = value;
+        if (lower != 'inherit') next['color'] = value;
       case 'background-color':
       case 'background':
-        next['background'] = value;
+        next[e.localName == 'mark' ? 'background' : 'wordShading'] = value;
       case 'font-family':
         next['font'] = value
             .split(',')

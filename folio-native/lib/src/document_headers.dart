@@ -303,12 +303,19 @@ class _DocumentHeadersState extends State<DocumentHeadersDialog> {
         : documentListLabels(active.editor.document.toDelta());
     final inactive =
         (variant == 'first' && !first) || (variant == 'even' && !even);
+    final short = MediaQuery.sizeOf(context).height < 760;
     return Dialog(
+      insetPadding: short
+          ? const EdgeInsets.symmetric(horizontal: 24, vertical: 12)
+          : null,
       child: SizedBox(
         width: 980,
         height: 740,
         child: Padding(
-          padding: const EdgeInsets.all(22),
+          padding: EdgeInsets.symmetric(
+            horizontal: 22,
+            vertical: short ? 12 : 22,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -316,7 +323,7 @@ class _DocumentHeadersState extends State<DocumentHeadersDialog> {
                 'Headers & footers',
                 style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
               ),
-              const SizedBox(height: 14),
+              SizedBox(height: short ? 6 : 14),
               if (value != null) ...[
                 Row(
                   children: [
@@ -383,73 +390,86 @@ class _DocumentHeadersState extends State<DocumentHeadersDialog> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 4,
-                  children: [
-                    SizedBox(
-                      width: 220,
-                      child: CheckboxListTile(
-                        key: const Key('header-link'),
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Link to Previous'),
-                        value: linked,
-                        onChanged: canEdit && section > 0
-                            ? (v) => setState(() => linked = v!)
-                            : null,
-                      ),
+                ConstrainedBox(
+                  // Reserve space for the text and its formatting controls
+                  // when narrow windows or large labels wrap the settings.
+                  constraints: BoxConstraints(maxHeight: short ? 126 : 172),
+                  child: SingleChildScrollView(
+                    primary: false,
+                    child: Wrap(
+                      spacing: 16,
+                      runSpacing: 4,
+                      children: [
+                        SizedBox(
+                          width: 220,
+                          child: CheckboxListTile(
+                            key: const Key('header-link'),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Link to Previous'),
+                            value: linked,
+                            onChanged: canEdit && section > 0
+                                ? (v) => setState(() => linked = v!)
+                                : null,
+                          ),
+                        ),
+                        SizedBox(
+                          width: 230,
+                          child: CheckboxListTile(
+                            key: const Key('header-first'),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Different first page'),
+                            value: first,
+                            onChanged: canEdit
+                                ? (v) => setState(() => first = v!)
+                                : null,
+                          ),
+                        ),
+                        SizedBox(
+                          width: 330,
+                          child: CheckboxListTile(
+                            key: const Key('header-even'),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Different odd and even pages'),
+                            subtitle: const Text(
+                              'Applies to the whole document',
+                            ),
+                            value: even,
+                            onChanged: canEdit
+                                ? (v) => setState(() => even = v!)
+                                : null,
+                          ),
+                        ),
+                        TextButton.icon(
+                          key: const Key('header-page-numbers'),
+                          icon: const Icon(
+                            Icons.format_list_numbered,
+                            size: 18,
+                          ),
+                          label: const Text('Page number format…'),
+                          onPressed: canEdit
+                              ? () async {
+                                  final result = await showDialog<Map>(
+                                    context: context,
+                                    builder: (_) => PageNumberFormatDialog(
+                                      initial: pageNumbering,
+                                      section: section,
+                                    ),
+                                  );
+                                  if (mounted && result != null) {
+                                    setState(
+                                      () => pageNumbering =
+                                          Map<String, dynamic>.from(result),
+                                    );
+                                  }
+                                }
+                              : null,
+                        ),
+                      ],
                     ),
-                    SizedBox(
-                      width: 230,
-                      child: CheckboxListTile(
-                        key: const Key('header-first'),
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Different first page'),
-                        value: first,
-                        onChanged: canEdit
-                            ? (v) => setState(() => first = v!)
-                            : null,
-                      ),
-                    ),
-                    SizedBox(
-                      width: 330,
-                      child: CheckboxListTile(
-                        key: const Key('header-even'),
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Different odd and even pages'),
-                        subtitle: const Text('Applies to the whole document'),
-                        value: even,
-                        onChanged: canEdit
-                            ? (v) => setState(() => even = v!)
-                            : null,
-                      ),
-                    ),
-                    TextButton.icon(
-                      key: const Key('header-page-numbers'),
-                      icon: const Icon(Icons.format_list_numbered, size: 18),
-                      label: const Text('Page number format…'),
-                      onPressed: canEdit
-                          ? () async {
-                              final result = await showDialog<Map>(
-                                context: context,
-                                builder: (_) => PageNumberFormatDialog(
-                                  initial: pageNumbering,
-                                  section: section,
-                                ),
-                              );
-                              if (mounted && result != null) {
-                                setState(
-                                  () => pageNumbering =
-                                      Map<String, dynamic>.from(result),
-                                );
-                              }
-                            }
-                          : null,
-                    ),
-                  ],
+                  ),
                 ),
                 Text(
                   linked && value['linked'] != true

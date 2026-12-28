@@ -231,6 +231,18 @@ Future<void> showKeyboardGuide(
               ('Ctrl+Alt+G', 'Go to a print page'),
               ('Ctrl+Shift+G', 'Open Word Count'),
               ('Shift+F3', 'Change text case'),
+              (
+                Theme.of(context).platform == TargetPlatform.macOS
+                    ? '⌘+Shift+. / ,'
+                    : 'Ctrl+Shift+. / ,',
+                'Grow or shrink text',
+              ),
+              (
+                Theme.of(context).platform == TargetPlatform.macOS
+                    ? '⌘+] / ['
+                    : 'Ctrl+] / [',
+                'Increase or decrease by one point',
+              ),
             ],
             ('F1', 'Open this guide'),
           ])

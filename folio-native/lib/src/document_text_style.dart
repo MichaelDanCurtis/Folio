@@ -1,5 +1,8 @@
 import 'command_buttons.dart';
 import 'document_case.dart';
+import 'document_font_controls.dart';
+import 'document_highlighter.dart';
+import 'document_run_format.dart';
 import 'document_fields.dart';
 import 'document_line_breaks.dart';
 import 'package:flutter/material.dart';
@@ -64,8 +67,11 @@ TextStyle directRunStyle(Map run, Map attrs, TextStyle base) {
       ? attrs['strike'] == true
       : run['strike'] == true ||
             (base.decoration?.contains(TextDecoration.lineThrough) ?? false);
-  final size = double.tryParse('${attrs['size']}');
+  final size = directPointSize(attrs['size']);
   return base.copyWith(
+    backgroundColor:
+        wordTextColor(attrs['background']) ??
+        wordTextColor(attrs['wordShading']),
     fontWeight: attrs['bold'] is bool
         ? (attrs['bold'] == true ? FontWeight.bold : FontWeight.normal)
         : null,
@@ -112,6 +118,7 @@ class ToggleDocumentMark extends Intent {
 
 const documentMarkShortcuts = <ShortcutActivator, Intent>{
   ...documentLineBreakShortcuts,
+  ...fontSizeShortcuts,
   SingleActivator(LogicalKeyboardKey.keyB, meta: true): ToggleDocumentMark(
     'bold',
   ),
@@ -132,47 +139,8 @@ const documentMarkShortcuts = <ShortcutActivator, Intent>{
   ),
   SingleActivator(LogicalKeyboardKey.f3, shift: true): CycleTextCase(),
 };
-bool _inheritedMark(Map run, String key) => key == 'underline'
-    ? run['u'] != null && run['u'] != 'none'
-    : run[key] == true;
-bool documentMarkEnabled(q.QuillController controller, String key) {
-  if (controller.selection.isCollapsed) {
-    final direct = controller.getSelectionStyle().attributes[key]?.value;
-    if (direct is bool) return direct;
-  }
-  final delta = controller.document.toDelta();
-  final selection = controller.selection;
-  final values = <bool>[];
-  for (final line in listLines(delta)) {
-    if (line.end < selection.start ||
-        (selection.isCollapsed
-            ? line.start > selection.start
-            : line.start >= selection.end)) {
-      continue;
-    }
-    final run =
-        listMetadata(line.attrs['token'])['paragraphFormat']?['inheritedRun']
-            as Map? ??
-        {};
-    if (selection.isCollapsed) {
-      values.add(_inheritedMark(run, key));
-      continue;
-    }
-    final start = selection.start.clamp(line.start, line.end),
-        end = selection.end.clamp(line.start, line.end);
-    for (final op in delta.slice(start, end).toList()) {
-      if (op.data is String) {
-        values.add(
-          op.attributes?[key] is bool
-              ? op.attributes![key] == true
-              : _inheritedMark(run, key),
-        );
-      }
-    }
-    if (start == end) values.add(_inheritedMark(run, key));
-  }
-  return values.isNotEmpty && values.every((v) => v);
-}
+bool documentMarkEnabled(q.QuillController controller, String key) =>
+    DocumentRunSummary(controller).enabled.contains(key);
 
 void toggleDocumentMark(q.QuillController controller, String key) {
   controller.formatSelection(
@@ -185,6 +153,13 @@ Map<Type, Action<Intent>> documentMarkActions(
   FocusNode focus,
 ) => {
   ...documentLineBreakActions(controller),
+  StepFontSize: CallbackAction<StepFontSize>(
+    onInvoke: (intent) {
+      adjustFontSize(controller, grow: intent.grow, single: intent.single);
+      focus.requestFocus();
+      return null;
+    },
+  ),
   ToggleDocumentMark: CallbackAction<ToggleDocumentMark>(
     onInvoke: (intent) {
       toggleDocumentMark(controller, intent.mark);
@@ -207,113 +182,166 @@ class DocumentTextToolbar extends StatelessWidget {
 
   /// The document's style catalog, for Clear All Formatting's Normal style.
   final Map? Function()? styles;
+  final String? activeInk;
+  final ValueChanged<String?>? onInk;
   const DocumentTextToolbar({
     required this.controller,
     required this.focus,
     this.styles,
+    this.activeInk,
+    this.onInk,
     super.key,
   });
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      AnimatedBuilder(
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final compact = box.maxWidth < 880;
+      final tight = box.maxWidth < 695;
+      final runTools = AnimatedBuilder(
         animation: controller,
-        builder: (context, _) => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final item in const [
-              ('bold', 'Bold', Icons.format_bold),
-              ('italic', 'Italic', Icons.format_italic),
-              ('underline', 'Underline', Icons.format_underline),
-              ('strike', 'Strikethrough', Icons.format_strikethrough),
-            ])
+        builder: (context, _) {
+          final summary = DocumentRunSummary(controller);
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final item in const [
+                ('bold', 'Bold', Icons.format_bold),
+                ('italic', 'Italic', Icons.format_italic),
+                ('underline', 'Underline', Icons.format_underline),
+                ('strike', 'Strikethrough', Icons.format_strikethrough),
+              ])
+                commandButton(
+                  key: ValueKey('document-mark-${item.$1}'),
+                  tooltip: item.$2,
+                  isSelected: summary.enabled.contains(item.$1),
+                  icon: Icon(item.$3, size: 19),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () {
+                    toggleDocumentMark(controller, item.$1);
+                    focus.requestFocus();
+                  },
+                ),
+              const SizedBox(width: 4),
+              DocumentFontControls(
+                controller: controller,
+                focus: focus,
+                compact: compact,
+                summary: summary,
+              ),
+              const SizedBox(width: 4),
+              DocumentHighlighter(
+                controller: controller,
+                focus: focus,
+                activeInk: activeInk,
+                onInk: onInk,
+              ),
+              commandMenu<TextCase>(
+                key: const Key('document-change-case'),
+                tooltip: 'Change case (Shift+F3)',
+                icon: const Icon(Icons.text_fields, size: 19),
+                onSelected: (mode) {
+                  applyTextCase(controller, mode);
+                  focus.requestFocus();
+                },
+                itemBuilder: (_) => [
+                  for (final entry in textCaseLabels.entries)
+                    PopupMenuItem(
+                      key: ValueKey('change-case-${entry.key.name}'),
+                      value: entry.key,
+                      child: Text(entry.value),
+                    ),
+                ],
+              ),
               commandButton(
-                key: ValueKey('document-mark-${item.$1}'),
-                tooltip: item.$2,
-                isSelected: documentMarkEnabled(controller, item.$1),
-                icon: Icon(item.$3, size: 19),
+                key: const Key('document-clear-formatting'),
+                tooltip: 'Clear all formatting',
+                icon: const Icon(Icons.format_clear, size: 19),
                 visualDensity: VisualDensity.compact,
                 onPressed: () {
-                  toggleDocumentMark(controller, item.$1);
+                  applyClearFormatting(controller, styles: styles?.call());
                   focus.requestFocus();
                 },
               ),
-            commandMenu<TextCase>(
-              key: const Key('document-change-case'),
-              tooltip: 'Change case (Shift+F3)',
-              icon: const Icon(Icons.text_fields, size: 19),
-              onSelected: (mode) {
-                applyTextCase(controller, mode);
-                focus.requestFocus();
-              },
-              itemBuilder: (_) => [
-                for (final entry in textCaseLabels.entries)
-                  PopupMenuItem(
-                    key: ValueKey('change-case-${entry.key.name}'),
-                    value: entry.key,
-                    child: Text(entry.value),
-                  ),
+            ],
+          );
+        },
+      );
+      final paragraphTools = q.QuillSimpleToolbar(
+        controller: controller,
+        config: const q.QuillSimpleToolbarConfig(
+          multiRowsDisplay: false,
+          showFontFamily: false,
+          showFontSize: false,
+          showBackgroundColorButton: false,
+          showUndo: false,
+          showRedo: false,
+          showBoldButton: false,
+          showItalicButton: false,
+          showUnderLineButton: false,
+          showStrikeThrough: false,
+          showHeaderStyle: false,
+          showAlignmentButtons: true,
+          showInlineCode: false,
+          showCodeBlock: false,
+          showListCheck: false,
+          showQuote: false,
+          showSubscript: false,
+          showSuperscript: false,
+          showClearFormat: false,
+          showLink: false,
+        ),
+      );
+      final endTools = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          commandButton(
+            key: const Key('document-line-break'),
+            tooltip: 'Line break (Shift+Enter)',
+            icon: const Icon(Icons.keyboard_return, size: 19),
+            onPressed: () {
+              insertDocumentLineBreak(controller);
+              focus.requestFocus();
+            },
+          ),
+          commandMenu<String>(
+            key: const Key('insert-page-field'),
+            tooltip: 'Insert page field',
+            icon: const Icon(Icons.numbers, size: 19),
+            onSelected: (kind) {
+              insertPageField(controller, kind);
+              focus.requestFocus();
+            },
+            itemBuilder: (_) => [
+              for (final entry in pageFieldLabels.entries)
+                PopupMenuItem(value: entry.key, child: Text(entry.value)),
+            ],
+          ),
+        ],
+      );
+      if (tight) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: runTools,
+            ),
+            Row(
+              children: [
+                Expanded(child: paragraphTools),
+                endTools,
               ],
             ),
-            commandButton(
-              key: const Key('document-clear-formatting'),
-              tooltip: 'Clear all formatting',
-              icon: const Icon(Icons.format_clear, size: 19),
-              visualDensity: VisualDensity.compact,
-              onPressed: () {
-                applyClearFormatting(controller, styles: styles?.call());
-                focus.requestFocus();
-              },
-            ),
           ],
-        ),
-      ),
-      Expanded(
-        child: q.QuillSimpleToolbar(
-          controller: controller,
-          config: const q.QuillSimpleToolbarConfig(
-            multiRowsDisplay: false,
-            showUndo: false,
-            showRedo: false,
-            showBoldButton: false,
-            showItalicButton: false,
-            showUnderLineButton: false,
-            showStrikeThrough: false,
-            showHeaderStyle: false,
-            showAlignmentButtons: true,
-            showInlineCode: false,
-            showCodeBlock: false,
-            showListCheck: false,
-            showQuote: false,
-            showSubscript: false,
-            showSuperscript: false,
-            showClearFormat: false,
-            showLink: false,
-          ),
-        ),
-      ),
-      commandButton(
-        key: const Key('document-line-break'),
-        tooltip: 'Line break (Shift+Enter)',
-        icon: const Icon(Icons.keyboard_return, size: 19),
-        onPressed: () {
-          insertDocumentLineBreak(controller);
-          focus.requestFocus();
-        },
-      ),
-      commandMenu<String>(
-        key: const Key('insert-page-field'),
-        tooltip: 'Insert page field',
-        icon: const Icon(Icons.numbers, size: 19),
-        onSelected: (kind) {
-          insertPageField(controller, kind);
-          focus.requestFocus();
-        },
-        itemBuilder: (_) => [
-          for (final entry in pageFieldLabels.entries)
-            PopupMenuItem(value: entry.key, child: Text(entry.value)),
+        );
+      }
+      return Row(
+        children: [
+          runTools,
+          Expanded(child: paragraphTools),
+          endTools,
         ],
-      ),
-    ],
+      );
+    },
   );
 }

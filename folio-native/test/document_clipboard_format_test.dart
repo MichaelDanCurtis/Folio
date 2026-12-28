@@ -53,7 +53,7 @@ void main() {
         'size': 13.5,
         'link': 'https://example.com/?a=1&b=2',
         'color': '#112233',
-        'background': '#FFF7AA',
+        'wordShading': '#FFF7AA',
       });
       expect(copied[1], {
         'insert': '\n',
@@ -173,6 +173,25 @@ void main() {
       );
     },
   );
+  test('HTML carries highlighter and shading as independent color layers', () {
+    final selection = Delta()
+      ..insert('Cost', {
+        'wordShading': '#FFFF00',
+        'background': '#00FFFF',
+        'color': '#112233',
+        'size': 450,
+      })
+      ..insert(' basis', {'wordShading': '#ABCDEF'});
+    final data = encodeDocumentClipboard(selection);
+    expect(decodeDocumentHtml(data['html']).toJson(), selection.toJson());
+    expect(decodeClipboardRuns(data['runs']).toJson(), selection.toJson());
+    final pasted = decodeDocumentHtml(
+      '<mark>Green</mark><span style="background-color:#ff0">Field</span>',
+    );
+    expect(pasted.first.attributes, {'background': '#FFFF00'});
+    expect(pasted.last.attributes, {'wordShading': '#FFFF00'});
+  });
+
   test('RTF attributes are validated again, and sizes stay in points', () {
     final rich = decodeClipboardRuns([
       {

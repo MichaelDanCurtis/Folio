@@ -6,10 +6,6 @@ import 'package:flutter/widgets.dart';
 import 'document_case.dart' show clearedCharacterAttributes;
 import 'document_lists.dart';
 
-class CancelFormatPainter extends Intent {
-  const CancelFormatPainter();
-}
-
 /// Formatting captured by the painter.
 class PaintedFormat {
   /// Character formatting; a null value clears that attribute.
