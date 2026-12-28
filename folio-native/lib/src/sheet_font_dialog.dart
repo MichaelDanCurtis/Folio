@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -462,7 +463,7 @@ class _SheetFontDialogState extends State<SheetFontDialog> {
                     labelText: 'Font color',
                     hintText: 'Mixed — unchanged',
                     helperText: 'Automatic or #RRGGBB',
-                    suffixIcon: PopupMenuButton<String>(
+                    suffixIcon: commandMenu<String>(
                       tooltip: 'Choose font color',
                       icon: const Icon(Icons.palette_outlined),
                       onSelected: chooseColor,

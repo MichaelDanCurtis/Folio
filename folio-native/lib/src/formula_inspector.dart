@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'package:flutter/material.dart';
 
 /// Read-only tracing. The caller pins the workbook revision and calculation
@@ -187,7 +188,7 @@ class _FormulaInspectorState extends State<FormulaInspector> {
           children: [
             Row(
               children: [
-                IconButton(
+                commandButton(
                   tooltip: 'Back to previous cell',
                   onPressed: enabled && history.isNotEmpty
                       ? () {

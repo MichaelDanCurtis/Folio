@@ -1,6 +1,7 @@
 // Several open files (D01.07) and the restored session (D01.09). Each tab is
 // a workspace with its own engine session and recovery file; only the
 // active tab takes keyboard focus, animates and owns the native menus.
+import 'command_buttons.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -202,6 +203,7 @@ class WorkspaceTabs extends StatefulWidget {
 
   /// Runs Open in a tab.
   final Future<void> Function(WorkspaceTab tab) open;
+  final ValueChanged<WorkspaceTab>? onFocusEditor;
 
   /// Follows the tab in front, for app-wide settings that come from it.
   final ValueNotifier<WorkspaceModel>? activeModel;
@@ -218,6 +220,7 @@ class WorkspaceTabs extends StatefulWidget {
     required this.first,
     required this.dataDirectory,
     required this.buildTab,
+    this.onFocusEditor,
     required this.prepareClose,
     required this.open,
     this.activeModel,
@@ -659,46 +662,71 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (tabs.length > 1) _strip(),
-        Expanded(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              for (final (index, tab) in tabs.indexed)
-                KeyedSubtree(
-                  key: ValueKey('workspace-tab-${tab.id}'),
-                  child: Offstage(
-                    offstage: index != active,
-                    child: TickerMode(
-                      enabled: index == active,
-                      // Tooltip overlays are outside Offstage. Dispose the
-                      // hidden tab's overlays before its tickers are paused.
-                      child: TooltipVisibility(
-                        visible: index == active,
-                        child: ExcludeFocus(
-                          excluding: index != active,
-                          child: widget.buildTab(
-                            context,
-                            tab,
-                            index == active,
-                            this,
+    return CallbackShortcuts(
+      bindings: {
+        if (tabs.length > 1)
+          for (final reverse in [false, true])
+            SingleActivator(
+              LogicalKeyboardKey.f6,
+              control: true,
+              shift: reverse,
+              includeRepeats: false,
+            ): () =>
+                select((active + (reverse ? -1 : 1)) % tabs.length),
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (tabs.length > 1)
+            CallbackShortcuts(
+              bindings: {
+                if (widget.onFocusEditor != null)
+                  for (final key in [
+                    const SingleActivator(LogicalKeyboardKey.escape),
+                    const SingleActivator(LogicalKeyboardKey.f6),
+                    const SingleActivator(LogicalKeyboardKey.f6, shift: true),
+                  ])
+                    key: () => widget.onFocusEditor!(current),
+              },
+              child: _strip(),
+            ),
+          Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                for (final (index, tab) in tabs.indexed)
+                  KeyedSubtree(
+                    key: ValueKey('workspace-tab-${tab.id}'),
+                    child: Offstage(
+                      offstage: index != active,
+                      child: TickerMode(
+                        enabled: index == active,
+                        // Tooltip overlays are outside Offstage. Dispose the
+                        // hidden tab's overlays before its tickers are paused.
+                        child: TooltipVisibility(
+                          visible: index == active,
+                          child: ExcludeFocus(
+                            excluding: index != active,
+                            child: widget.buildTab(
+                              context,
+                              tab,
+                              index == active,
+                              this,
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
-  Widget _tabMenu() => PopupMenuButton<WorkspaceTab>(
+  Widget _tabMenu() => commandMenu<WorkspaceTab>(
     key: const ValueKey('workspace-tab-list'),
     tooltip: 'Show all tabs',
     icon: const Icon(Icons.keyboard_arrow_down, size: 18),
@@ -772,7 +800,7 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
               ),
             ),
           ),
-          IconButton(
+          commandButton(
             key: const ValueKey('workspace-tab-new'),
             tooltip: 'New tab',
             iconSize: 16,
@@ -832,7 +860,7 @@ class _TabChip extends StatelessWidget {
                   ),
                 ),
               ),
-              IconButton(
+              commandButton(
                 tooltip: 'Close tab',
                 iconSize: 13,
                 onPressed: onClose,

@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'recent_files.dart';
@@ -323,7 +324,7 @@ class _FileBrowserState extends State<FileBrowser> {
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              IconButton(
+                              commandButton(
                                 tooltip: file.pinned
                                     ? 'Unpin ${file.name}'
                                     : 'Pin ${file.name}',
@@ -341,7 +342,7 @@ class _FileBrowserState extends State<FileBrowser> {
                                         ),
                                       ),
                               ),
-                              IconButton(
+                              commandButton(
                                 tooltip: 'Remove ${file.name} from list',
                                 icon: const Icon(Icons.close),
                                 onPressed: _busy

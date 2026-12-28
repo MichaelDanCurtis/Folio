@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'dart:math' as math;
 import 'scaled_box.dart';
 import 'package:flutter/material.dart';
@@ -535,7 +536,7 @@ class _DocumentPageSetupDialogState extends State<DocumentPageSetupDialog> {
                               style: TextStyle(fontWeight: FontWeight.w600),
                             ),
                             const SizedBox(width: 12),
-                            PopupMenuButton<String>(
+                            commandMenu<String>(
                               key: const Key('page-margin-presets'),
                               tooltip: 'Margin presets',
                               onSelected: (name) => setState(() {

@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'package:flutter/material.dart';
 import 'core.dart';
 
@@ -370,14 +371,14 @@ class _FormulaProblemsState extends State<FormulaProblems> {
                           style: TextStyle(fontSize: 12),
                         ),
                       ),
-                    IconButton(
+                    commandButton(
                       tooltip: 'Previous errors',
                       onPressed: canAct && _offset > 0 && _selected.isEmpty
                           ? () => _load((_offset - 100).clamp(0, _offset))
                           : null,
                       icon: const Icon(Icons.chevron_left),
                     ),
-                    IconButton(
+                    commandButton(
                       tooltip: 'More errors',
                       onPressed: canAct && end < _total && _selected.isEmpty
                           ? () => _load(end)

@@ -1,6 +1,8 @@
+import 'command_buttons.dart';
 import 'dart:async';
 import 'dart:collection';
 import 'sheet_entry_key.dart';
+import 'workspace_focus.dart';
 import 'sheet_text_overflow.dart';
 import 'sheet_data_bar.dart';
 import 'sheet_icon_set.dart';
@@ -285,8 +287,45 @@ class SheetViewState extends State<SheetView> {
     }
   }
 
+  Timer? _announceSelection;
+  void _scheduleSelectionAnnouncement() {
+    _announceSelection?.cancel();
+    if (defaultTargetPlatform != TargetPlatform.macOS ||
+        !SemanticsBinding.instance.semanticsEnabled ||
+        widget.referenceOwner != null) {
+      return;
+    }
+    // AX exposes the new label on the group, but the macOS embedder
+    // doesn't reliably emit a live-region event on arrow navigation.
+    // Coalesce repeats and never speak a tab or sheet that lost focus.
+    final target = (widget.workspaceId, widget.sheet['id']);
+    _announceSelection = Timer(const Duration(milliseconds: 100), () {
+      if (!mounted ||
+          !gridFocus.hasPrimaryFocus ||
+          editing ||
+          target != (widget.workspaceId, widget.sheet['id']) ||
+          !SemanticsBinding.instance.semanticsEnabled ||
+          !MediaQuery.supportsAnnounceOf(context) ||
+          !(ModalRoute.of(context)?.isCurrent ?? true)) {
+        return;
+      }
+      unawaited(
+        SemanticsService.sendAnnouncement(
+          View.of(context),
+          _selectionLabel(),
+          Directionality.of(context),
+        ),
+      );
+    });
+  }
+
   void _gridFocusChanged() {
     _syncDesktopGridFocus();
+    if (gridFocus.hasPrimaryFocus) {
+      _scheduleSelectionAnnouncement();
+    } else {
+      _announceSelection?.cancel();
+    }
     if (_stroke != null && !gridFocus.hasFocus && mounted) {
       setState(_dropStroke);
     }
@@ -379,6 +418,7 @@ class SheetViewState extends State<SheetView> {
             ),
           Expanded(
             child: MouseRegion(
+              key: _sheetViewport,
               cursor: _borderTool == null
                   ? MouseCursor.defer
                   : SystemMouseCursors.precise,
@@ -478,7 +518,7 @@ class SheetViewState extends State<SheetView> {
   final cellController = TextEditingController(),
       formulaController = TextEditingController();
   final cellFocus = FocusNode(),
-      gridFocus = FocusNode(),
+      gridFocus = EditorSurfaceFocus(),
       formulaFocus = FocusNode();
   final vertical = ScrollController(), horizontal = ScrollController();
   String get selected => cellAddress(row, col);
@@ -962,6 +1002,7 @@ class SheetViewState extends State<SheetView> {
       formulaController.text = raw(selected);
     });
     widget.onSelection(selectedRange);
+    _scheduleSelectionAnnouncement();
     if (requestFocus) gridFocus.requestFocus();
     _revealPoint(r: row, c: col);
     return true;
@@ -1669,6 +1710,41 @@ class SheetViewState extends State<SheetView> {
       }
     } finally {
       _cellActionsOpen = false;
+    }
+  }
+
+  final _sheetViewport = GlobalKey();
+
+  void _keyboardMenu() {
+    final box = _sheetViewport.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize || box.size.isEmpty) return;
+    // Same grid units as SparseSheetGrid, including hidden rows, frozen
+    // headings and zoom. A scrolled-away selection uses the nearest edge.
+    final x =
+        43 +
+        columnLayout.offset(col) -
+        (col < displayedFrozenColumns || !horizontal.hasClients
+            ? 0
+            : horizontal.offset);
+    final y =
+        32 +
+        rowLayout.offset(row) +
+        rowExtent(row) -
+        (row < displayedFrozenRows || !vertical.hasClients
+            ? 0
+            : vertical.offset);
+    final position = box.localToGlobal(
+      Offset(
+        (wholeRows ? 43.0 : x).clamp(0.0, box.size.width),
+        (wholeColumns ? 32.0 : y).clamp(0.0, box.size.height),
+      ),
+    );
+    if (wholeColumns != wholeRows) {
+      unawaited(
+        headerMenu(wholeRows ? row : -1, wholeColumns ? col : -1, position),
+      );
+    } else {
+      unawaited(cellMenu(row, col, position));
     }
   }
 
@@ -2531,6 +2607,22 @@ class SheetViewState extends State<SheetView> {
     return true;
   }
 
+  bool _traverseFormula(KeyEvent event) {
+    if (event.logicalKey != LogicalKeyboardKey.tab ||
+        formulaDirty ||
+        event is! KeyDownEvent ||
+        formulaController.value.composing.isValid) {
+      return false;
+    }
+    final keys = HardwareKeyboard.instance;
+    if (keys.isAltPressed || keys.isControlPressed || keys.isMetaPressed) {
+      return false;
+    }
+    return keys.isShiftPressed
+        ? formulaFocus.previousFocus()
+        : formulaFocus.nextFocus();
+  }
+
   KeyEventResult _pointKey(KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
@@ -2627,6 +2719,16 @@ class SheetViewState extends State<SheetView> {
     }
     if (e is! KeyDownEvent) return KeyEventResult.ignored;
     final k = e.logicalKey;
+    if (_borderTool == null &&
+        !keyboard.isMetaPressed &&
+        !keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        ((keyboard.isShiftPressed && k == LogicalKeyboardKey.f10) ||
+            (!keyboard.isShiftPressed &&
+                k == LogicalKeyboardKey.contextMenu))) {
+      _keyboardMenu();
+      return KeyEventResult.handled;
+    }
     if (_borderTool != null) {
       if (k == LogicalKeyboardKey.escape) {
         _finishDrawing();
@@ -2848,6 +2950,7 @@ class SheetViewState extends State<SheetView> {
       regionSelection = null;
     });
     widget.onSelection(selectedRange);
+    _scheduleSelectionAnnouncement();
   }
 
   final _recentTargets = <String>[];
@@ -2866,6 +2969,7 @@ class SheetViewState extends State<SheetView> {
       regionSelection = null;
     });
     widget.onSelection(selectedRange);
+    _scheduleSelectionAnnouncement();
   }
 
   /// Name box and Go To: a cell, range, whole rows or columns, a reference
@@ -3024,6 +3128,7 @@ class SheetViewState extends State<SheetView> {
           regionSelection = area;
         });
         widget.onSelection(selectedRange);
+        _scheduleSelectionAnnouncement();
       }
       return KeyEventResult.handled;
     }
@@ -3482,11 +3587,9 @@ class SheetViewState extends State<SheetView> {
     final rows = r >= 0;
     final action = await showMenu<String>(
       context: context,
-      position: RelativeRect.fromLTRB(
-        position.dx,
-        position.dy,
-        position.dx,
-        position.dy,
+      position: RelativeRect.fromSize(
+        position & Size.zero,
+        MediaQuery.sizeOf(context),
       ),
       items: [
         PopupMenuItem(
@@ -4158,7 +4261,7 @@ class SheetViewState extends State<SheetView> {
                         Row(
                           children: [
                             if (widget.onCutCommand != null)
-                              IconButton(
+                              commandButton(
                                 key: const Key('cut-cells'),
                                 tooltip: 'Cut cells',
                                 constraints: const BoxConstraints(
@@ -4170,7 +4273,7 @@ class SheetViewState extends State<SheetView> {
                                 onPressed: cut,
                                 icon: const Icon(Icons.content_cut, size: 20),
                               ),
-                            IconButton(
+                            commandButton(
                               tooltip: 'Copy cells',
                               constraints: const BoxConstraints(
                                 minWidth: 32,
@@ -4181,7 +4284,7 @@ class SheetViewState extends State<SheetView> {
                               onPressed: copy,
                               icon: const Icon(Icons.content_copy, size: 20),
                             ),
-                            IconButton(
+                            commandButton(
                               tooltip: 'Paste cells',
                               constraints: const BoxConstraints(
                                 minWidth: 32,
@@ -4194,7 +4297,7 @@ class SheetViewState extends State<SheetView> {
                             ),
                             SizedBox(
                               width: 24,
-                              child: PopupMenuButton<String>(
+                              child: commandMenu<String>(
                                 key: const Key('paste-cells-menu'),
                                 tooltip: 'Paste options',
                                 enabled: _cut == null,
@@ -4279,7 +4382,7 @@ class SheetViewState extends State<SheetView> {
                                 SizedBox(
                                   width: 24,
                                   height: 24,
-                                  child: IconButton(
+                                  child: commandButton(
                                     key: const Key('cell-alignment-button'),
                                     tooltip: 'Alignment…',
                                     onPressed: editAlignment,
@@ -4297,7 +4400,7 @@ class SheetViewState extends State<SheetView> {
                           height: 40,
                           child: Row(
                             children: [
-                              IconButton(
+                              commandButton(
                                 tooltip: 'Bold',
                                 constraints: _compact,
                                 padding: EdgeInsets.zero,
@@ -4307,7 +4410,7 @@ class SheetViewState extends State<SheetView> {
                                 }),
                                 icon: const Icon(Icons.format_bold, size: 19),
                               ),
-                              IconButton(
+                              commandButton(
                                 tooltip: 'Italic',
                                 constraints: _compact,
                                 padding: EdgeInsets.zero,
@@ -4317,7 +4420,7 @@ class SheetViewState extends State<SheetView> {
                                 }),
                                 icon: const Icon(Icons.format_italic, size: 19),
                               ),
-                              PopupMenuButton<String>(
+                              commandMenu<String>(
                                 key: const Key('fill-color-menu'),
                                 tooltip: 'Fill color',
                                 padding: EdgeInsets.zero,
@@ -4348,7 +4451,7 @@ class SheetViewState extends State<SheetView> {
                                 ],
                               ),
                               if (widget.onBorders != null)
-                                PopupMenuButton<String>(
+                                commandMenu<String>(
                                   key: const Key('borders-menu'),
                                   tooltip: 'Borders',
                                   padding: EdgeInsets.zero,
@@ -4418,7 +4521,7 @@ class SheetViewState extends State<SheetView> {
                                   SizedBox(
                                     width: 32,
                                     height: 32,
-                                    child: IconButton(
+                                    child: commandButton(
                                       tooltip: label,
                                       padding: EdgeInsets.zero,
                                       onPressed: () => format({
@@ -4430,7 +4533,7 @@ class SheetViewState extends State<SheetView> {
                                 SizedBox(
                                   width: 32,
                                   height: 32,
-                                  child: IconButton(
+                                  child: commandButton(
                                     tooltip: 'Wrap text',
                                     padding: EdgeInsets.zero,
                                     onPressed: () => format({
@@ -4510,7 +4613,7 @@ class SheetViewState extends State<SheetView> {
                             children: [
                               SizedBox(
                                 width: 24,
-                                child: IconButton(
+                                child: commandButton(
                                   tooltip: 'Chart',
                                   padding: const EdgeInsets.all(2),
                                   onPressed: () =>
@@ -4523,23 +4626,29 @@ class SheetViewState extends State<SheetView> {
                                 child: Tooltip(
                                   message:
                                       'Format Painter (double-click to keep it on)',
-                                  child: InkWell(
-                                    key: const Key('sheet-format-painter'),
-                                    onTap: widget.onCopy == null
-                                        ? null
-                                        : () => painterToken == null
-                                              ? startFormatPainter()
-                                              : stopFormatPainter(),
-                                    onDoubleTap: widget.onCopy == null
-                                        ? null
-                                        : () =>
-                                              startFormatPainter(sticky: true),
-                                    child: Icon(
-                                      Icons.format_paint,
-                                      size: 16,
-                                      color: painterToken == null
+                                  child: Semantics(
+                                    button: true,
+                                    selected: painterToken != null,
+                                    child: InkWell(
+                                      key: const Key('sheet-format-painter'),
+                                      onTap: widget.onCopy == null
                                           ? null
-                                          : const Color(0xff107c41),
+                                          : () => painterToken == null
+                                                ? startFormatPainter()
+                                                : stopFormatPainter(),
+                                      onDoubleTap: widget.onCopy == null
+                                          ? null
+                                          : () => startFormatPainter(
+                                              sticky: true,
+                                            ),
+                                      child: Icon(
+                                        Icons.format_paint,
+                                        semanticLabel: 'Format Painter',
+                                        size: 16,
+                                        color: painterToken == null
+                                            ? null
+                                            : const Color(0xff107c41),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -4548,7 +4657,7 @@ class SheetViewState extends State<SheetView> {
                           ),
                         ),
                         if (widget.onFill != null)
-                          PopupMenuButton<String>(
+                          commandMenu<String>(
                             key: const Key('fill-cells-menu'),
                             tooltip: 'Fill cells',
                             onSelected: fillSelection,
@@ -4590,7 +4699,7 @@ class SheetViewState extends State<SheetView> {
                             ),
                           ),
                         if (widget.onClear != null)
-                          PopupMenuButton<String>(
+                          commandMenu<String>(
                             key: const Key('clear-cells-menu'),
                             tooltip: 'Clear',
                             onSelected: clearSelection,
@@ -4641,7 +4750,7 @@ class SheetViewState extends State<SheetView> {
                           SizedBox(
                             width: 48,
                             height: 32,
-                            child: IconButton(
+                            child: commandButton(
                               key: const Key('data-validation-button'),
                               tooltip: 'Data validation',
                               icon: const Icon(Icons.rule, size: 20),
@@ -4652,7 +4761,7 @@ class SheetViewState extends State<SheetView> {
                           SizedBox(
                             width: 48,
                             height: 32,
-                            child: PopupMenuButton<String>(
+                            child: commandMenu<String>(
                               key: const Key('freeze-panes-menu'),
                               tooltip: 'Freeze panes',
                               icon: const Icon(
@@ -4696,7 +4805,7 @@ class SheetViewState extends State<SheetView> {
                             SizedBox(
                               width: 48,
                               height: 32,
-                              child: IconButton(
+                              child: commandButton(
                                 key: const Key('conditional-format-button'),
                                 tooltip:
                                     _conditionalViewError ??
@@ -4717,7 +4826,7 @@ class SheetViewState extends State<SheetView> {
                             SizedBox(
                               width: 48,
                               height: 32,
-                              child: IconButton(
+                              child: commandButton(
                                 key: const Key('table-create'),
                                 tooltip: 'Format as table',
                                 onPressed: createTable,
@@ -4731,14 +4840,14 @@ class SheetViewState extends State<SheetView> {
                       ),
                     commands([
                       if (widget.onSortRange != null)
-                        IconButton(
+                        commandButton(
                           key: const Key('sort-range-button'),
                           tooltip: 'Sort',
                           onPressed: sortSelection,
                           icon: const Icon(Icons.sort_by_alpha, size: 20),
                         ),
                       if (widget.onAutoFilter != null)
-                        PopupMenuButton<String>(
+                        commandMenu<String>(
                           key: const Key('range-filter-menu'),
                           tooltip: 'Worksheet filters',
                           icon: Icon(
@@ -4778,7 +4887,7 @@ class SheetViewState extends State<SheetView> {
                     ]),
                     commands([
                       if (widget.onTable != null && selectedTable != null)
-                        PopupMenuButton<String>(
+                        commandMenu<String>(
                           key: const Key('table-menu'),
                           tooltip: 'Table options',
                           icon: const Icon(Icons.filter_list, size: 21),
@@ -4854,7 +4963,7 @@ class SheetViewState extends State<SheetView> {
                           ],
                         ),
                       if (widget.onStructure != null)
-                        PopupMenuButton<String>(
+                        commandMenu<String>(
                           key: const Key('structure-menu'),
                           tooltip: 'Rows and columns',
                           icon: const Icon(Icons.table_rows_outlined, size: 21),
@@ -4929,7 +5038,7 @@ class SheetViewState extends State<SheetView> {
               );
             },
           ),
-        ),
+        ).inWorkspacePane(WorkspacePane.commands),
         Container(
           height: formulaExpanded ? 132 : 39,
           color: const Color(0xffffffff),
@@ -4938,17 +5047,22 @@ class SheetViewState extends State<SheetView> {
             children: [
               SizedBox(
                 width: 100,
-                child: draftTextField(
-                  formField: true,
-                  key: ValueKey(selectedRange),
-                  initialValue: selectedRange,
-                  style: const TextStyle(fontSize: 12),
-                  decoration: const InputDecoration(
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                    contentPadding: EdgeInsets.all(7),
+                child: Semantics(
+                  container: true,
+                  explicitChildNodes: true,
+                  label: 'Name box',
+                  child: draftTextField(
+                    formField: true,
+                    key: ValueKey(selectedRange),
+                    initialValue: selectedRange,
+                    style: const TextStyle(fontSize: 12),
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                      contentPadding: EdgeInsets.all(7),
+                    ),
+                    onFieldSubmitted: goTo,
                   ),
-                  onFieldSubmitted: goTo,
                 ),
               ),
               const SizedBox(width: 12),
@@ -4971,8 +5085,13 @@ class SheetViewState extends State<SheetView> {
                     intercept: (event) {
                       final pending = _capturePendingEntry(event);
                       if (pending != KeyEventResult.ignored) return pending;
-                      if (!formulaFocus.hasFocus ||
-                          !formulaController.text.startsWith('=')) {
+                      if (!formulaFocus.hasFocus) return KeyEventResult.ignored;
+                      // A clean formula is a toolbar stop. Once the user
+                      // types, Tab commits and navigates in the worksheet.
+                      if (_traverseFormula(event)) {
+                        return KeyEventResult.handled;
+                      }
+                      if (!formulaController.text.startsWith('=')) {
                         return KeyEventResult.ignored;
                       }
                       return _pointKey(event);
@@ -4981,52 +5100,58 @@ class SheetViewState extends State<SheetView> {
                     focus: formulaFocus,
                     onCommit: (r, c) => finishEditing(r, c, formula: true),
                     onCancel: () => cancelEditing(formula: true),
-                    child: draftTextField(
-                      key: const Key('formula'),
-                      onChanged: (_) {
-                        formulaDirty = true;
-                        _syncEditMode();
-                      },
-                      controller: formulaController,
-                      focusNode: formulaFocus,
-                      maxLines: null,
-                      keyboardType: TextInputType.multiline,
-                      textInputAction: TextInputAction.done,
-                      style: const TextStyle(fontFamily: 'Menlo', fontSize: 12),
-                      decoration: InputDecoration(
-                        border: InputBorder.none,
-                        // A spilled cell shows its formula, greyed, as in
-                        // Excel; typing replaces the cell.
-                        hintText: switch (activeSpill) {
-                          (_, final anchor)
-                              when anchor != selected &&
-                                  raw(selected).isEmpty =>
-                            raw(anchor),
-                          _ => 'Value or formula',
+                    child: Semantics(
+                      container: true,
+                      explicitChildNodes: true,
+                      label: 'Formula bar',
+                      child: draftTextField(
+                        key: const Key('formula'),
+                        onChanged: (_) {
+                          formulaDirty = true;
+                          _syncEditMode();
                         },
+                        controller: formulaController,
+                        focusNode: formulaFocus,
+                        maxLines: null,
+                        keyboardType: TextInputType.multiline,
+                        textInputAction: TextInputAction.done,
+                        style: const TextStyle(
+                          fontFamily: 'Menlo',
+                          fontSize: 12,
+                        ),
+                        decoration: InputDecoration(
+                          border: InputBorder.none,
+                          // A spilled cell shows its formula, greyed, as in
+                          // Excel; typing replaces the cell.
+                          hintText: switch (activeSpill) {
+                            (_, final anchor)
+                                when anchor != selected &&
+                                    raw(selected).isEmpty =>
+                              raw(anchor),
+                            _ => 'Value or formula',
+                          },
+                        ),
+                        onSubmitted: (_) => finishEditing(1, 0, formula: true),
                       ),
-                      onSubmitted: (_) => finishEditing(1, 0, formula: true),
                     ),
                   ),
                 ),
               ),
               TextFieldTapRegion(
-                child: ExcludeFocus(
-                  child: IconButton(
-                    key: const Key('expand-formula'),
-                    tooltip: formulaExpanded
-                        ? 'Collapse formula bar'
-                        : 'Expand formula bar',
-                    onPressed: () =>
-                        setState(() => formulaExpanded = !formulaExpanded),
-                    icon: Icon(
-                      formulaExpanded ? Icons.expand_less : Icons.expand_more,
-                      size: 18,
-                    ),
+                child: commandButton(
+                  key: const Key('expand-formula'),
+                  tooltip: formulaExpanded
+                      ? 'Collapse formula bar'
+                      : 'Expand formula bar',
+                  onPressed: () =>
+                      setState(() => formulaExpanded = !formulaExpanded),
+                  icon: Icon(
+                    formulaExpanded ? Icons.expand_less : Icons.expand_more,
+                    size: 18,
                   ),
                 ),
               ),
-              IconButton(
+              commandButton(
                 tooltip: 'Chart from columns A and B',
                 onPressed: () => setState(() => chart = !chart),
                 icon: const Icon(Icons.bar_chart, size: 18),
@@ -5043,7 +5168,7 @@ class SheetViewState extends State<SheetView> {
               ),
             ],
           ),
-        ),
+        ).inWorkspacePane(WorkspacePane.formula),
         if (_borderTool case final tool?)
           BorderToolBar(
             tool: tool,
@@ -5136,7 +5261,7 @@ class SheetViewState extends State<SheetView> {
                     style: const TextStyle(fontSize: 12),
                   ),
                 ),
-                IconButton(
+                commandButton(
                   tooltip: 'Dismiss input message',
                   icon: const Icon(Icons.close, size: 16),
                   onPressed: () =>
@@ -5258,13 +5383,13 @@ class SheetViewState extends State<SheetView> {
               onPressed: () => browseReference(widget.sheet['id']),
               child: const Text('Return to cell'),
             ),
-            IconButton(
+            commandButton(
               key: const Key('reference-cancel'),
               tooltip: 'Cancel formula (Esc)',
               onPressed: () => cancelEditing(formula: true),
               icon: const Icon(Icons.close, size: 17),
             ),
-            IconButton(
+            commandButton(
               key: const Key('reference-accept'),
               tooltip: 'Enter formula',
               onPressed: () => finishEditing(1, 0, formula: true),
@@ -5325,18 +5450,42 @@ class SheetViewState extends State<SheetView> {
     );
   }
 
+  String _selectionLabel() {
+    final name = widget.sheet['name'];
+    if (widget.referenceOwner != null) {
+      return '$name worksheet, choose a formula reference';
+    }
+    final active = selected;
+    final shown = formatted(active).trim();
+    final value = shown.isEmpty
+        ? 'blank'
+        : shown.characters.take(120).toString();
+    if (!hasRangeSelection) return '$name worksheet, selection $active, $value';
+    final area = selectionArea;
+    final height = area.bottom - area.top + 1;
+    final width = area.right - area.left + 1;
+    return '$name worksheet, selection $selectedRange, $height ${height == 1 ? 'row' : 'rows'} by $width ${width == 1 ? 'column' : 'columns'}, active $active, $value';
+  }
+
   Widget _grid(Map? worksheetFilter, TableArea? filterArea) {
     const line = Color(0xffdfe3e8);
     final owner = widget.referenceOwner;
     final source = owner ?? this;
     final browsing = owner != null;
     return TextFieldTapRegion(
-      child: Semantics(
-        key: const Key('sheet-grid-focus'),
-        container: true,
-        label: browsing
-            ? "${widget.sheet['name']} worksheet, choose a formula reference"
-            : '${widget.sheet['name']} worksheet, selection $selectedRange',
+      child: ListenableBuilder(
+        listenable: gridFocus,
+        builder: (context, grid) => Semantics(
+          key: const Key('sheet-grid-focus'),
+          container: true,
+          liveRegion:
+              !browsing &&
+              gridFocus.hasPrimaryFocus &&
+              (defaultTargetPlatform != TargetPlatform.macOS ||
+                  !MediaQuery.supportsAnnounceOf(context)),
+          label: _selectionLabel(),
+          child: grid,
+        ),
         child: Focus(
           focusNode: gridFocus,
           canRequestFocus: !browsing,
@@ -5785,7 +5934,7 @@ class SheetViewState extends State<SheetView> {
                                                 columnExtent(c) >= 42)
                                               SizedBox(
                                                 width: 24,
-                                                child: IconButton(
+                                                child: commandButton(
                                                   key: const Key(
                                                     'validation-dropdown',
                                                   ),
@@ -5806,7 +5955,7 @@ class SheetViewState extends State<SheetView> {
                                               SizedBox(
                                                 width: 24,
                                                 height: 28,
-                                                child: IconButton(
+                                                child: commandButton(
                                                   key: Key(
                                                     'range-filter-${c - filterArea.left}',
                                                   ),
@@ -5838,7 +5987,7 @@ class SheetViewState extends State<SheetView> {
                                               SizedBox(
                                                 width: 24,
                                                 height: 28,
-                                                child: IconButton(
+                                                child: commandButton(
                                                   key: Key(
                                                     'table-filter-${table['id']}-${c - area.left}',
                                                   ),
@@ -5993,6 +6142,7 @@ class SheetViewState extends State<SheetView> {
   void dispose() {
     editModeNotifier.dispose();
     _clearOverflowPainters();
+    _announceSelection?.cancel();
     gridFocus.removeListener(_gridFocusChanged);
     if (widget.referenceOwner == null) _syncDesktopGridFocus(false);
     cellFocus.removeListener(_blurCell);

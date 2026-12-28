@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -196,6 +197,7 @@ class DocumentStatusState extends State<DocumentStatus> {
     VoidCallback tap,
   ) => Semantics(
     button: true,
+    label: label,
     selected: selected,
     child: Tooltip(
       message: label,
@@ -269,7 +271,7 @@ class DocumentStatusState extends State<DocumentStatus> {
                     );
                   },
                 ),
-                PopupMenuButton<String>(
+                commandMenu<String>(
                   key: const Key('status-language'),
                   tooltip: 'Proofing language for all tabs',
                   initialValue: widget.language,

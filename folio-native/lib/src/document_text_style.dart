@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'document_case.dart';
 import 'document_fields.dart';
 import 'document_line_breaks.dart';
@@ -226,7 +227,7 @@ class DocumentTextToolbar extends StatelessWidget {
               ('underline', 'Underline', Icons.format_underline),
               ('strike', 'Strikethrough', Icons.format_strikethrough),
             ])
-              IconButton(
+              commandButton(
                 key: ValueKey('document-mark-${item.$1}'),
                 tooltip: item.$2,
                 isSelected: documentMarkEnabled(controller, item.$1),
@@ -237,7 +238,7 @@ class DocumentTextToolbar extends StatelessWidget {
                   focus.requestFocus();
                 },
               ),
-            PopupMenuButton<TextCase>(
+            commandMenu<TextCase>(
               key: const Key('document-change-case'),
               tooltip: 'Change case (Shift+F3)',
               icon: const Icon(Icons.text_fields, size: 19),
@@ -254,7 +255,7 @@ class DocumentTextToolbar extends StatelessWidget {
                   ),
               ],
             ),
-            IconButton(
+            commandButton(
               key: const Key('document-clear-formatting'),
               tooltip: 'Clear all formatting',
               icon: const Icon(Icons.format_clear, size: 19),
@@ -291,7 +292,7 @@ class DocumentTextToolbar extends StatelessWidget {
           ),
         ),
       ),
-      IconButton(
+      commandButton(
         key: const Key('document-line-break'),
         tooltip: 'Line break (Shift+Enter)',
         icon: const Icon(Icons.keyboard_return, size: 19),
@@ -300,7 +301,7 @@ class DocumentTextToolbar extends StatelessWidget {
           focus.requestFocus();
         },
       ),
-      PopupMenuButton<String>(
+      commandMenu<String>(
         key: const Key('insert-page-field'),
         tooltip: 'Insert page field',
         icon: const Icon(Icons.numbers, size: 19),

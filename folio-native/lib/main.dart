@@ -1,3 +1,4 @@
+import 'src/command_buttons.dart';
 import 'src/compatibility_report.dart';
 import 'src/csv_export.dart';
 import 'src/document_pdf.dart' show exportDocumentPdf;
@@ -20,6 +21,7 @@ import 'src/file_browser.dart';
 import 'src/templates.dart';
 import 'src/template_gallery.dart';
 import 'src/workspace_file_commands.dart';
+import 'src/workspace_focus.dart';
 import 'src/document_text_style.dart';
 import 'src/document_paragraph_format.dart';
 import 'src/document_page_setup.dart';
@@ -255,7 +257,7 @@ class _FolioAppState extends State<FolioApp> {
             alignmentBuilder: paragraphAlignment,
             strutBuilder: paragraphStrut,
             blockSpacingBuilder: paragraphBlockSpacing,
-            child: child!,
+            child: WorkspaceFocusRing(child: child!),
           ),
         ),
       ),
@@ -298,6 +300,7 @@ class _FolioAppState extends State<FolioApp> {
           _screen(tab)?.stageClose(removing: removing),
       open: (tab) async =>
           await _screen(tab)?.fileCommand(WorkspaceFileCommand.open),
+      onFocusEditor: (tab) => _screen(tab)?._focusEditor(),
       buildTab: (context, tab, active, host) => WorkspaceScreen(
         documentClipboard: widget.documentClipboard,
         key: tab.key,
@@ -391,6 +394,25 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       spreadsheet ? const Color(0xff107c41) : const Color(0xff185abd);
   final prompt = TextEditingController(), chatScroll = ScrollController();
   final _workspaceFocus = FocusScopeNode(debugLabel: 'Folio workspace');
+  final _promptFocus = FocusNode(debugLabel: 'Assistant prompt');
+  final _ribbonFocus = <String, FocusNode>{
+    for (final tab in [
+      'Home',
+      'Insert',
+      'Layout',
+      'Formulas',
+      'Data',
+      'Review',
+    ])
+      tab: FocusNode(debugLabel: 'Ribbon $tab'),
+  };
+
+  List<String> get _ribbonTabs => [
+    'Home',
+    'Insert',
+    if (spreadsheet) ...['Formulas', 'Data'] else 'Layout',
+    'Review',
+  ];
   final sheetKey = GlobalKey<SheetViewState>();
   String? _referenceSheet;
   final proposals = <Map<String, dynamic>>[];
@@ -413,6 +435,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   set spreadsheet(bool value) {
     if (_spreadsheet == value) return;
     _spreadsheet = value;
+    if (!_ribbonTabs.contains(ribbon)) ribbon = 'Home';
     widget.onViewChanged?.call(value, sheetId);
   }
 
@@ -870,6 +893,14 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
 
   void _proofreadingChanged() {
     if (mounted) setState(() {});
+  }
+
+  void _closeTaskPane() {
+    setState(() {
+      searchPanel = false;
+      writingPanel = false;
+    });
+    _restoreFileFocus(null);
   }
 
   void showWritingEditor() {
@@ -1793,6 +1824,137 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         }
       }
     }
+  }
+
+  bool get _navigationAllowed =>
+      widget.active &&
+      !_leavingWorkspace &&
+      !_applying &&
+      (ModalRoute.of(context)?.isCurrent ?? true);
+
+  void _focusEditor() {
+    if (spreadsheet) {
+      final sheet = sheetKey.currentState;
+      if (sheet != null &&
+          !sheet.cellFocus.hasFocus &&
+          !sheet.formulaFocus.hasFocus) {
+        sheet.gridFocus.requestFocus();
+      }
+    } else if (_reviewingDocument) {
+      WorkspaceRegion.focus(
+        WorkspaceRegion.first(_workspaceFocus, WorkspacePane.editor),
+      );
+    } else {
+      documentKey.currentState?.requestEditorFocus();
+    }
+  }
+
+  bool _focusPane(WorkspacePane pane) {
+    switch (pane) {
+      case WorkspacePane.editor:
+        _focusEditor();
+        return true;
+      case WorkspacePane.ribbon:
+        return WorkspaceRegion.focus(_ribbonFocus[ribbon]);
+      case WorkspacePane.task:
+        if (searchPanel &&
+            WorkspaceRegion.focus(searchKey.currentState?.queryFocus)) {
+          return true;
+        }
+        if (!writingPanel &&
+            !searchPanel &&
+            WorkspaceRegion.focus(_promptFocus)) {
+          return true;
+        }
+      case WorkspacePane.formula:
+      case WorkspacePane.sheets:
+        if (!spreadsheet) return false;
+      default:
+        break;
+    }
+    return WorkspaceRegion.focus(WorkspaceRegion.first(_workspaceFocus, pane));
+  }
+
+  void _movePane(PaneIntent intent) {
+    if (intent.ribbon) {
+      _focusPane(WorkspacePane.ribbon);
+      return;
+    }
+    final here = WorkspaceRegion.of(FocusManager.instance.primaryFocus);
+    const panes = WorkspacePane.values;
+    final index =
+        (here == WorkspacePane.commands
+                ? WorkspacePane.ribbon
+                : here ?? WorkspacePane.editor)
+            .index;
+    for (var step = 1; step < panes.length; step++) {
+      final pane =
+          panes[(index + (intent.reverse ? -step : step)) % panes.length];
+      if (pane != WorkspacePane.commands && _focusPane(pane)) return;
+    }
+  }
+
+  KeyEventResult _paneKey(FocusNode _, KeyEvent event) {
+    if ((event is! KeyDownEvent && event is! KeyRepeatEvent) ||
+        !_navigationAllowed) {
+      return KeyEventResult.ignored;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isAltPressed ||
+        keyboard.isControlPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    final focus = FocusManager.instance.primaryFocus;
+    final pane = WorkspaceRegion.of(focus);
+    if (pane == null || pane == WorkspacePane.editor) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      final value = focus?.context
+          ?.findAncestorStateOfType<EditableTextState>()
+          ?.widget
+          .controller
+          .value;
+      if (value != null &&
+          value.composing.isValid &&
+          !value.composing.isCollapsed) {
+        return KeyEventResult.ignored;
+      }
+      _focusEditor();
+      return KeyEventResult.handled;
+    }
+    if (pane != WorkspacePane.ribbon) return KeyEventResult.ignored;
+    final tabs = _ribbonTabs;
+    final index = tabs.indexWhere((tab) => _ribbonFocus[tab] == focus);
+    if (index < 0) return KeyEventResult.ignored;
+    if (key == LogicalKeyboardKey.arrowDown) {
+      // Tab can focus an unselected tab. Build its commands before focusing.
+      if (ribbon == tabs[index]) {
+        _focusPane(WorkspacePane.commands);
+      } else {
+        setState(() => ribbon = tabs[index]);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _navigationAllowed && focus!.hasPrimaryFocus) {
+            _focusPane(WorkspacePane.commands);
+          }
+        });
+      }
+      return KeyEventResult.handled;
+    }
+    final next = switch (key) {
+      LogicalKeyboardKey.arrowLeft => (index - 1) % tabs.length,
+      LogicalKeyboardKey.arrowRight => (index + 1) % tabs.length,
+      LogicalKeyboardKey.home => 0,
+      LogicalKeyboardKey.end => tabs.length - 1,
+      _ => null,
+    };
+    if (next == null) return KeyEventResult.ignored;
+    setState(() => ribbon = tabs[next]);
+    _focusPane(WorkspacePane.ribbon);
+    return KeyEventResult.handled;
   }
 
   void _restoreFileFocus(FocusNode? previous) {
@@ -4061,6 +4223,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     _syncHistoryMenu();
     return Shortcuts(
       shortcuts: {
+        ...paneShortcuts,
         ...workspaceFileShortcuts(reserveControlShiftE: !spreadsheet),
         if (!spreadsheet) trackingShortcut: const ToggleTrackingIntent(),
         ...searchShortcuts,
@@ -4086,6 +4249,20 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       },
       child: Actions(
         actions: {
+          PaneIntent: CallbackAction<PaneIntent>(
+            onInvoke: (intent) {
+              if (_navigationAllowed) _movePane(intent);
+              return null;
+            },
+          ),
+          KeyboardGuideIntent: CallbackAction<KeyboardGuideIntent>(
+            onInvoke: (_) {
+              if (_navigationAllowed) {
+                unawaited(showKeyboardGuide(context, sheet: spreadsheet));
+              }
+              return null;
+            },
+          ),
           ToggleTrackingIntent: CallbackAction<ToggleTrackingIntent>(
             onInvoke: (_) {
               guard(toggleTracking);
@@ -4176,6 +4353,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         },
         child: FocusScope(
           node: _workspaceFocus,
+          onKeyEvent: _paneKey,
           autofocus: true,
           canRequestFocus: !_leavingWorkspace && !_applying,
           descendantsAreFocusable: !_leavingWorkspace && !_applying,
@@ -4204,7 +4382,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                         ),
                         const SizedBox(width: 18),
                         if (spreadsheet)
-                          IconButton(
+                          commandButton(
                             key: const Key('calculate-now'),
                             tooltip: 'Recalculate workbook (F9)',
                             onPressed: () => guard(recalculate),
@@ -4214,7 +4392,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                               size: 19,
                             ),
                           ),
-                        IconButton(
+                        commandButton(
                           tooltip: 'Save (⌘S / Ctrl+S)',
                           onPressed:
                               fileCommandEnabled(WorkspaceFileCommand.save)
@@ -4228,7 +4406,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                             size: 19,
                           ),
                         ),
-                        IconButton(
+                        commandButton(
                           key: const Key('undo'),
                           tooltip: 'Undo',
                           onPressed: model.canUndo
@@ -4240,7 +4418,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                             size: 19,
                           ),
                         ),
-                        IconButton(
+                        commandButton(
                           key: const Key('redo'),
                           tooltip: 'Redo',
                           onPressed: model.canRedo
@@ -4254,15 +4432,20 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                         ),
                         const SizedBox(width: 15),
                         Expanded(
-                          child: GestureDetector(
+                          child: InkWell(
+                            key: const Key('workspace-rename'),
                             onTap: () => guard(rename),
-                            child: Text(
-                              '${widget.tab?.title ?? model.workspace['title']}  ·  ${spreadsheet ? 'Workbook' : 'Document'}',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
+                            child: Semantics(
+                              button: true,
+                              hint: 'Rename workspace',
+                              child: Text(
+                                '${widget.tab?.title ?? model.workspace['title']}  ·  ${spreadsheet ? 'Workbook' : 'Document'}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                ),
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         ),
@@ -4297,12 +4480,12 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                         ),
                       ],
                     ),
-                  ),
+                  ).inWorkspacePane(WorkspacePane.quick),
                   Expanded(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _sidebar(),
+                        _sidebar().inWorkspacePane(WorkspacePane.navigation),
                         Expanded(child: _workspace()),
                         SizedBox(
                           width: 360,
@@ -4315,16 +4498,14 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                                   sheetId: sheetId,
                                   flush: flush,
                                   onNavigate: navigateSearch,
-                                  onClose: () =>
-                                      setState(() => searchPanel = false),
+                                  onClose: _closeTaskPane,
                                 )
                               : writingPanel
                               ? WritingPanel(
                                   controller: proofreading,
                                   onLearnWord: (issue) =>
                                       guard(() => _learnWord(issue)),
-                                  onClose: () =>
-                                      setState(() => writingPanel = false),
+                                  onClose: _closeTaskPane,
                                   onSelect: (issue) => editor.updateSelection(
                                     TextSelection(
                                       baseOffset: issue.start,
@@ -4341,7 +4522,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                                   aiBusy: agent.busy,
                                 )
                               : _assistant(),
-                        ),
+                        ).inWorkspacePane(WorkspacePane.task),
                       ],
                     ),
                   ),
@@ -4374,7 +4555,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     child: Column(
       children: [
         const SizedBox(height: 12),
-        IconButton(
+        commandButton(
           tooltip: 'Document',
           isSelected: !spreadsheet,
           onPressed: () => guard(() => switchMode(false)),
@@ -4383,7 +4564,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         ),
         const Text('Word', style: TextStyle(fontSize: 9)),
         const SizedBox(height: 18),
-        IconButton(
+        commandButton(
           tooltip: 'Workbook',
           isSelected: spreadsheet,
           onPressed: () => guard(() => switchMode(true)),
@@ -4392,14 +4573,14 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         ),
         const Text('Sheets', style: TextStyle(fontSize: 9)),
         const SizedBox(height: 18),
-        IconButton(
+        commandButton(
           tooltip: 'Open workspace or Office file (⌘O / Ctrl+O)',
           onPressed: fileCommandEnabled(WorkspaceFileCommand.open)
               ? () => guard(() => fileCommand(WorkspaceFileCommand.open))
               : null,
           icon: const Icon(Icons.folder_open),
         ),
-        IconButton(
+        commandButton(
           tooltip: 'New workspace (⌘N / Ctrl+N)',
           onPressed: fileCommandEnabled(WorkspaceFileCommand.newWorkspace)
               ? () =>
@@ -4407,14 +4588,14 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
               : null,
           icon: const Icon(Icons.add),
         ),
-        IconButton(
+        commandButton(
           tooltip: 'Recent files and recovery',
           onPressed: fileCommandEnabled(WorkspaceFileCommand.recent)
               ? () => guard(() => fileCommand(WorkspaceFileCommand.recent))
               : null,
           icon: const Icon(Icons.history),
         ),
-        IconButton(
+        commandButton(
           tooltip: 'New from template',
           icon: const Icon(Icons.dashboard_customize_outlined),
           onPressed: fileCommandEnabled(WorkspaceFileCommand.fromTemplate)
@@ -4423,7 +4604,13 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
               : null,
         ),
         const Spacer(),
-        IconButton(
+        commandButton(
+          key: const Key('keyboard-guide'),
+          tooltip: 'Keyboard shortcuts (F1)',
+          icon: const Icon(Icons.keyboard_outlined),
+          onPressed: () => showKeyboardGuide(context, sheet: spreadsheet),
+        ),
+        commandButton(
           tooltip: 'Office compatibility',
           onPressed: () =>
               guard(() => fileCommand(WorkspaceFileCommand.compatibility)),
@@ -4468,7 +4655,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [
-                    PopupMenuButton<WorkspaceFileCommand>(
+                    commandMenu<WorkspaceFileCommand>(
                       tooltip: 'File',
                       enabled: !_fileCommandBusy,
                       onSelected: (command) =>
@@ -4538,25 +4725,25 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                         child: Text('File'),
                       ),
                     ),
-                    for (final tab in [
-                      'Home',
-                      'Insert',
-                      if (spreadsheet) 'Formulas',
-                      if (spreadsheet) 'Data',
-                      if (!spreadsheet) 'Layout',
-                      'Review',
-                    ])
-                      TextButton(
-                        onPressed: () => setState(() => ribbon = tab),
-                        style: TextButton.styleFrom(
-                          foregroundColor: ribbon == tab ? officeColor : ink,
-                        ),
-                        child: Text(
-                          tab,
-                          style: TextStyle(
-                            fontWeight: ribbon == tab
-                                ? FontWeight.w600
-                                : FontWeight.normal,
+                    for (final tab in _ribbonTabs)
+                      Semantics(
+                        selected: tab == ribbon,
+                        hint:
+                            'Left or right to switch tabs. Down for commands.',
+                        child: TextButton(
+                          key: ValueKey('ribbon-$tab'),
+                          focusNode: _ribbonFocus[tab],
+                          onPressed: () => setState(() => ribbon = tab),
+                          style: TextButton.styleFrom(
+                            foregroundColor: ribbon == tab ? officeColor : ink,
+                          ),
+                          child: Text(
+                            tab,
+                            style: TextStyle(
+                              fontWeight: ribbon == tab
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                            ),
                           ),
                         ),
                       ),
@@ -4564,14 +4751,14 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                 ),
               ),
             ),
-            IconButton(
+            commandButton(
               key: const Key('find-replace'),
               tooltip: 'Find and replace',
               onPressed: () => guard(showSearch),
               icon: const Icon(Icons.search, size: 20),
             ),
             if (!spreadsheet)
-              IconButton(
+              commandButton(
                 key: const Key('writing-editor'),
                 tooltip: 'Spelling and grammar',
                 onPressed: showWritingEditor,
@@ -4588,7 +4775,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
             ),
           ],
         ),
-      ),
+      ).inWorkspacePane(WorkspacePane.ribbon),
       if (ribbon == 'Layout' && !spreadsheet)
         Container(
           color: Colors.white,
@@ -4636,7 +4823,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
               ),
             ],
           ),
-        ),
+        ).inWorkspacePane(WorkspacePane.commands),
       if (ribbon == 'Data' && spreadsheet)
         Container(
           color: Colors.white,
@@ -4658,7 +4845,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
               ),
             ],
           ),
-        ),
+        ).inWorkspacePane(WorkspacePane.commands),
       if (ribbon == 'Formulas' && spreadsheet)
         Container(
           color: Colors.white,
@@ -4715,7 +4902,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
               ),
             ],
           ),
-        ),
+        ).inWorkspacePane(WorkspacePane.commands),
       if (ribbon == 'Review')
         Container(
           color: Colors.white,
@@ -4762,7 +4949,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                           : 'Record changes',
                     ),
                   ),
-                  IconButton(
+                  commandButton(
                     key: const Key('document-tracking-settings'),
                     tooltip: 'Recording settings',
                     onPressed: () => guard(showTrackingSettings),
@@ -4824,7 +5011,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
               ],
             ),
           ),
-        ),
+        ).inWorkspacePane(WorkspacePane.commands),
       if (anchor != null && !spreadsheet)
         Container(
           color: const Color(0xffedf3fc),
@@ -4847,7 +5034,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                 onPressed: () => guard(() => contextAction('ask')),
                 child: const Text('Ask'),
               ),
-              IconButton(
+              commandButton(
                 tooltip: 'Clear selection context',
                 onPressed: () => setState(() => anchor = null),
                 icon: const Icon(Icons.close, size: 15),
@@ -4941,7 +5128,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                   editor.readOnly = recordingNeedsAuthor;
                   setState(() => _reviewingDocument = false);
                 },
-              )
+              ).inWorkspacePane(WorkspacePane.editor)
             else
               DocumentView(
                 key: documentKey,
@@ -5214,6 +5401,9 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                           padding: const EdgeInsets.only(right: 5),
                           child: TextFieldTapRegion(
                             child: GestureDetector(
+                              // The text button owns activation. Menu actions
+                              // are also available in Sheet options.
+                              excludeFromSemantics: true,
                               onSecondaryTapDown: _referenceSheet != null
                                   ? null
                                   : (details) => guard(
@@ -5257,7 +5447,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                             ),
                           ),
                         ),
-                      IconButton(
+                      commandButton(
                         tooltip: 'Add sheet',
                         onPressed: () => guard(() async {
                           await flush();
@@ -5266,7 +5456,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                         }),
                         icon: const Icon(Icons.add, size: 16),
                       ),
-                      PopupMenuButton<String>(
+                      commandMenu<String>(
                         key: const Key('sheet-actions'),
                         tooltip: 'Sheet options',
                         icon: const Icon(Icons.more_horiz, size: 18),
@@ -5276,7 +5466,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                       ),
                     ],
                   ),
-                ),
+                ).inWorkspacePane(WorkspacePane.sheets),
               ],
             ),
           ],
@@ -5302,29 +5492,35 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                 children: [
                   Tooltip(
                     message: 'Check errors on this sheet',
-                    child: InkWell(
-                      key: const Key('status-error-checking'),
-                      onTap: () => guard(showFormulaProblems),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            sheetErrorCount == 0
-                                ? Icons.check_circle_outline
-                                : Icons.error_outline,
-                            size: 13,
-                            color: sheetErrorCount == 0
-                                ? officeColor
-                                : const Color(0xffa84919),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            sheetErrorCount == 1
-                                ? '1 error'
-                                : '$sheetErrorCount errors',
-                            style: const TextStyle(fontSize: 10, color: muted),
-                          ),
-                        ],
+                    child: Semantics(
+                      button: true,
+                      child: InkWell(
+                        key: const Key('status-error-checking'),
+                        onTap: () => guard(showFormulaProblems),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              sheetErrorCount == 0
+                                  ? Icons.check_circle_outline
+                                  : Icons.error_outline,
+                              size: 13,
+                              color: sheetErrorCount == 0
+                                  ? officeColor
+                                  : const Color(0xffa84919),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              sheetErrorCount == 1
+                                  ? '1 error'
+                                  : '$sheetErrorCount errors',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: muted,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -5385,7 +5581,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                   ),
                 ],
               ),
-      ),
+      ).inWorkspacePane(WorkspacePane.status),
     ],
   );
 
@@ -5454,23 +5650,33 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
     final text = stats == null
         ? '1,048,576 rows · 16,384 columns'
         : statusText(stats, _statusAggregates);
-    return GestureDetector(
-      key: const Key('status-summary'),
-      onSecondaryTapDown: (details) async {
-        final chosen = await chooseAggregates(
-          context,
-          details.globalPosition,
-          _statusAggregates,
-        );
-        if (chosen != null && mounted) {
-          setState(() => _statusAggregates = chosen);
-        }
-      },
-      child: Text(
-        text,
-        textAlign: TextAlign.right,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 9, color: muted),
+    Future<void> choose(Offset at) async {
+      final chosen = await chooseAggregates(context, at, _statusAggregates);
+      if (chosen != null && mounted) {
+        setState(() => _statusAggregates = chosen);
+      }
+    }
+
+    return Builder(
+      builder: (button) => Tooltip(
+        message: 'Choose selection statistics',
+        child: Semantics(
+          button: true,
+          child: InkWell(
+            key: const Key('status-summary'),
+            onTap: () {
+              final box = button.findRenderObject()! as RenderBox;
+              choose(box.localToGlobal(Offset(box.size.width, 0)));
+            },
+            onSecondaryTapDown: (details) => choose(details.globalPosition),
+            child: Text(
+              text,
+              textAlign: TextAlign.right,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 9, color: muted),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -5590,7 +5796,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                     children: [
                       Align(
                         alignment: Alignment.centerRight,
-                        child: IconButton(
+                        child: commandButton(
                           tooltip: 'Close assistant form',
                           onPressed: () => assistantUi.close(id),
                           icon: const Icon(Icons.close, size: 14),
@@ -5699,6 +5905,8 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                 child: Column(
                   children: [
                     Focus(
+                      skipTraversal: true,
+                      canRequestFocus: false,
                       onKeyEvent: (_, e) {
                         if (e is KeyDownEvent &&
                             e.logicalKey == LogicalKeyboardKey.enter &&
@@ -5708,16 +5916,22 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                         }
                         return KeyEventResult.ignored;
                       },
-                      child: draftTextField(
-                        key: const Key('prompt'),
-                        controller: prompt,
-                        minLines: 3,
-                        maxLines: 6,
-                        style: const TextStyle(fontSize: 12, height: 1.5),
-                        decoration: const InputDecoration(
-                          hintText: 'What would you like to work on?',
-                          hintStyle: TextStyle(color: muted, fontSize: 12),
-                          border: InputBorder.none,
+                      child: Semantics(
+                        container: true,
+                        explicitChildNodes: true,
+                        label: 'Assistant prompt',
+                        child: draftTextField(
+                          key: const Key('prompt'),
+                          controller: prompt,
+                          focusNode: _promptFocus,
+                          minLines: 3,
+                          maxLines: 6,
+                          style: const TextStyle(fontSize: 12, height: 1.5),
+                          decoration: const InputDecoration(
+                            hintText: 'What would you like to work on?',
+                            hintStyle: TextStyle(color: muted, fontSize: 12),
+                            border: InputBorder.none,
+                          ),
                         ),
                       ),
                     ),
@@ -5731,7 +5945,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                         SizedBox(
                           width: 30,
                           height: 30,
-                          child: IconButton(
+                          child: commandButton(
                             key: const Key('send'),
                             tooltip: agent.busy
                                 ? 'Stop assistant'
@@ -6052,6 +6266,10 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       fileMenuChannel.setMethodCallHandler(null);
     }
     _workspaceFocus.dispose();
+    _promptFocus.dispose();
+    for (final node in _ribbonFocus.values) {
+      node.dispose();
+    }
     if (!widget.hostedLifecycle) lifecycleChannel.setMethodCallHandler(null);
     _lifecycle?.dispose();
     _calendarRefresh.dispose();

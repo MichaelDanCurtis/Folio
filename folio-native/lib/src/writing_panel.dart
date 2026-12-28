@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'draft_text_field.dart';
 import 'package:flutter/material.dart';
 import 'proofreading.dart';
@@ -48,7 +49,7 @@ class WritingPanel extends StatelessWidget {
                         ),
                       ),
                     ),
-                    IconButton(
+                    commandButton(
                       tooltip: 'Add word',
                       onPressed: () => guard(() async {
                         final value = input.text.trim();
@@ -68,7 +69,7 @@ class WritingPanel extends StatelessWidget {
                         ListTile(
                           dense: true,
                           title: Text(word),
-                          trailing: IconButton(
+                          trailing: commandButton(
                             tooltip: 'Remove $word',
                             icon: const Icon(Icons.close, size: 16),
                             onPressed: () => guard(() async {
@@ -127,7 +128,7 @@ class WritingPanel extends StatelessWidget {
                       ),
                     ),
                   ),
-                  IconButton(
+                  commandButton(
                     tooltip: 'Back to assistant',
                     onPressed: onClose,
                     icon: const Icon(Icons.close, size: 19),
@@ -203,7 +204,7 @@ class WritingPanel extends StatelessWidget {
                         label: const Text('Dictionary'),
                       ),
                       const Spacer(),
-                      IconButton(
+                      commandButton(
                         tooltip: 'Check again',
                         onPressed: controller.enabled
                             ? () => guard(controller.checkNow)

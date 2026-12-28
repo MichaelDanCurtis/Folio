@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'draft_text_field.dart';
@@ -321,13 +322,13 @@ class _SheetReviewsDialogState extends State<SheetReviewsDialog> {
           title: Row(
             children: [
               const Expanded(child: Text('Comments & notes')),
-              IconButton(
+              commandButton(
                 key: const Key('sheet-reviews-undo'),
                 tooltip: 'Undo',
                 onPressed: busy ? null : () => history(false),
                 icon: const Icon(Icons.undo),
               ),
-              IconButton(
+              commandButton(
                 key: const Key('sheet-reviews-redo'),
                 tooltip: 'Redo',
                 onPressed: busy ? null : () => history(true),

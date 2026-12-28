@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'package:flutter/material.dart';
 import 'draft_text_field.dart';
 import 'sheet_borders.dart';
@@ -424,13 +425,13 @@ class _SheetFillDialogState extends State<SheetFillDialog> {
                 onChanged: (v) => setState(() => index = v!),
               ),
             ),
-            IconButton(
+            commandButton(
               key: const Key('fill-add-stop'),
               tooltip: 'Add gradient stop',
               onPressed: stops.length < 32 && value != null ? _addStop : null,
               icon: const Icon(Icons.add),
             ),
-            IconButton(
+            commandButton(
               key: const Key('fill-remove-stop'),
               tooltip: 'Remove gradient stop',
               onPressed: stops.length == 2

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../common/utils/widgets.dart';
 import '../../document/attribute.dart';
 import '../../document/style.dart';
 import '../../l10n/extensions/localizations_ext.dart';
@@ -119,19 +118,17 @@ class QuillToolbarToggleStyleButtonState
         ),
       );
     }
-    return UtilityWidgets.maybeTooltip(
-      message: tooltip,
-      child: defaultToggleStyleButtonBuilder(
-        context,
-        widget.attribute,
-        iconData,
-        currentValue,
-        _toggleAttribute,
-        afterButtonPressed,
-        iconSize,
-        iconButtonFactor,
-        iconTheme,
-      ),
+    return defaultToggleStyleButtonBuilder(
+      context,
+      widget.attribute,
+      iconData,
+      currentValue,
+      _toggleAttribute,
+      afterButtonPressed,
+      iconSize,
+      iconButtonFactor,
+      iconTheme,
+      tooltip,
     );
   }
 
@@ -170,9 +167,11 @@ Widget defaultToggleStyleButtonBuilder(
   double iconSize = kDefaultIconSize,
   double iconButtonFactor = kDefaultIconButtonFactor,
   QuillIconTheme? iconTheme,
+  String? tooltip,
 ]) {
   final isEnabled = onPressed != null;
   return QuillToolbarIconButton(
+    tooltip: tooltip,
     icon: Icon(icon, size: iconSize * iconButtonFactor),
     isSelected: isEnabled ? isToggled == true : false,
     onPressed: onPressed,

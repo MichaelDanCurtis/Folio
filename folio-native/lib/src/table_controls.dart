@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'draft_text_field.dart';
 import 'package:flutter/material.dart';
 import 'workbook_block.dart' show parseCell;
@@ -525,7 +526,7 @@ class _TableSortDialogState extends State<TableSortDialog> {
                               setState(() => keys[i]['descending'] = v),
                         ),
                       ),
-                      IconButton(
+                      commandButton(
                         tooltip: 'Remove sort level',
                         onPressed: keys.length == 1
                             ? null

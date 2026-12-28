@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'package:flutter/material.dart';
 import 'workbook_block.dart' show parseCell;
 
@@ -262,7 +263,7 @@ class _WatchWindowState extends State<WatchWindow> {
                   ),
                 ),
                 const Spacer(),
-                IconButton(
+                commandButton(
                   tooltip: 'Close Watch Window',
                   onPressed: widget.onClose,
                   icon: const Icon(Icons.close, size: 17),
@@ -441,7 +442,7 @@ class _WatchWindowState extends State<WatchWindow> {
                                           ],
                                         ),
                                       ),
-                                      IconButton(
+                                      commandButton(
                                         key: ValueKey('watch-open-$id-$a'),
                                         tooltip: 'Go to $a in ${sheet['name']}',
                                         onPressed: () => widget.onOpen(id, a),
@@ -450,7 +451,7 @@ class _WatchWindowState extends State<WatchWindow> {
                                           size: 16,
                                         ),
                                       ),
-                                      IconButton(
+                                      commandButton(
                                         key: ValueKey('watch-inspect-$id-$a'),
                                         tooltip: 'Inspect formula in $a',
                                         onPressed: () =>

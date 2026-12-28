@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -165,7 +166,7 @@ class DataBarEditor extends StatelessWidget {
           '#FFB628',
           '#000000',
         ])
-          IconButton(
+          commandButton(
             tooltip: '$label $hex',
             icon: Icon(Icons.circle, color: dataBarColor(hex), size: 18),
             onPressed: () => change(key, hex),

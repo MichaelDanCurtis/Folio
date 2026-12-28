@@ -157,11 +157,9 @@ Future<Set<SelectionAggregate>?> chooseAggregates(
   };
   final chosen = await showMenu<SelectionAggregate>(
     context: context,
-    position: RelativeRect.fromLTRB(
-      position.dx,
-      position.dy,
-      position.dx,
-      position.dy,
+    position: RelativeRect.fromSize(
+      position & Size.zero,
+      MediaQuery.sizeOf(context),
     ),
     items: [
       for (final aggregate in SelectionAggregate.values)

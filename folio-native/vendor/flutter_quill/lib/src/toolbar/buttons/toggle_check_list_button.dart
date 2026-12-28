@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../common/utils/widgets.dart';
 import '../../document/attribute.dart';
 import '../../document/style.dart';
 import '../../l10n/extensions/localizations_ext.dart';
@@ -74,19 +73,17 @@ class QuillToolbarToggleCheckListButtonState
         ),
       );
     }
-    return UtilityWidgets.maybeTooltip(
-      message: tooltip,
-      child: defaultToggleStyleButtonBuilder(
-        context,
-        Attribute.unchecked,
-        iconData,
-        currentValue,
-        _toggleAttribute,
-        afterButtonPressed,
-        iconSize,
-        iconButtonFactor,
-        iconTheme,
-      ),
+    return defaultToggleStyleButtonBuilder(
+      context,
+      Attribute.unchecked,
+      iconData,
+      currentValue,
+      _toggleAttribute,
+      afterButtonPressed,
+      iconSize,
+      iconButtonFactor,
+      iconTheme,
+      tooltip,
     );
   }
 

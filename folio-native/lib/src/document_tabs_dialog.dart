@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'document_paragraph_format.dart';
 import 'dart:convert';
 import 'package:dart_quill_delta/dart_quill_delta.dart';
@@ -137,7 +138,7 @@ class _DocumentTabsDialogState extends State<DocumentTabsDialog> {
                                 leader = s.leader;
                                 error = null;
                               }),
-                              trailing: IconButton(
+                              trailing: commandButton(
                                 tooltip:
                                     'Remove ${_points(s.position)} point stop',
                                 icon: const Icon(Icons.close, size: 18),

@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'document_named_styles.dart';
 import 'document_revisions.dart';
 import 'document_styles.dart';
@@ -882,7 +883,7 @@ class _DocumentTableDialogState extends State<DocumentTableDialog> {
               spacing: 4,
               runSpacing: 4,
               children: [
-                PopupMenuButton<String>(
+                commandMenu<String>(
                   key: const Key('table-structure'),
                   tooltip: 'Rows and columns',
                   onSelected: command,

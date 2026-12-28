@@ -1,4 +1,6 @@
+import 'command_buttons.dart';
 import 'document_references.dart';
+import 'workspace_focus.dart';
 import 'document_notes.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -121,7 +123,7 @@ class DocumentView extends StatefulWidget {
 }
 
 class DocumentViewState extends State<DocumentView> {
-  final _focus = FocusNode(), _scroll = ScrollController();
+  final _focus = EditorSurfaceFocus(), _scroll = ScrollController();
 
   /// Restore keyboard input without moving the caret or changing a selection.
   void requestEditorFocus() => _focus.requestFocus();
@@ -1096,25 +1098,30 @@ class DocumentViewState extends State<DocumentView> {
                   ),
                   Tooltip(
                     message: 'Format Painter (double-click to keep it on)',
-                    child: InkWell(
-                      key: const Key('document-format-painter'),
-                      customBorder: const CircleBorder(),
-                      onTap: () =>
-                          painter == null ? startPainter() : stopPainter(),
-                      onDoubleTap: () => startPainter(sticky: true),
-                      child: Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Icon(
-                          Icons.format_paint,
-                          size: 19,
-                          color: painter == null
-                              ? null
-                              : Theme.of(context).colorScheme.primary,
+                    child: Semantics(
+                      button: true,
+                      selected: painter != null,
+                      child: InkWell(
+                        key: const Key('document-format-painter'),
+                        customBorder: const CircleBorder(),
+                        onTap: () =>
+                            painter == null ? startPainter() : stopPainter(),
+                        onDoubleTap: () => startPainter(sticky: true),
+                        child: Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: Icon(
+                            Icons.format_paint,
+                            semanticLabel: 'Format Painter',
+                            size: 19,
+                            color: painter == null
+                                ? null
+                                : Theme.of(context).colorScheme.primary,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                  IconButton(
+                  commandButton(
                     key: const Key('document-formatting-marks'),
                     tooltip: 'Show/Hide ¶ (Ctrl+Shift+8)',
                     isSelected: showMarks,
@@ -1124,19 +1131,19 @@ class DocumentViewState extends State<DocumentView> {
                       size: 19,
                     ),
                   ),
-                  IconButton(
+                  commandButton(
                     key: const Key('document-link'),
                     tooltip: 'Link (Ctrl+K)',
                     onPressed: editLink,
                     icon: const Icon(Icons.link, size: 19),
                   ),
-                  IconButton(
+                  commandButton(
                     key: const Key('insert-picture'),
                     tooltip: 'Insert picture',
                     onPressed: model == null ? null : insertPicture,
                     icon: const Icon(Icons.image_outlined, size: 19),
                   ),
-                  PopupMenuButton<String>(
+                  commandMenu<String>(
                     key: const Key('document-references'),
                     tooltip: 'References',
                     icon: const Icon(Icons.menu_book_outlined, size: 19),
@@ -1171,7 +1178,7 @@ class DocumentViewState extends State<DocumentView> {
                       ],
                     ],
                   ),
-                  IconButton(
+                  commandButton(
                     key: const Key('insert-table'),
                     tooltip: 'Insert table',
                     onPressed: insertTable,
@@ -1187,7 +1194,7 @@ class DocumentViewState extends State<DocumentView> {
                     icon: const Icon(Icons.add_link, size: 17),
                     label: const Text('Workbook data'),
                   ),
-                  PopupMenuButton<String>(
+                  commandMenu<String>(
                     key: const Key('document-numbering-menu'),
                     tooltip: 'Numbering',
                     onSelected: _numbering,
@@ -1238,7 +1245,7 @@ class DocumentViewState extends State<DocumentView> {
               ),
             ],
           ),
-        ),
+        ).inWorkspacePane(WorkspacePane.commands),
         Expanded(
           child: ValueListenableBuilder<int>(
             valueListenable: zoom,
@@ -1407,7 +1414,7 @@ class DocumentViewState extends State<DocumentView> {
                   ),
                 },
               ),
-            ),
+            ).inWorkspacePane(WorkspacePane.editor),
           ),
         ),
       ],

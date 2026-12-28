@@ -1,5 +1,6 @@
 // Worksheet zoom (X05.03): 10–400%, kept per sheet as `zoom` (the XLSX
 // `sheetView/@zoomScale`).
+import 'command_buttons.dart';
 import 'package:flutter/material.dart';
 
 const minZoom = 10, maxZoom = 400;
@@ -121,6 +122,7 @@ class _SheetZoomControlState extends State<SheetZoomControl> {
             ),
             child: Slider(
               key: const Key('zoom-slider'),
+              semanticFormatterCallback: (value) => 'Zoom ${value.round()}%',
               min: minZoom.toDouble(),
               max: widget.steps.last.toDouble(),
               value: shown.toDouble().clamp(
@@ -150,7 +152,7 @@ class _SheetZoomControlState extends State<SheetZoomControl> {
             commit: true,
           );
         }),
-        PopupMenuButton<int>(
+        commandMenu<int>(
           key: const Key('zoom-percent'),
           tooltip: 'Zoom',
           onSelected: (v) => v == 0
@@ -197,7 +199,7 @@ class _SheetZoomControlState extends State<SheetZoomControl> {
       SizedBox(
         width: 20,
         height: 20,
-        child: IconButton(
+        child: commandButton(
           key: Key(key),
           tooltip: tip,
           padding: EdgeInsets.zero,

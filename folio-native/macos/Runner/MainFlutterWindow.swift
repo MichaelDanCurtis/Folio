@@ -522,7 +522,11 @@ class MainFlutterWindow: NSWindow {
         alert.runModal()
         completion(false)
       } else {
-        completion((result as? Bool) == true)
+        // Both Quit and the red button share this approval. AppKit may
+        // re-enter close() after Flutter tears down its engine on Quit.
+        let approved = (result as? Bool) == true
+        if approved { self.closing = true }
+        completion(approved)
       }
     }
   }
@@ -531,7 +535,6 @@ class MainFlutterWindow: NSWindow {
     if closing { super.close(); return }
     prepareClose { [weak self] success in
       guard success, let self = self else { return }
-      self.closing = true
       self.close()
     }
   }

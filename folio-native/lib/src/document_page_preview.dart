@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'document_page_layout.dart';
@@ -83,7 +84,7 @@ class _DocumentPagePreviewState extends State<DocumentPagePreview> {
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
                 ),
                 if (layout != null) ...[
-                  IconButton(
+                  commandButton(
                     key: const Key('page-preview-previous'),
                     tooltip: 'Previous page',
                     onPressed: page > 0 ? () => go(page - 1) : null,
@@ -93,7 +94,7 @@ class _DocumentPagePreviewState extends State<DocumentPagePreview> {
                     'Page ${page + 1} of ${layout!.pages.length}',
                     key: const Key('page-preview-count'),
                   ),
-                  IconButton(
+                  commandButton(
                     key: const Key('page-preview-next'),
                     tooltip: 'Next page',
                     onPressed: page + 1 < layout!.pages.length

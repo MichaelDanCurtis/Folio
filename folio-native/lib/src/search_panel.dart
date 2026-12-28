@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'draft_text_field.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -332,7 +333,7 @@ class SearchPanelState extends State<SearchPanel> {
                         ),
                       ),
                     ),
-                    IconButton(
+                    commandButton(
                       tooltip: 'Close search',
                       onPressed: busy ? null : widget.onClose,
                       icon: const Icon(Icons.close),
@@ -574,14 +575,14 @@ class SearchPanelState extends State<SearchPanel> {
                         style: const TextStyle(fontSize: 12),
                       ),
                     ),
-                    IconButton(
+                    commandButton(
                       tooltip: 'Previous match',
                       onPressed: busy || pending || results.hits.isEmpty
                           ? null
                           : () => next(true),
                       icon: const Icon(Icons.keyboard_arrow_up),
                     ),
-                    IconButton(
+                    commandButton(
                       tooltip: 'Next match',
                       onPressed: busy || pending || results.hits.isEmpty
                           ? null

@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'sheet_data_bar.dart';
 import 'sheet_icon_set.dart';
 import 'sheet_icon_set_editor.dart';
@@ -213,14 +214,14 @@ class _SheetConditionalDialogState extends State<SheetConditionalDialog> {
                       }),
                 child: const Text('Delete rule'),
               ),
-              IconButton(
+              commandButton(
                 tooltip: 'Move rule up',
                 onPressed: selected == null || selected == 0 || widget.extended
                     ? null
                     : () => move(-1),
                 icon: const Icon(Icons.arrow_upward),
               ),
-              IconButton(
+              commandButton(
                 tooltip: 'Move rule down',
                 onPressed:
                     selected == null ||

@@ -23,6 +23,10 @@ class QuillToolbarIconButton extends StatelessWidget {
   final QuillIconTheme? iconTheme;
   @override
   Widget build(BuildContext context) {
+    // Keep the hover tip on the button and expose its name to AppKit.
+    final content = icon is! Icon || tooltip == null || tooltip!.isEmpty
+        ? icon
+        : Semantics(label: tooltip, child: icon);
     if (isSelected) {
       return IconButton.filled(
         tooltip: tooltip,
@@ -32,7 +36,7 @@ class QuillToolbarIconButton extends StatelessWidget {
                 afterPressed?.call();
               }
             : null,
-        icon: icon,
+        icon: content,
         style: iconTheme?.iconButtonSelectedData?.style,
         visualDensity: iconTheme?.iconButtonSelectedData?.visualDensity,
         iconSize: iconTheme?.iconButtonSelectedData?.iconSize,
@@ -60,7 +64,7 @@ class QuillToolbarIconButton extends StatelessWidget {
               afterPressed?.call();
             }
           : null,
-      icon: icon,
+      icon: content,
       style: iconTheme?.iconButtonUnselectedData?.style,
       visualDensity: iconTheme?.iconButtonUnselectedData?.visualDensity,
       iconSize: iconTheme?.iconButtonUnselectedData?.iconSize,

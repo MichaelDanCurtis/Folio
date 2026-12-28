@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'package:flutter/material.dart';
 
 /// Plain-language revision markup is shared by the document and review window.
@@ -314,21 +315,21 @@ class _DocumentRevisionsDialogState extends State<DocumentRevisionsDialog> {
                         ),
                       ),
                     ),
-                    IconButton(
+                    commandButton(
                       tooltip: 'Undo review',
                       onPressed: !busy && data['canUndo'] == true
                           ? () => run(() => widget.onHistory(false))
                           : null,
                       icon: const Icon(Icons.undo),
                     ),
-                    IconButton(
+                    commandButton(
                       tooltip: 'Redo review',
                       onPressed: !busy && data['canRedo'] == true
                           ? () => run(() => widget.onHistory(true))
                           : null,
                       icon: const Icon(Icons.redo),
                     ),
-                    IconButton(
+                    commandButton(
                       key: const Key('revision-close'),
                       tooltip: 'Close',
                       onPressed: busy ? null : () => Navigator.pop(context),
@@ -413,7 +414,7 @@ class _DocumentRevisionsDialogState extends State<DocumentRevisionsDialog> {
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    IconButton(
+                    commandButton(
                       tooltip: 'Previous change',
                       onPressed: !busy && index > 0
                           ? () => setState(
@@ -425,7 +426,7 @@ class _DocumentRevisionsDialogState extends State<DocumentRevisionsDialog> {
                     Text(
                       rows.isEmpty ? '0 / 0' : '${index + 1} / ${rows.length}',
                     ),
-                    IconButton(
+                    commandButton(
                       tooltip: 'Next change',
                       onPressed: !busy && index >= 0 && index < rows.length - 1
                           ? () => setState(

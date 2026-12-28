@@ -25,11 +25,14 @@ let window = WindowHarness()
 for value: Any? in [false, nil, "true", NSNull()] {
   window.lifecycle!.value = value
   window.prepareClose { precondition(!$0, "Only explicit approval may close") }
+  precondition(!window.closing)
 }
 window.lifecycle!.value = true
-window.prepareClose { precondition($0) }
+window.prepareClose {
+  precondition($0 && window.closing, "Latch approval before AppKit can re-enter close")
+  window.prepareClose { precondition($0, "Re-entry must use the original approval") }
+}
 precondition(window.lifecycle!.calls == 5)
-window.closing = true
 window.lifecycle!.value = false
 window.prepareClose { precondition($0, "Completed window close must not prompt again") }
 precondition(window.lifecycle!.calls == 5)

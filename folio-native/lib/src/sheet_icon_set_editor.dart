@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'package:flutter/material.dart';
 import 'sheet_icon_set.dart';
 
@@ -54,7 +55,7 @@ class IconSetEditor extends StatelessWidget {
                       children: [
                         Expanded(child: Text(entry.value)),
                         for (var i = sheetIconCount(entry.key) - 1; i >= 0; i--)
-                          IconButton(
+                          commandButton(
                             key: Key('choose-icon-${entry.key}-$i'),
                             tooltip: sheetIconLabel(entry.key, i),
                             onPressed: () => Navigator.pop(context, {
@@ -163,7 +164,7 @@ class IconSetEditor extends StatelessWidget {
           padding: const EdgeInsets.only(bottom: 12),
           child: Row(
             children: [
-              IconButton(
+              commandButton(
                 key: Key('custom-icon-$i'),
                 tooltip: 'Change category ${i + 1} icon',
                 onPressed: () => choose(context, i),

@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'core.dart';
@@ -113,7 +114,7 @@ class WorkbookBlock extends StatelessWidget {
                   ),
                 ),
                 if (onOpen != null)
-                  IconButton(
+                  commandButton(
                     tooltip: 'Open source range',
                     onPressed: () => onOpen!(sheet['id'], range),
                     icon: const Icon(Icons.open_in_new, size: 15),

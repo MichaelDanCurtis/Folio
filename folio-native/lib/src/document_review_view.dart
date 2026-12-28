@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'package:flutter/material.dart';
 import 'document_revisions.dart';
 import 'document_table_view.dart';
@@ -401,7 +402,7 @@ class _DocumentReviewViewState extends State<DocumentReviewView> {
                           if (value != null) load(value);
                         },
                 ),
-                IconButton(
+                commandButton(
                   key: const Key('review-page-previous'),
                   tooltip: 'Previous change',
                   onPressed: !busy && index > 0
@@ -414,7 +415,7 @@ class _DocumentReviewViewState extends State<DocumentReviewView> {
                       ? '0 changes'
                       : '${index + 1} of ${rows.length} changes',
                 ),
-                IconButton(
+                commandButton(
                   key: const Key('review-page-next'),
                   tooltip: 'Next change',
                   onPressed: !busy && index >= 0 && index < rows.length - 1

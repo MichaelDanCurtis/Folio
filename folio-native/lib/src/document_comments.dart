@@ -1,3 +1,4 @@
+import 'command_buttons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'document_bookmarks.dart';
@@ -204,13 +205,13 @@ class _DocumentCommentsDialogState extends State<DocumentCommentsDialog> {
         title: Row(
           children: [
             const Expanded(child: Text('Comments')),
-            IconButton(
+            commandButton(
               key: const Key('comments-undo'),
               tooltip: 'Undo',
               onPressed: busy ? null : () => history(false),
               icon: const Icon(Icons.undo),
             ),
-            IconButton(
+            commandButton(
               key: const Key('comments-redo'),
               tooltip: 'Redo',
               onPressed: busy ? null : () => history(true),
