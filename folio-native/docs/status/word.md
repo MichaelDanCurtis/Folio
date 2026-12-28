@@ -99,7 +99,7 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 | W07.03 | Merge and split cells | M1 | Native verified | 0.15 | Arbitrary split counts |
 | W07.04 | Nested tables | M2 | Automated verified | 0.15 | Native check |
 | W07.05 | Column widths and row heights (auto, at least, exactly) | M1 | Native verified | 0.16, 0.72 ([TABLE_ROW_HEIGHTS](../TABLE_ROW_HEIGHTS.md)) | Equal-distribution native check |
-| W07.06 | Drag to resize columns and rows | M1 | Automated verified | Drag an interior column border (the columns on either side share the change) or a row's bottom border (at-least height; exact stays exact); no borders inside merged cells; one Undo step; DOCX round trip (`document_table_resize.dart`) | Resizing the outer table edge; live reflow while dragging; native check |
+| W07.06 | Drag to resize columns and rows | M1 | Native verified | [Deck schedule](../NATIVE_CHECKS_2026-12.md#table-resizing) covers shared and outer borders, wrapped text, a merged heading, last-row height, Escape, Undo, Redo, a 24.5 pt inset, preview and DOCX readback. [Guide](../TABLE_RESIZING.md) | Compare Word AutoFit, merged cells and pagination. Floating tables and negative insets still need layout support. |
 | W07.07 | AutoFit to contents and window | M2 | Specified | — | Not built |
 | W07.08 | Cell shading, vertical alignment and table alignment | M1 | Native verified | 0.16 | Borders editing |
 | W07.09 | Cell and table borders | M2 | Specified | — | Not built |

@@ -1,5 +1,13 @@
 # Folio Native validation
 
+## Table resizing, 2026-12-28 UTC
+
+[W07.06](docs/TABLE_RESIZING.md) has [packaged Mac evidence](docs/NATIVE_CHECKS_2026-12.md#table-resizing) for live reflow, both outside edges, interior widths, row minima, a merged heading, input validation, history, cancellation, preview, separate saves and restart. The first candidate wrote the files. The second moved the dimension label away from the pointer and limited its guide to visible borders. The same saved state reopened at revision 7. Escape cancelled two more drags without a further edit. Both builds quit normally with zero Folio processes. Local `release/workbook-verification/Table resizing` contains 20 screenshots, both manifests, the original and edited workspace, both Office exports and readback. All 28 hashes verified.
+
+- Rust 1.98.1 passed 613 tests with nine ignored in debug on Mac and Linux and release on Mac. A generated Word table that redeclares formatting prefixes at the body, table, row and cell now imports and resizes. Bookmark, comment and compatibility checks use the original parsed nodes. Of 387 corpus files, 376 opened and round-tripped stably. The same 11 were refused. There were 18 differences across 23,120 saved formula results and no changes to recorded file outcomes.
+- Flutter format and analysis passed. Both suites passed 630 tests with six skips. After the last visual change 43 focused tests passed on each platform. Coverage includes 150% zoom, read-only and stale views, pointer cancellation, an oversized table, exact rows, and pixel checks in preview for centered, right-aligned and inset tables. The register passed four checks.
+- The [independent verifier](scripts/verification/verify_native_resize.py) found matching grid, cell, merge, indent and height values, unchanged workbook cells and saved calculations. Open XML SDK reported zero errors for both exports. Desktop Office comparison remains open.
+
 ## Document links, 2026-12-28 UTC
 
 W01.14 has [Mac evidence](docs/NATIVE_CHECKS_2026-12.md#document-links) from f4fb8a4. Link editing, removal, heading creation, Undo and Redo, keyboard and mouse navigation, table and header drafts and saved ScreenTips passed. The check reproduced and verified fixes for a stale URL on hover and right-clicking outside an earlier selection. The [independent reader](scripts/verification/verify_native_links.py) matched the DOCX, workspace and spreadsheet. The Open XML SDK returned no schema errors. Web and mail dispatch used test handlers. Opening external apps and desktop Word comparison remain open.

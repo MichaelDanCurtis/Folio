@@ -201,3 +201,17 @@ The Open XML SDK reported zero errors for both exports. The [independent check](
 ```sh
 python3 scripts/verification/verify_native_links.py "/path/to/Document links"
 ```
+
+## Table resizing
+
+On December 28 UTC the packaged Mac app opened a disposable **Deck schedule** with four paragraphs, a four-row table, and the Budget worksheet. The blue heading spans all three columns. No personally authored file or shared clipboard was used.
+
+1. Start dragging the first visible column divider to the left. **Deck timber estimate** wraps. Escape restores the width without a revision. Repeat the drag and release. Check that the adjacent column grows, the far edge stays fixed and one Undo and Redo restore each layout.
+2. Drag both outer edges inward on the merged heading and the last row down. Click **Project**, choose **Table properties**, and set **Indent from left** to −3. Check the inline warning. Enter 24.5 instead, apply the draft and choose **Apply changes**. Open page preview.
+3. Save Word, the workspace, and Excel separately. Quit normally. Check zero processes, then reopen the saved state in the updated build and cancel another drag. Confirm that the guide stops at the merged heading.
+
+The [independent reader](../scripts/verification/verify_native_resize.py) found the same grid in the workspace and DOCX. Column widths were 89.75, 216.8 and 88.45 pt. The table inset was 24.5 pt and row four had a 67.25 pt minimum. The merged heading, shading, surrounding paragraphs, mixed formatting, link, 33 worksheet cells and eight saved calculations survived. The Open XML SDK returned zero errors for both exports.
+
+```sh
+python3 scripts/verification/verify_native_resize.py "/path/to/Table resizing"
+```

@@ -28,7 +28,7 @@ States are defined in [status/README](status/README.md). `test/status_register_t
 | W04 | [Find, replace, navigation and bookmarks](status/word.md#w04-find-replace-navigation-and-bookmarks) | 5 | 0 | 1 | 2 | 0 | 0 | 8 |
 | W05 | [Page layout: sections, margins, columns and breaking](status/word.md#w05-page-layout-sections-margins-columns-and-breaking) | 5 | 0 | 2 | 4 | 0 | 0 | 11 |
 | W06 | [Headers, footers, page numbers and backgrounds](status/word.md#w06-headers-footers-page-numbers-and-backgrounds) | 3 | 0 | 0 | 4 | 0 | 0 | 7 |
-| W07 | [Tables](status/word.md#w07-tables) | 4 | 0 | 2 | 9 | 0 | 0 | 15 |
+| W07 | [Tables](status/word.md#w07-tables) | 4 | 0 | 1 | 10 | 0 | 0 | 15 |
 | W08 | [Pictures, shapes, text boxes, SmartArt and charts](status/word.md#w08-pictures-shapes-text-boxes-smartart-and-charts) | 5 | 0 | 3 | 0 | 0 | 0 | 8 |
 | W09 | [Equations, embedded objects, media and content controls](status/word.md#w09-equations-embedded-objects-media-and-content-controls) | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
 | W10 | [Fields, captions, cross-references, TOC and indexes](status/word.md#w10-fields-captions-cross-references-toc-and-indexes) | 3 | 0 | 1 | 4 | 0 | 0 | 8 |
@@ -58,7 +58,7 @@ States are defined in [status/README](status/README.md). `test/status_register_t
 | X17 | [Workbook format fidelity](status/excel.md#x17-workbook-format-fidelity) | 4 | 0 | 7 | 2 | 0 | 0 | 13 |
 | X18 | [Page setup, printing and PDF for workbooks](status/excel.md#x18-page-setup-printing-and-pdf-for-workbooks) | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
 | X19 | [Scale and resource limits](status/excel.md#x19-scale-and-resource-limits) | 4 | 0 | 1 | 1 | 0 | 0 | 6 |
-| **All** | | **197** | **2** | **83** | **125** | **0** | **0** | **407** |
+| **All** | | **197** | **2** | **82** | **126** | **0** | **0** | **407** |
 
 ### M1 daily report and budget
 
@@ -66,8 +66,8 @@ States are defined in [status/README](status/README.md). `test/status_register_t
 |---|---:|
 | Specified | 3 |
 | Implemented | 0 |
-| Automated verified | 48 |
-| Native verified | 86 |
+| Automated verified | 47 |
+| Native verified | 87 |
 | Office compared | 0 |
 | Accepted | 0 |
 | **Total** | **137** |
@@ -86,7 +86,7 @@ Ordered by what blocks the M1 daily-workflow scenario (ROADMAP §6) first, then 
 | 3 | [Daily keyboard navigation](KEYBOARD_ACCESS.md) and [grid announcements](NATIVE_CHECKS_2026-12.md#keyboard-navigation-and-accessibility) have Mac evidence. Test the same tasks with VoiceOver. | D04.02, D04.03 | M | High | The packaged Mac build |
 | 4 | [Workbook editing](../../docs/superpowers/plans/2026-09-25-m1-workbook-editing-essentials.md) has Mac checks for [duplicates](WORKSHEET_COPIES.md), [transfers](SHEET_TRANSFERS.md), cross-tab pointing and [cell formatting](CELL_FORMATS.md). Extend range limits and compare formatting in Excel. | X03.06, X03.12, X01.06, X04.07, X04.08 | M | High | Excel reference and large-range editing |
 | 5 | Compare [formatted document and table exchange](DOCUMENT_CLIPBOARD.md) with Word and Excel. The Mac checks cover HTML, RTF, TSV and plain text. | D03.05, X01.11 | L | Medium | Office comparison |
-| 6 | Continue the [document editing checks](../../docs/superpowers/plans/2026-09-26-document-editing-essentials.md) with table resizing. | W07.06 | S | High | The packaged Mac build |
+| 6 | Compare [document editing](DOCUMENT_HOME.md), [links](DOCUMENT_LINKS.md) and [resized tables](TABLE_RESIZING.md) in desktop Word. The eight items in the editing plan have packaged Mac evidence. | W01.13–W01.14, W07.06, W12.09, W17.02, W17.07, D03.10, X04.12 | M | High | Office comparison |
 | 7 | Pictures in documents: inline pictures render and insert ([plan](../../docs/superpowers/plans/2026-09-26-document-pictures.md)). Left: floating pictures (risk R1), pictures in tables and headers, paste and drag, native checks | W08.01–W08.02 | S | Medium | Risk R1 for floating pictures |
 | 8 | [Edit and calculation measurements](PERFORMANCE_BASELINE.md) are recorded on Apple silicon. Measure first paint, keystroke to screen, application open/save and memory on the reference configuration. | D09.01–D09.03, D09.05–D09.07 | S | High | The Mac |
 | 9 | Audit the remaining commands and dialog order using the [keyboard guide](KEYBOARD_ACCESS.md) | D04.01 | M | Medium | The Mac |
@@ -109,7 +109,7 @@ The M4/M5 breadth (formats beyond DOCX/XLSX, macros, data connectors, co-authori
 
 **Rank 4, workbook editing essentials, is built.** Its [plan](../../docs/superpowers/plans/2026-09-25-m1-workbook-editing-essentials.md) moved X01.03, X01.06, X01.13, X01.17, X01.18, X02.04, X02.05, X04.07, X04.08, X05.03 and D01.06 to Automated verified. X03.06, X03.12, X01.06, X04.07, X04.08 and D01.06 now have packaged Mac evidence. Other checks continue under rank 3.
 
-**Rank 6, document editing essentials, is built.** Its [plan](../../docs/superpowers/plans/2026-09-26-document-editing-essentials.md) moved W01.13, W01.14, W07.06, W12.09, W17.02, W17.07, D03.10 and X04.12 to Automated verified. The [Harbor report](NATIVE_CHECKS_2026-12.md#document-status-and-proofing) verified three of these Word items on Mac and also covered D01.05. [Format Painter](FORMAT_PAINTER.md) adds packaged evidence for D03.10 and X04.12. The [Garden report](DOCUMENT_HOME.md) adds W01.13. [Document links](DOCUMENT_LINKS.md) adds W01.14.
+**Rank 6, document editing essentials, is built.** Its [plan](../../docs/superpowers/plans/2026-09-26-document-editing-essentials.md) moved W01.13, W01.14, W07.06, W12.09, W17.02, W17.07, D03.10 and X04.12 to Automated verified. The [Harbor report](NATIVE_CHECKS_2026-12.md#document-status-and-proofing) verified three of these Word items on Mac and also covered D01.05. [Format Painter](FORMAT_PAINTER.md) adds packaged evidence for D03.10 and X04.12. The [Garden report](DOCUMENT_HOME.md) adds W01.13. [Document links](DOCUMENT_LINKS.md) adds W01.14. [Table resizing](TABLE_RESIZING.md) adds W07.06. All eight have now been exercised on Mac.
 
 **Rank 10, the compatibility matrix and impact preview, is built.** Its [plan](../../docs/superpowers/plans/2026-09-26-compatibility-report.md) moved W16.09, X17.09 and D02.17 to Automated verified. The Office columns of the matrix need the baseline (rank 1).
 
@@ -135,6 +135,7 @@ ROADMAP §7 asks for the highest-risk dependencies to be evaluated early. "Evalu
 
 | Date | Change |
 |---|---|
+| 2026-12-28 | [Deck schedule](NATIVE_CHECKS_2026-12.md#table-resizing) moves W07.06 to Native verified. Shared and outer column borders, row heights, numeric insets and preview share a saved grid. The M1 register now has 87 packaged Mac checks. |
 | 2026-12-28 | [Document links](NATIVE_CHECKS_2026-12.md#document-links) moved W01.14 to Native verified. The Mac check covered keyboard and pointer navigation, ScreenTips, body and table links, a header and restart. |
 | 2026-12-28 | [Document Home](NATIVE_CHECKS_2026-12.md#document-home) moved W01.13 to Native verified. The Mac check included half points, persistent highlighting, reversible text shading, case and clear formatting. |
 | 2026-12-28 | [Format Painter](NATIVE_CHECKS_2026-12.md#format-painter) moved D03.10 and X04.12 to Native verified. The saved XLSX retained all nine formula results. The DOCX retained its external link. |
