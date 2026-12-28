@@ -388,16 +388,24 @@ pub(crate) fn read_block(
             {
                 marks.push(json!({"type":"highlight","attrs":{"color":color}}));
             }
-            if let Some(link) = run
-                .ancestors()
-                .find(|n| n.is_element() && n.tag_name().name() == "hyperlink")
-                .and_then(|n| {
-                    n.attribute((W, "anchor"))
-                        .map(|name| format!("#{name}"))
-                        .or_else(|| attr(n, "id").and_then(|id| rels.get(id)).cloned())
-                })
-            {
-                marks.push(json!({"type":"link","attrs":{"href":link}}));
+            if let Some(link) = run.ancestors().find(|n| n.has_tag_name((W, "hyperlink"))) {
+                // An external target can have a destination anchor in that
+                // file. It must not turn into a jump in the current document.
+                let anchor = link.attribute((W, "anchor")).filter(|s| !s.is_empty());
+                let href = match link.attribute((R, "id")) {
+                    Some(id) => rels.get(id).map(|target| match anchor {
+                        Some(a) if !target.contains('#') => format!("{target}#{a}"),
+                        _ => target.clone(),
+                    }),
+                    None => anchor.map(|name| format!("#{name}")),
+                };
+                if let Some(href) = href {
+                    let mut attrs = json!({"href":href});
+                    if let Some(tip) = link.attribute((W, "tooltip")).filter(|s| !s.is_empty()) {
+                        attrs["tooltip"] = json!(tip);
+                    }
+                    marks.push(json!({"type":"link","attrs":attrs}));
+                }
             }
             for part in run.children().filter(|n| n.is_element()) {
                 match part.tag_name().name() {
@@ -541,19 +549,35 @@ fn export_impl(
         })
         .collect::<String>();
     let mut links = relations(&result);
-    let mut by_target: HashMap<String, String> = links
-        .iter()
-        .map(|(id, target)| (target.clone(), id.clone()))
-        .collect();
+    let relationship_path = "word/_rels/document.xml.rels";
+    let rels = result
+        .text(relationship_path)
+        .map(str::to_owned)
+        .unwrap_or_else(|_| format!("<Relationships xmlns=\"{REL_NS}\"/>"));
+    let rd = parse(&rels)?;
+    let root = rd.root_element();
+    // A drawing or another part can have the same external target. Reuse
+    // only hyperlinks, keeping every other relationship ID reserved.
+    let is_link = |node: roxmltree::Node| {
+        node.has_tag_name((REL_NS, "Relationship"))
+            && attr(node, "Type").is_some_and(|t| t.ends_with("/hyperlink"))
+            && attr(node, "TargetMode") == Some("External")
+    };
+    let mut by_target = HashMap::<String, String>::new();
+    for rel in root.children().filter(|n| is_link(*n)) {
+        if let (Some(id), Some(target)) = (attr(rel, "Id"), attr(rel, "Target")) {
+            by_target.insert(target.to_owned(), id.to_owned());
+        }
+    }
     fn collect_links(n: &Value, out: &mut Vec<String>) {
         if let Some(marks) = n["marks"].as_array() {
             for m in marks {
                 if m["type"] == "link" {
                     if let Some(href) = m["attrs"]["href"].as_str() {
-                        if href.starts_with("https://")
-                            || href.starts_with("http://")
-                            || href.starts_with("mailto:")
-                        {
+                        if ["https://", "http://", "mailto:"].iter().any(|scheme| {
+                            href.get(..scheme.len())
+                                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(scheme))
+                        }) {
                             out.push(href.into());
                         }
                     }
@@ -576,7 +600,7 @@ fn export_impl(
                 num += 1;
             }
             let id = format!("folioLink{num}");
-            additions.push_str(&format!("<Relationship Id=\"{id}\" Type=\"{R}/hyperlink\" Target=\"{}\" TargetMode=\"External\"/>",esc(&target)));
+            additions.push_str(&format!("<Relationship xmlns=\"{REL_NS}\" Id=\"{id}\" Type=\"{R}/hyperlink\" Target=\"{}\" TargetMode=\"External\"/>",esc(&target)));
             links.insert(id.clone(), target.clone());
             by_target.insert(target, id);
         }
@@ -614,20 +638,39 @@ fn export_impl(
     crate::docx_comments::check(&original_xml, &output_xml, &managed_comments, document)?;
     crate::docx_revisions::check_retained(&original_xml, &output_xml)?;
     crate::docx_page_setup::check_retained(&original_xml, &output_xml)?;
-    result.set("word/document.xml", output_xml);
-    if !additions.is_empty() {
-        let rels = result
-            .text("word/_rels/document.xml.rels")
-            .map(String::from)
-            .unwrap_or(format!("<Relationships xmlns=\"{REL_NS}\"/>"));
-        let d = parse(&rels)?;
-        let root = d.root_element();
-        let inner = root.children().map(|n| raw(&rels, n)).collect::<String>();
-        result.set(
-            "word/_rels/document.xml.rels",
-            replace_inner(&rels, root, &(inner + &additions)),
-        );
+    // When a link was edited or removed, do not leak its former URL into
+    // the new file. Keep IDs still used by another link, object or field.
+    let original_links = dom
+        .descendants()
+        .filter(|n| n.has_tag_name((W, "hyperlink")))
+        .filter_map(|n| n.attribute((R, "id")))
+        .collect::<std::collections::HashSet<_>>();
+    let mut removed = false;
+    if !original_links.is_empty() || !additions.is_empty() {
+        let edited = parse(&output_xml)?;
+        let keep = edited
+            .descendants()
+            .flat_map(|n| n.attributes())
+            .filter(|a| a.namespace() == Some(R))
+            .map(|a| a.value())
+            .collect::<std::collections::HashSet<_>>();
+        let mut inner = String::new();
+        for node in root.children() {
+            if is_link(node)
+                && attr(node, "Id")
+                    .is_some_and(|id| original_links.contains(id) && !keep.contains(id))
+            {
+                removed = true;
+                continue;
+            }
+            inner.push_str(raw(&rels, node));
+        }
+        if removed || !additions.is_empty() {
+            inner.push_str(&additions);
+            result.set(relationship_path, replace_inner(&rels, root, &inner));
+        }
     }
+    result.set("word/document.xml", output_xml);
     result.bytes()
 }
 pub(crate) fn write_block(
@@ -966,22 +1009,29 @@ fn write_inline(n: &Value, links: &HashMap<String, String>) -> String {
         }
     }
     let run = format!("<w:r><w:rPr>{marks}</w:rPr>{inline}</w:r>");
-    let href = n["marks"]
+    let Some(link) = n["marks"]
         .as_array()
         .and_then(|a| a.iter().find(|m| m["type"] == "link"))
-        .and_then(|m| m["attrs"]["href"].as_str());
-    if let Some(anchor) = href.and_then(|h| h.strip_prefix('#')) {
-        return format!(
-            "<w:hyperlink w:anchor=\"{}\">{run}</w:hyperlink>",
-            esc(anchor)
-        );
-    }
-    let id = href.and_then(|h| links.get(h));
-    if let Some(id) = id {
-        format!("<w:hyperlink r:id=\"{}\">{run}</w:hyperlink>", esc(id))
+        .map(|m| &m["attrs"])
+    else {
+        return run;
+    };
+    let Some(href) = link["href"].as_str() else {
+        return run;
+    };
+    let target = if let Some(anchor) = href.strip_prefix('#') {
+        format!("w:anchor=\"{}\"", esc(anchor))
+    } else if let Some(id) = links.get(href) {
+        format!("r:id=\"{}\"", esc(id))
     } else {
-        run
-    }
+        return run;
+    };
+    let tip = link["tooltip"]
+        .as_str()
+        .filter(|t| !t.is_empty())
+        .map(|s| format!(" w:tooltip=\"{}\"", esc(s)))
+        .unwrap_or_default();
+    format!("<w:hyperlink {target}{tip}>{run}</w:hyperlink>")
 }
 pub(crate) fn new_package() -> Package {
     let mut p = Package::default();
@@ -1101,6 +1151,89 @@ pub(crate) fn set_prop(props: &str, namespaces: &str, name: &str, value: String)
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn screen_tips_survive_internal_web_mail_and_edited_destinations() {
+        let rels = "word/_rels/document.xml.rels";
+        let old = "HTTPS://example.org/archive?a=1&b=2";
+        let tip = "Oak & Pine – <New> \"plan\"";
+        let make = |text: &str, href: &str| {
+            json!({
+                "type":"text", "text":text, "marks":[{"type":"link","attrs":{"href":href,"tooltip":tip}}]
+            })
+        };
+        let data = json!({"type":"doc","content":[{"type":"paragraph","content":[
+            make("Open",old), make("jump","#_Place"), make("second",old), make("contact","mailto:hello@example.org")
+        ]}]});
+        let pkg = Package::from_bytes(export(&data, None, None).unwrap()).unwrap();
+        let (parsed, _) = import(&pkg).unwrap();
+        assert_eq!(
+            parsed["content"][0]["content"],
+            data["content"][0]["content"]
+        );
+        let mut edited = parsed.clone();
+        let runs = &mut edited["content"][0]["content"];
+        runs[0] = make("Open", "https://example.org/new");
+        runs[1]["marks"][0]["attrs"]
+            .as_object_mut()
+            .unwrap()
+            .remove("tooltip");
+        let shared =
+            Package::from_bytes(export(&edited, Some(&pkg), Some(&parsed)).unwrap()).unwrap();
+        assert!(shared.text(rels).unwrap().contains("archive"));
+        let (again, _) = import(&shared).unwrap();
+        assert_eq!(
+            again["content"][0]["content"],
+            edited["content"][0]["content"]
+        );
+        let mut removed = again.clone();
+        removed["content"][0]["content"][2] = json!({"type":"text","text":"second"});
+        let final_pkg =
+            Package::from_bytes(export(&removed, Some(&shared), Some(&again)).unwrap()).unwrap();
+        assert!(!final_pkg.text(rels).unwrap().contains("archive"));
+        assert!(final_pkg
+            .text(rels)
+            .unwrap()
+            .contains("mailto:hello@example.org"));
+        assert_eq!(
+            import(&final_pkg).unwrap().0["content"][0]["content"],
+            removed["content"][0]["content"]
+        );
+    }
+
+    #[test]
+    fn external_link_anchor_is_not_a_jump_and_is_distinct_from_image_relationships() {
+        let mut pkg = new_package();
+        let rels = "word/_rels/document.xml.rels";
+        let target = "https://example.org/one";
+        let xml = pkg.text("word/document.xml").unwrap().replace("<w:body>", r#"<w:body><w:p><w:hyperlink r:id="web" w:anchor="Charts" w:tooltip="Show chart"><w:r><w:t>View</w:t></w:r></w:hyperlink></w:p>"#);
+        pkg.set("word/document.xml", xml);
+        pkg.set(rels,format!(r#"<Relationships xmlns="{REL_NS}"><Relationship Id="web" Type="{R}/hyperlink" Target="{target}" TargetMode="External"/><Relationship Id="folioLink3" Type="{R}/image" Target="{target}#Charts" TargetMode="External"/></Relationships>"#));
+        let (source, _) = import(&pkg).unwrap();
+        let mut new = source.clone();
+        let run = &mut new["content"][0]["content"][0];
+        assert_eq!(
+            run["marks"][0]["attrs"],
+            json!({"href":format!("{target}#Charts"),"tooltip":"Show chart"})
+        );
+        run["text"] = json!("Open chart");
+        let changed =
+            Package::from_bytes(export(&new, Some(&pkg), Some(&source)).unwrap()).unwrap();
+        let d = parse(changed.text(rels).unwrap()).unwrap();
+        assert_eq!(
+            d.root_element()
+                .children()
+                .filter(|n| attr(*n, "Id") == Some("folioLink3"))
+                .count(),
+            1
+        );
+        let result = changed.text("word/document.xml").unwrap();
+        assert!(!result.contains("r:id=\"folioLink3\""));
+        assert_eq!(
+            import(&changed).unwrap().0["content"][0]["content"],
+            new["content"][0]["content"]
+        );
+    }
+
     #[test]
     fn generated_text_styles_follow_word_run_order_independent_of_paste_order() {
         let doc = json!({"type":"doc","content":[{"type":"paragraph","content":[

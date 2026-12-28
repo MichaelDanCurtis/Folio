@@ -183,12 +183,14 @@ class DocumentTextToolbar extends StatelessWidget {
   /// The document's style catalog, for Clear All Formatting's Normal style.
   final Map? Function()? styles;
   final String? activeInk;
+  final VoidCallback? onLink;
   final ValueChanged<String?>? onInk;
   const DocumentTextToolbar({
     required this.controller,
     required this.focus,
     this.styles,
     this.activeInk,
+    this.onLink,
     this.onInk,
     super.key,
   });
@@ -196,7 +198,8 @@ class DocumentTextToolbar extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final compact = box.maxWidth < 880;
-      final tight = box.maxWidth < 695;
+      // Draft editors add a link button to the trailing commands.
+      final tight = box.maxWidth < (onLink == null ? 695 : 754);
       final runTools = AnimatedBuilder(
         animation: controller,
         builder: (context, _) {
@@ -294,6 +297,13 @@ class DocumentTextToolbar extends StatelessWidget {
       final endTools = Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (onLink != null)
+            commandButton(
+              key: const Key('draft-link'),
+              icon: const Icon(Icons.link, size: 19),
+              tooltip: 'Insert or edit hyperlink',
+              onPressed: onLink,
+            ),
           commandButton(
             key: const Key('document-line-break'),
             tooltip: 'Line break (Shift+Enter)',

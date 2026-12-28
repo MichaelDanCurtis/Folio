@@ -224,7 +224,8 @@ class Document {
       final attributes = <String, Attribute>{};
       for (final attr in prev.attributes.values) {
         if (attr.scope == AttributeScope.inline &&
-            attr.key != Attribute.link.key) {
+            attr.key != Attribute.link.key &&
+            attr.key != Attribute.wordLinkTip.key) {
           attributes[attr.key] = attr;
         }
       }
@@ -247,7 +248,10 @@ class Document {
                   .collectStyle(res.offset, len)
                   .attributes[Attribute.link.key]
                   ?.value)) {
-        return style.removeAll({linkAttribute});
+        return style.removeAll({
+          linkAttribute,
+          ?style.attributes[Attribute.wordLinkTip.key],
+        });
       }
     }
     return style;

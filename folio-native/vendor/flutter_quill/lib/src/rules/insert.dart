@@ -621,6 +621,7 @@ class PreserveInlineStylesRule extends InsertRule {
 
     if (excludeLink) {
       attributes.remove(Attribute.link.key);
+      attributes.remove(Attribute.wordLinkTip.key);
     }
     return Delta()
       ..retain(index + len)

@@ -2600,6 +2600,18 @@ impl Core {
                     &mut n["document"],
                     r.get("textEdits"),
                 )?;
+                if let Some(target) = r.get("linkHeading") {
+                    if r["workspaceId"] != self.workspace["id"]
+                        || r["baseRevision"] != self.workspace["revision"]
+                    {
+                        return Err("The document changed. Select the link again.".into());
+                    }
+                    crate::document_bookmarks::link_heading(
+                        &self.workspace["document"],
+                        &mut n["document"],
+                        target,
+                    )?;
+                }
                 self.commit_document(n, r.get("textEdits"))
             }
             "documentTracking" => {

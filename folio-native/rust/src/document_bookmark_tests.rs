@@ -483,3 +483,45 @@ fn tab_stops_are_not_run_characters_in_bookmark_offsets() {
     assert_eq!(range(&reopened, "Empty"), (0, 0));
     assert_eq!(range(&reopened, "Target"), (6, 10));
 }
+
+#[test]
+fn heading_link_is_one_edit_and_tracks_the_final_text() {
+    let mut core = Core::new();
+    core.dispatch(json!({"op":"new","blank":true})).unwrap();
+    let source = json!({"type":"doc","content":[doc("go")["content"][0],
+        {"type":"heading","attrs":{"level":1},"content":[{"type":"text","text":"Prices"}]}]});
+    core.dispatch(json!({"op":"document","document":source}))
+        .unwrap();
+    let original = core.workspace.clone();
+    let mut linked = original["document"].clone();
+    linked["content"][0]["content"][0] = json!({"type":"text","text":"View 🏡",
+        "marks":[{"type":"link","attrs":{"href":"#_Prices","tooltip":"Home & garden"}}]});
+    let edit = json!({"op":"document","workspaceId":original["id"],"baseRevision":original["revision"],
+        "linkHeading":{"name":"_Prices","block":1},"document":linked,
+        "textEdits":[{"start":0,"end":2,"text":"View 🏡"}]});
+    for (key, value) in [
+        ("baseRevision", json!(-1)),
+        ("workspaceId", json!("another")),
+        ("linkHeading", json!({"name":"_Prices","block":0})),
+        ("linkHeading", json!({"name":"_Other","block":1})),
+        ("linkHeading", json!({"name":"_Prices","block":99})),
+        ("linkHeading", json!({"name":"wrong","block":1})),
+    ] {
+        let mut bad = edit.clone();
+        bad[key] = value;
+        assert!(core.dispatch(bad).is_err());
+        assert_eq!(core.workspace, original);
+    }
+    core.dispatch(edit.clone()).unwrap();
+    let after = core.workspace.clone();
+    assert_eq!(range(&after["document"], "_Prices"), (8, 14));
+    let mut duplicate = edit;
+    duplicate["baseRevision"] = after["revision"].clone();
+    duplicate["textEdits"] = json!([]);
+    assert!(core.dispatch(duplicate).is_err());
+    assert_eq!(after, core.workspace);
+    core.dispatch(json!({"op":"undo"})).unwrap();
+    assert_eq!(core.workspace["document"], original["document"]);
+    core.dispatch(json!({"op":"redo"})).unwrap();
+    assert_eq!(core.workspace["document"], after["document"]);
+}

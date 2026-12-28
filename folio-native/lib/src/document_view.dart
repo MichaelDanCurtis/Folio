@@ -8,6 +8,8 @@ import 'document_case.dart' show documentText, wordAtCaret;
 import 'document_fields.dart';
 import 'document_formatting_marks.dart';
 import 'document_links.dart';
+import 'document_link_tips.dart';
+import 'document_link_editor.dart';
 import 'document_pictures.dart';
 import 'format_painter.dart';
 import 'format_painter_controls.dart';
@@ -127,6 +129,7 @@ class DocumentView extends StatefulWidget {
 }
 
 class DocumentViewState extends State<DocumentView> {
+  final _tips = DocumentLinkTips();
   final _focus = EditorSurfaceFocus(), _scroll = ScrollController();
 
   /// Restore keyboard input without moving the caret or changing a selection.
@@ -310,8 +313,11 @@ class DocumentViewState extends State<DocumentView> {
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_tips.dismiss);
+    _focus.addListener(_tips.dismiss);
     _listsChanged();
     controller.addListener(_listsChanged);
+    controller.addListener(_tips.dismiss);
   }
 
   @override
@@ -319,6 +325,9 @@ class DocumentViewState extends State<DocumentView> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != controller) {
       _forgetPainter();
+      _tips.dismiss();
+      oldWidget.controller.removeListener(_tips.dismiss);
+      controller.addListener(_tips.dismiss);
       oldWidget.controller.removeListener(_listsChanged);
       controller.addListener(_listsChanged);
     }
@@ -639,114 +648,22 @@ class DocumentViewState extends State<DocumentView> {
   }
 
   /// Insert or edit the hyperlink at the selection (Ctrl/Cmd+K).
-  Future<void> editLink() async {
-    try {
-      await model?.flush();
-      if (!mounted) return;
-      final before = controller.document.toDelta();
-      final revision = model?.revision;
-      var selection = controller.selection;
-      final existing = selection.isCollapsed
-          ? linkRangeAt(before, selection.start)
-          : null;
-      if (existing != null) {
-        selection = TextSelection(
-          baseOffset: existing.start,
-          extentOffset: existing.end,
-        );
-      }
-      final slice = before.slice(selection.start, selection.end).toList();
-      final plain = slice.every((op) => op.data is String);
-      final text = slice.map((op) => op.data is String ? op.data : '').join();
-      if (!plain || text.contains('\n')) {
-        throw const FormatException(
-          'Select text within one paragraph to link it.',
-        );
-      }
-      final document = model?.workspace['document'] as Map?;
-      final result = await showDialog<LinkResult>(
-        context: context,
-        builder: (_) => DocumentLinkDialog(
-          text: text,
-          address: selection.isCollapsed
-              ? ''
-              : linkAt(before, selection.start) ?? '',
-          existing: existing != null || linkAt(before, selection.start) != null,
-          places: document == null ? const [] : linkPlaces(document),
-        ),
-      );
-      if (result == null || !mounted) return;
-      if (before != controller.document.toDelta() ||
-          revision != model?.revision) {
-        throw const FormatException(
-          'The document changed. Select the text and try again.',
-        );
-      }
-      if (result.remove) {
-        final range = selection.isCollapsed
-            ? null
-            : TextRange(start: selection.start, end: selection.end);
-        if (range != null) {
-          controller.compose(
-            removeLinkDelta(range),
-            selection,
-            q.ChangeSource.local,
-          );
-        }
-        _focus.requestFocus();
-        return;
-      }
-      var href = result.href;
-      final place = result.place;
-      if (place != null && place.bookmark == null) {
-        // A heading gets Word's hidden bookmark the first time it is linked.
-        final name = headingBookmarkName(
-          place.label,
-          documentBookmarks(document!).map((b) => b['name'] as String),
-        );
-        await model!.mutate({
-          'op': 'bookmark',
-          'action': 'set',
-          'name': name,
-          'hidden': true,
-          'start': place.start,
-          'end': place.end,
-          'workspaceId': model!.workspace['id'],
-          'baseRevision': revision,
-        }, refreshDocument: true);
-        if (!mounted) return;
-        href = '#$name';
-      }
-      final change = setLinkDelta(
-        controller.document.toDelta(),
-        selection.start,
-        selection.end,
-        result.text,
-        href,
-      );
-      final end = selection.start + result.text.length;
-      controller.compose(
-        change,
-        TextSelection.collapsed(offset: end),
-        q.ChangeSource.local,
-      );
-      controller.updateSelection(
-        TextSelection.collapsed(offset: end),
-        q.ChangeSource.local,
-      );
-      _focus.requestFocus();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e is FormatException ? e.message : '$e')),
-        );
-      }
-    }
+  Future<void> editLink() {
+    _tips.dismiss();
+    final editor = controller;
+    return editDocumentLink(
+      context: context,
+      editor: editor,
+      focus: _focus,
+      body: model,
+      current: () => mounted && controller == editor,
+    );
   }
 
   /// Follows [href]: web and mail links open outside Folio, and a link to a
   /// bookmark moves the caret there.
   Future<void> followLink(String href) async {
+    _tips.dismiss();
     void say(String message) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -757,6 +674,17 @@ class DocumentViewState extends State<DocumentView> {
 
     switch (linkKind(href)) {
       case LinkKind.internal:
+        final target = model;
+        final session = target?.documentSession;
+        try {
+          await target?.flush();
+        } catch (_) {
+          say('Could not prepare this link. Save your edits and try again.');
+          return;
+        }
+        if (!mounted || model != target || model?.documentSession != session) {
+          return;
+        }
         final document = model?.workspace['document'] as Map?;
         final name = href.substring(1).toLowerCase();
         final bookmark = document == null
@@ -769,10 +697,8 @@ class DocumentViewState extends State<DocumentView> {
           return;
         }
         await revealBookmark(document!, bookmark);
-      case LinkKind.web || LinkKind.mail:
-        await openExternalLink(Uri.parse(href));
-      case LinkKind.blocked:
-        say('Folio only follows web, email and in-document links.');
+      case LinkKind.web || LinkKind.mail || LinkKind.blocked:
+        await openDocumentAddress(context, href);
     }
   }
 
@@ -859,6 +785,8 @@ class DocumentViewState extends State<DocumentView> {
   @override
   void dispose() {
     controller.removeListener(_listsChanged);
+    controller.removeListener(_tips.dismiss);
+    _tips.dispose();
     _ownZoom.dispose();
     _focus.dispose();
     _scroll.dispose();
@@ -1006,21 +934,25 @@ class DocumentViewState extends State<DocumentView> {
       ...editing,
       if (link != null) ...[
         run('Open link', () => followLink(link)),
-        run('Edit link…', editLink),
-        run('Remove link', () {
-          final range = linkRangeAt(
-            controller.document.toDelta(),
-            selection.start,
-          );
-          if (range != null) {
-            controller.compose(
-              removeLinkDelta(range),
-              selection,
-              q.ChangeSource.local,
+        if (!controller.readOnly) run('Edit link…', editLink),
+        if (!controller.readOnly)
+          run('Remove link', () {
+            if (controller.readOnly || selection != controller.selection) {
+              return;
+            }
+            final range = linkRangeAt(
+              controller.document.toDelta(),
+              selection.start,
             );
-          }
-        }),
-      ] else
+            if (range != null) {
+              controller.compose(
+                removeLinkDelta(range),
+                selection,
+                q.ChangeSource.local,
+              );
+            }
+          }),
+      ] else if (!controller.readOnly)
         run('Link…', editLink),
       action('New comment', 'comment'),
       action('Spelling & grammar', 'proofread'),
@@ -1341,6 +1273,7 @@ class DocumentViewState extends State<DocumentView> {
                 children: [
                   Listener(
                     onPointerDown: (event) {
+                      _tips.dismiss();
                       if (!_painting || _explicitPainter) return;
                       if (event.buttons == kPrimaryMouseButton) {
                         _paintPointer = event.pointer;
@@ -1377,6 +1310,7 @@ class DocumentViewState extends State<DocumentView> {
                 // Our vendored Quill forwards custom shortcuts before its editor bindings.
                 // ignore: experimental_member_use
                 onKeyPressed: (event, _) {
+                  if (event is KeyDownEvent) _tips.dismiss();
                   if (event is KeyDownEvent &&
                       event.logicalKey == LogicalKeyboardKey.escape) {
                     final raw = _editorKey.currentState;
@@ -1416,8 +1350,7 @@ class DocumentViewState extends State<DocumentView> {
                 },
                 contextMenuBuilder: _contextMenu,
                 scrollable: false,
-                textSpanBuilder:
-                    proofreading?.spanBuilder ?? q.defaultSpanBuilder,
+                textSpanBuilder: _tips.decorate(proofreading?.spanBuilder),
                 placeholder: 'Start writing…',
                 onLaunchUrl: followLink,
                 transformLink: (link) => link,
@@ -1453,7 +1386,12 @@ class DocumentViewState extends State<DocumentView> {
                   const PageFieldEmbedBuilder(),
                   DocumentPictureBuilder(model: model),
                   const NoteEmbedBuilder(),
-                  FolioEmbedBuilder(model: model, onOpen: onOpenSource),
+                  FolioEmbedBuilder(
+                    model: model,
+                    onOpen: onOpenSource,
+                    onFollow: followLink,
+                    tips: _tips,
+                  ),
                 ],
                 customShortcuts: {
                   const SingleActivator(
@@ -1507,12 +1445,7 @@ class DocumentViewState extends State<DocumentView> {
                       return null;
                     },
                   ),
-                  EditLinkIntent: CallbackAction<EditLinkIntent>(
-                    onInvoke: (_) {
-                      editLink();
-                      return null;
-                    },
-                  ),
+                  ...documentLinkActions(controller, editLink, followLink),
                   UndoWorkspace: CallbackAction<UndoWorkspace>(
                     onInvoke: (intent) {
                       intent.redo ? redo() : undo();
@@ -1532,7 +1465,9 @@ class DocumentViewState extends State<DocumentView> {
 class FolioEmbedBuilder extends q.EmbedBuilder {
   final WorkspaceModel? model;
   final void Function(String, String)? onOpen;
-  FolioEmbedBuilder({this.model, this.onOpen});
+  final ValueChanged<String>? onFollow;
+  final DocumentLinkTips? tips;
+  FolioEmbedBuilder({this.model, this.onOpen, this.onFollow, this.tips});
   @override
   String get key => 'folioNode';
   @override
@@ -1564,6 +1499,8 @@ class FolioEmbedBuilder extends q.EmbedBuilder {
           children: [
             DocumentTableView(
               node: node,
+              onFollow: onFollow,
+              tips: tips,
               onCell: (row, col) =>
                   _editTable(context, embedContext, node, row, col),
               onResize: (next) => _resizeTable(embedContext, node, next),

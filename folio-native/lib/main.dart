@@ -3955,6 +3955,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       context: context,
       barrierDismissible: false,
       builder: (_) => DocumentHeadersDialog(
+        body: model.workspace['document'] as Map,
         initialSection: pageSectionAtSelection(
           model.workspace['document'] as Map,
           editor.selection,

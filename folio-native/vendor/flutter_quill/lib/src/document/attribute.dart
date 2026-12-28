@@ -34,6 +34,7 @@ class Attribute<T> {
     Attribute.font.key: Attribute.font,
     Attribute.size.key: Attribute.size,
     Attribute.link.key: Attribute.link,
+    Attribute.wordLinkTip.key: Attribute.wordLinkTip,
     Attribute.color.key: Attribute.color,
     Attribute.background.key: Attribute.background,
     Attribute.wordShading.key: Attribute.wordShading,
@@ -86,8 +87,16 @@ class Attribute<T> {
   static const BackgroundAttribute background = BackgroundAttribute(null);
 
   // Preserve the fill behind Word highlights as a separate inline property.
-  static const wordShading =
-      Attribute<String?>('wordShading', AttributeScope.inline, null);
+  static const wordLinkTip = Attribute<String?>(
+    'wordLinkTip',
+    AttributeScope.inline,
+    null,
+  );
+  static const wordShading = Attribute<String?>(
+    'wordShading',
+    AttributeScope.inline,
+    null,
+  );
 
   static const PlaceholderAttribute placeholder = PlaceholderAttribute();
 
@@ -132,6 +141,7 @@ class Attribute<T> {
     Attribute.underline.key,
     Attribute.strikeThrough.key,
     Attribute.link.key,
+    Attribute.wordLinkTip.key,
     Attribute.color.key,
     Attribute.background.key,
     Attribute.wordShading.key,

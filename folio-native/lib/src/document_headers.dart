@@ -4,6 +4,9 @@ import 'document_fields.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' as q;
 import 'document_codec.dart';
+import 'document_links.dart';
+import 'document_link_editor.dart';
+import 'document_link_tips.dart';
 import 'document_edit_tracking.dart';
 import 'document_list_rules.dart';
 import 'document_lists.dart';
@@ -14,11 +17,13 @@ import 'history_commands.dart';
 
 class DocumentHeadersDialog extends StatefulWidget {
   final int initialSection;
+  final Map? body;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>) read;
   final Future<void> Function(Map<String, dynamic>) apply;
   const DocumentHeadersDialog({
     super.key,
     required this.initialSection,
+    this.body,
     required this.read,
     required this.apply,
   });
@@ -67,6 +72,7 @@ class _DocumentHeadersState extends State<DocumentHeadersDialog> {
   bool busy = true, linked = false, first = false, even = false;
   Map<String, dynamic> pageNumbering = Map.of(defaultPageNumbering);
   String? error;
+  final tips = DocumentLinkTips();
   final focus = FocusNode(), scroll = ScrollController();
   final retired = <_HeaderDraft>[];
   final drafts = <String, _HeaderDraft>{};
@@ -76,6 +82,29 @@ class _DocumentHeadersState extends State<DocumentHeadersDialog> {
           : linked
           ? 'previous'
           : 'current']!;
+  void followLink(String href) {
+    tips.dismiss();
+    openDocumentAddress(context, href);
+  }
+
+  Future<void> editLink() async {
+    if (busy || data == null || unavailable != null) return;
+    final target = draft.editor;
+    tips.dismiss();
+    await editDocumentLink(
+      context: context,
+      editor: target,
+      focus: focus,
+      current: () =>
+          mounted &&
+          !busy &&
+          data != null &&
+          unavailable == null &&
+          draft.editor == target,
+      bookmarkSource: widget.body,
+    );
+  }
+
   String? get unavailable {
     if (data?['protected'] == true) {
       return 'This document is protected. Headers and footers cannot be changed.';
@@ -102,6 +131,8 @@ class _DocumentHeadersState extends State<DocumentHeadersDialog> {
   @override
   void initState() {
     super.initState();
+    focus.addListener(tips.dismiss);
+    scroll.addListener(tips.dismiss);
     section = widget.initialSection;
     focus.addListener(_publishHistory);
     load();
@@ -149,6 +180,7 @@ class _DocumentHeadersState extends State<DocumentHeadersDialog> {
     for (final d in {...retired, ...drafts.values}) {
       d.editor.dispose();
     }
+    tips.dispose();
     focus.dispose();
     scroll.dispose();
     super.dispose();
@@ -177,6 +209,7 @@ class _DocumentHeadersState extends State<DocumentHeadersDialog> {
         next['pageNumbering'] as Map? ?? defaultPageNumbering,
       );
       void changed() {
+        tips.dismiss();
         if (mounted) {
           setState(() {});
           _publishHistory();
@@ -492,6 +525,7 @@ class _DocumentHeadersState extends State<DocumentHeadersDialog> {
                   IgnorePointer(
                     ignoring: !canEdit,
                     child: DocumentTextToolbar(
+                      onLink: editLink,
                       controller: active.editor,
                       focus: focus,
                     ),
@@ -511,11 +545,21 @@ class _DocumentHeadersState extends State<DocumentHeadersDialog> {
                         config: q.QuillEditorConfig(
                           padding: const EdgeInsets.all(18),
                           customStyles: documentEditorStyles(),
-                          customShortcuts: documentMarkShortcuts,
-                          customActions: documentMarkActions(
-                            active.editor,
-                            focus,
-                          ),
+                          textSpanBuilder: tips.decorate(),
+                          transformLink: (link) => link,
+                          onLaunchUrl: followLink,
+                          customShortcuts: {
+                            ...documentMarkShortcuts,
+                            ...linkShortcuts,
+                          },
+                          customActions: {
+                            ...documentMarkActions(active.editor, focus),
+                            ...documentLinkActions(
+                              active.editor,
+                              editLink,
+                              followLink,
+                            ),
+                          },
                           embedBuilders: [
                             const PageFieldEmbedBuilder(),
                             FolioEmbedBuilder(),

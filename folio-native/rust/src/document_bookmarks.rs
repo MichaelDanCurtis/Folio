@@ -463,6 +463,59 @@ pub fn rebase(previous: &Value, next: &mut Value, exact: Option<&Value>) -> Resu
     rebase_ranges(previous, next, "bookmarks", exact)?;
     validate(next)
 }
+/// Create the private bookmark of a new heading link in the *same* history
+/// entry as its text. The dialog edits one paragraph, so the heading block
+/// stays put while its UTF-16 range can move. Use the final document for it.
+pub fn link_heading(previous: &Value, next: &mut Value, target: &Value) -> Result<(), String> {
+    let name = target["name"].as_str().unwrap_or_default();
+    let block = target["block"]
+        .as_u64()
+        .and_then(|n| usize::try_from(n).ok())
+        .ok_or("Choose a heading in this document.")?;
+    if !name.starts_with('_')
+        || !valid_name(name, true)
+        || entries(previous).iter().any(|b| {
+            b["name"]
+                .as_str()
+                .is_some_and(|s| s.to_lowercase() == name.to_lowercase())
+        })
+    {
+        return Err("This bookmark name is unavailable. Choose the heading again.".into());
+    }
+    if previous["content"][block]["type"] != "heading"
+        || next["content"][block]["type"] != "heading"
+    {
+        return Err("The heading changed. Choose the destination again.".into());
+    }
+    let href = format!("#{name}");
+    let linked = next["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| matches!(p["type"].as_str(), Some("paragraph" | "heading")))
+        .flat_map(|p| p["content"].as_array().into_iter().flatten())
+        .filter(|r| r["type"] == "text" && r["text"].as_str().is_some_and(|s| !s.is_empty()))
+        .flat_map(|r| r["marks"].as_array().into_iter().flatten())
+        .any(|m| m["type"] == "link" && m["attrs"]["href"] == href);
+    if !linked {
+        return Err("This link no longer points to the selected heading.".into());
+    }
+    let index = Index::new(next);
+    let heading = index
+        .paragraphs
+        .iter()
+        .find(|p| p.path == [block] && p.end > p.start)
+        .ok_or("Choose a nonempty heading.")?;
+    *next = command(
+        next,
+        &json!({
+            "action":"set", "name":name, "hidden":true,
+            "start":heading.start, "end":heading.end,
+        }),
+    )?;
+    Ok(())
+}
+
 pub fn command(document: &Value, request: &Value) -> Result<Value, String> {
     let mut next = document.clone();
     let name = request["name"].as_str().ok_or("Enter a bookmark name")?;

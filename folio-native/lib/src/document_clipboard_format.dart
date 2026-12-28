@@ -93,7 +93,13 @@ Map<String, dynamic> _marks(Map? source) {
   }
   normalizeTextBackground(attrs);
   final link = _link(source['link']);
-  if (link != null) attrs['link'] = link;
+  if (link != null) {
+    attrs['link'] = link;
+    final tip = source['wordLinkTip'];
+    if (tip is String && validLinkTip(tip) && tip.trim().isNotEmpty) {
+      attrs['wordLinkTip'] = tip;
+    }
+  }
   return attrs;
 }
 
@@ -106,7 +112,10 @@ String _span(String text, Map attrs) {
   if (attrs['underline'] == true) content = '<u>$content</u>';
   if (attrs['strike'] == true) content = '<s>$content</s>';
   if (attrs['link'] case final String url) {
-    content = '<a href="${_escape(url)}">$content</a>';
+    final title = attrs['wordLinkTip'] is String
+        ? ' title="${_escape(attrs['wordLinkTip'])}"'
+        : '';
+    content = '<a href="${_escape(url)}"$title>$content</a>';
   }
   if (attrs['background'] case final String ink) {
     content =
@@ -290,6 +299,7 @@ Map<String, dynamic> _attributes(Element e, Map inherited) {
       next['background'] = '#FFFF00';
     case 'a':
       next['link'] = _link(e.attributes['href']);
+      next['wordLinkTip'] = e.attributes['title'];
     case 'font':
       if (e.attributes.containsKey('face')) next['font'] = e.attributes['face'];
       if (e.attributes.containsKey('color')) {

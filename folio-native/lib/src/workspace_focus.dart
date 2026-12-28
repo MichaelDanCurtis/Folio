@@ -233,6 +233,12 @@ Future<void> showKeyboardGuide(
               ('Shift+F3', 'Change text case'),
               (
                 Theme.of(context).platform == TargetPlatform.macOS
+                    ? '⌘+K / Option+Return'
+                    : 'Ctrl+K / Alt+Enter',
+                'Edit or follow a hyperlink',
+              ),
+              (
+                Theme.of(context).platform == TargetPlatform.macOS
                     ? '⌘+Shift+. / ,'
                     : 'Ctrl+Shift+. / ,',
                 'Grow or shrink text',

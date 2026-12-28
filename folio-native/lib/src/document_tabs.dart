@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'document_lists.dart';
 import 'document_tab_leaders.dart';
+import 'document_link_tips.dart';
 import 'document_tab_settings.dart';
 export 'document_tab_settings.dart';
 import 'package:flutter/material.dart';
@@ -235,17 +236,19 @@ InlineSpan layoutTabStops(
       String? text,
       List<InlineSpan>? children, [
       TextStyle? overrideStyle,
-    ]) => TextSpan(
-      text: text,
-      children: children,
-      style: overrideStyle ?? span.style,
-      recognizer: span.recognizer,
-      mouseCursor: span.mouseCursor,
-      onEnter: span.onEnter,
-      onExit: span.onExit,
-      locale: span.locale,
-      spellOut: span.spellOut,
-    );
+    ]) => span is DocumentLinkSpan
+        ? span.slice(text, overrideStyle ?? span.style, children)
+        : TextSpan(
+            text: text,
+            children: children,
+            style: overrideStyle ?? span.style,
+            recognizer: span.recognizer,
+            mouseCursor: span.mouseCursor,
+            onEnter: span.onEnter,
+            onExit: span.onExit,
+            locale: span.locale,
+            spellOut: span.spellOut,
+          );
     InlineSpan visit(InlineSpan raw) {
       final span = raw as TextSpan;
       final text = span.text ?? '';

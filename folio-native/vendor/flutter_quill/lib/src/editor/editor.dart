@@ -578,13 +578,20 @@ class _QuillEditorSelectionGestureDetectorBuilder
   /// onSingleTapUp for mouse right click
   @override
   void onSecondarySingleTapUp(TapUpDetails details) {
-    if (delegate.selectionEnabled &&
-        renderEditor != null &&
-        renderEditor!.selection.isCollapsed) {
-      renderEditor!.selectPositionAt(
-        from: details.globalPosition,
-        cause: SelectionChangedCause.longPress,
-      );
+    final render = renderEditor;
+    if (delegate.selectionEnabled && render != null) {
+      final selection = render.selection;
+      final offset = render.getPositionForOffset(details.globalPosition).offset;
+      // Preserve the selection for commands on that text. A secondary
+      // click elsewhere targets the word or link under the pointer.
+      if (selection.isCollapsed ||
+          offset < selection.start ||
+          offset > selection.end) {
+        render.selectPositionAt(
+          from: details.globalPosition,
+          cause: SelectionChangedCause.longPress,
+        );
+      }
     }
 
     if (renderEditor?._hasFocus == false) {

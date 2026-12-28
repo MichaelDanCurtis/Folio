@@ -85,12 +85,16 @@ void main() {
     // An idle animation frame need not mean the dialog has opened yet.
     await app.until(() => find.text('Insert hyperlink').evaluate().isNotEmpty);
     expect(find.text('Insert hyperlink'), findsOneWidget);
+    const tip = 'Go to Intro & overview';
+    await t.enterText(find.byKey(const Key('link-tooltip')), tip);
+    final original = model.workspace['document'];
+    final revision = model.revision;
     await t.tap(find.text('Place in this document'));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('link-place-0')));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('link-apply')));
-    // Bookmark creation also finishes asynchronously before the link is set.
+    // The bookmark and link commit as one guarded document mutation.
     await app.until(
       () =>
           screen.editor.selection == const TextSelection.collapsed(offset: 17),
@@ -98,6 +102,13 @@ void main() {
     await app.drive(screen.flush);
 
     final document = model.workspace['document'] as Map;
+    expect(model.revision, revision + 1);
+    await app.drive(() => screen.history(false));
+    expect(model.workspace['document'], original);
+    expect(documentBookmarks(model.workspace['document']), isEmpty);
+    await app.drive(() => screen.history(true));
+    expect(model.workspace['document'], document);
+    await t.pumpAndSettle();
     expect(documentBookmarks(document).single, {
       'name': '_Intro',
       'start': 0,
@@ -108,7 +119,7 @@ void main() {
     expect(run['marks'], [
       {
         'type': 'link',
-        'attrs': {'href': '#_Intro'},
+        'attrs': {'href': '#_Intro', 'tooltip': tip},
       },
     ]);
 
@@ -147,7 +158,7 @@ void main() {
     expect(doc['content'][1]['content'][0]['marks'], [
       {
         'type': 'link',
-        'attrs': {'href': '#_Intro'},
+        'attrs': {'href': '#_Intro', 'tooltip': tip},
       },
     ]);
     await t.pump(const Duration(seconds: 5));

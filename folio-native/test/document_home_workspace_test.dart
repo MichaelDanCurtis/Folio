@@ -87,6 +87,19 @@ void main() {
         await tap('highlighter-$code');
       }
 
+      Future<void> draftLink(String address, String tip) async {
+        final revision = model.revision;
+        await tap('draft-link');
+        await t.enterText(find.byKey(const Key('link-address')), address);
+        await t.enterText(find.byKey(const Key('link-tooltip')), tip);
+        await tap('link-apply');
+        expect(
+          model.revision,
+          revision,
+          reason: 'Links only commit with the enclosing draft',
+        );
+      }
+
       Map run(Map document) => document['content'][0]['content'][0];
       Map attrs(Map node, String mark) => (node['marks'] as List).singleWhere(
         (m) => m['type'] == mark,
@@ -140,6 +153,7 @@ void main() {
       await select(table.controller, 0, 8);
       await tap('document-grow-font');
       await highlight('#00FFFF');
+      await draftLink('example.org/rates?a=1&b=2', 'Rates & costs');
       await t.tap(find.byKey(const Key('table-apply')));
       await app.drive(screen.flush);
       final withTable = jsonDecode(jsonEncode(model.workspace['document']));
@@ -170,6 +184,7 @@ void main() {
       await select(header.controller, 6, 0);
       await tap('document-shrink-font');
       await highlight('#00FF00');
+      await draftLink('office@example.org', 'Contact the office');
       await t.tap(find.byKey(const Key('header-apply')));
       await app.until(
         () => find.byType(DocumentHeadersDialog).evaluate().isEmpty,
@@ -197,6 +212,10 @@ void main() {
         expect(cellText['text'], 'Spending');
         expect(attrs(cellText, 'textStyle')['fontSize'], 14);
         expect(attrs(cellText, 'highlight')['color'], '#00FFFF');
+        expect(attrs(cellText, 'link'), {
+          'href': 'https://example.org/rates?a=1&b=2',
+          'tooltip': 'Rates & costs',
+        });
         final header = await app.drive(
           () => bridge.call({
             'op': 'documentHeaders',
@@ -209,6 +228,10 @@ void main() {
         expect(headerText['text'], 'Header');
         expect(attrs(headerText, 'textStyle')['fontSize'], 11);
         expect(attrs(headerText, 'highlight')['color'], '#00FF00');
+        expect(attrs(headerText, 'link'), {
+          'href': 'mailto:office@example.org',
+          'tooltip': 'Contact the office',
+        });
       }
 
       await check(model.core, complete);

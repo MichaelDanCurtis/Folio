@@ -124,3 +124,11 @@ Native IME, accessibility and external clipboard qualification remain pending.
 ## First mouse drag
 
 `EditorTextSelectionGestureDetectorBuilder.onDragSelectionStart` takes the pointer kind from the drag. When a mouse drag beats the tap deadline the editor may have never received a tap. The null kind otherwise requests the touch toolbar after a primary mouse drag. The Mac and Linux tests in `test/document_run_format_test.dart` verify that the mouse selection remains available without a menu, and that a subsequent right click opens it.
+
+## Word hyperlink ScreenTips
+
+The inline attribute `wordLinkTip` carries a DOCX hyperlink's optional `w:tooltip` through Quill edits. The document style query and insertion rule discard it together with `link` outside the label or when typing at its end. The Folio codec only writes a tooltip on a link. `test/document_links_test.dart` checks split runs, adjacent links with different tips, replacement, removal, copy and typing after the label.
+
+## Desktop secondary click
+
+`_QuillEditorSelectionGestureDetectorBuilder.onSecondarySingleTapUp` retains a text selection when the pointer is in that range. A secondary click elsewhere moves the caret before the menu is built so proofreading, links and editing commands all target the clicked text. The macOS and Linux cases in `test/document_links_test.dart` cover a selection in a different paragraph and a visible ScreenTip.

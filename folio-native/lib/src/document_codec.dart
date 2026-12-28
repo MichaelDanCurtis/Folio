@@ -106,7 +106,8 @@ Delta documentToDelta(Map document) {
                       ['textStyle', 'highlight'].contains(m['type'])) &&
                   ((m['attrs'] as Map?) ?? {}).keys.every(
                     (k) =>
-                        (m['type'] == 'link' && k == 'href') ||
+                        (m['type'] == 'link' &&
+                            (k == 'href' || k == 'tooltip')) ||
                         ([
                               'bold',
                               'italic',
@@ -150,9 +151,15 @@ Delta documentToDelta(Map document) {
           attrs['background'] = mark['attrs']['color'];
           continue;
         }
-        attrs[_marks[mark['type']]!] = mark['type'] == 'link'
-            ? mark['attrs']['href']
-            : mark['attrs']?['value'] != false;
+        if (mark['type'] == 'link') {
+          attrs['link'] = mark['attrs']['href'];
+          if (mark['attrs']['tooltip'] case final String tip
+              when tip.isNotEmpty) {
+            attrs['wordLinkTip'] = tip;
+          }
+          continue;
+        }
+        attrs[_marks[mark['type']]!] = mark['attrs']?['value'] != false;
       }
       normalizeTextBackground(attrs);
       if (child['type'] == 'hardBreak') {
@@ -386,7 +393,12 @@ List<Map<String, dynamic>> _readMarks(Map attrs) {
     if (attrs[entry.value] != null) {
       marks.add({
         'type': entry.key,
-        if (entry.key == 'link') 'attrs': {'href': attrs['link']},
+        if (entry.key == 'link')
+          'attrs': {
+            'href': attrs['link'],
+            if (attrs['wordLinkTip'] case final String tip when tip.isNotEmpty)
+              'tooltip': tip,
+          },
         if (attrs[entry.value] == false) 'attrs': {'value': false},
       });
     }

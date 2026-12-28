@@ -8,11 +8,16 @@ import 'document_paragraph_format.dart';
 import 'document_paragraph_dialog.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart'
+    show TapGestureRecognizer, kPrimaryMouseButton;
 import 'document_table_resize.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart' as q;
 import 'document_codec.dart';
+import 'document_links.dart';
+import 'document_link_editor.dart';
+import 'document_link_tips.dart';
 import 'document_bookmarks.dart';
 import 'document_edit_tracking.dart';
 import 'document_tabs.dart';
@@ -28,6 +33,8 @@ import 'document_table_sort_dialog.dart';
 class DocumentTableView extends StatelessWidget {
   final Map node;
   final Map<Map, String>? listLabels;
+  final void Function(String href)? onFollow;
+  final DocumentLinkTips? tips;
   final void Function(int, int)? onCell;
   final void Function(int, int)? onAccessibleCell, onExtendCell;
   final TableArea? selection;
@@ -38,6 +45,8 @@ class DocumentTableView extends StatelessWidget {
     super.key,
     required this.node,
     this.listLabels,
+    this.onFollow,
+    this.tips,
     this.onCell,
     this.onAccessibleCell,
     this.onExtendCell,
@@ -103,7 +112,12 @@ class DocumentTableView extends StatelessWidget {
                       fit: OverflowBoxFit.deferToChild,
                       child: Padding(
                         padding: const EdgeInsets.all(8),
-                        child: DocumentBlockContent(p.cell, listLabels: labels),
+                        child: DocumentBlockContent(
+                          p.cell,
+                          listLabels: labels,
+                          onFollow: onFollow,
+                          tips: tips,
+                        ),
                       ),
                     ),
                   ),
@@ -177,16 +191,56 @@ class DocumentTableView extends StatelessWidget {
 }
 
 /// Shared static document renderer for table cells and review projections.
-class DocumentBlockContent extends StatelessWidget {
+class DocumentBlockContent extends StatefulWidget {
   final Map cell;
   final Widget Function(Map block, Widget content)? decorate;
   final Map<Map, String>? listLabels;
+  final void Function(String href)? onFollow;
+  final DocumentLinkTips? tips;
   const DocumentBlockContent(
     this.cell, {
     super.key,
     this.decorate,
     this.listLabels,
+    this.onFollow,
+    this.tips,
   });
+  @override
+  State<DocumentBlockContent> createState() => _DocumentBlockContentState();
+}
+
+class _DocumentBlockContentState extends State<DocumentBlockContent> {
+  final recognizers = <String, TapGestureRecognizer>{};
+  final used = <String>{};
+
+  TapGestureRecognizer? linkRecognizer(String href) {
+    if (widget.onFollow == null) return null;
+    used.add(href);
+    return recognizers.putIfAbsent(
+      href,
+      () =>
+          TapGestureRecognizer(
+              // An ordinary click must reach the cell editor, even over a link.
+              allowedButtonsFilter: (buttons) =>
+                  buttons == kPrimaryMouseButton &&
+                  (HardwareKeyboard.instance.isMetaPressed ||
+                      HardwareKeyboard.instance.isControlPressed),
+            )
+            ..onTap = () {
+              widget.tips?.dismiss();
+              widget.onFollow?.call(href);
+            },
+    );
+  }
+
+  @override
+  void dispose() {
+    for (final r in recognizers.values) {
+      r.dispose();
+    }
+    super.dispose();
+  }
+
   Color? color(dynamic value) {
     if (value is! String) return null;
     final hex = value.replaceFirst('#', '');
@@ -196,18 +250,29 @@ class DocumentBlockContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final blocks = cell['content'] as List? ?? [];
-    final labels = listLabels ?? blockListLabels(cell);
+    used.clear();
+    final blocks = widget.cell['content'] as List? ?? [];
+    final labels = widget.listLabels ?? blockListLabels(widget.cell);
     final children = <Widget>[];
     Map? previous;
     for (final block in blocks) {
       if (block['attrs']?['hiddenReviewMarker'] == true) continue;
       final content = block['type'] == 'table'
-          ? DocumentTableView(node: block, listLabels: labels)
+          ? DocumentTableView(
+              node: block,
+              listLabels: labels,
+              onFollow: widget.onFollow,
+              tips: widget.tips,
+            )
           : buildBlock(block, labels[block], previous);
-      children.add(decorate?.call(block as Map, content) ?? content);
+      children.add(widget.decorate?.call(block as Map, content) ?? content);
       previous = block as Map;
     }
+    recognizers.removeWhere((href, r) {
+      if (used.contains(href)) return false;
+      r.dispose();
+      return true;
+    });
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -232,6 +297,7 @@ class DocumentBlockContent extends StatelessWidget {
     ];
     for (final inline in block['content'] as List? ?? []) {
       var style = const TextStyle();
+      Object? tip;
       for (final mark in inline['marks'] as List? ?? []) {
         switch (mark['type']) {
           case 'bold':
@@ -260,6 +326,7 @@ class DocumentBlockContent extends StatelessWidget {
               color: color(a?['color']),
             );
           case 'link':
+            tip = mark['attrs']?['tooltip'];
             style = style.copyWith(
               color: const Color(0xff185abd),
               decoration: TextDecoration.underline,
@@ -281,13 +348,19 @@ class DocumentBlockContent extends StatelessWidget {
         if (mark['type'] == 'link') direct['link'] = mark['attrs']?['href'];
       }
       style = directRunStyle(inheritedRun, direct, style);
+      final href = direct['link'];
+      final linked = href is String && href.isNotEmpty;
+      final span = TextSpan(
+        text: inline['type'] == 'hardBreak'
+            ? '\n'
+            : inline['text']?.toString() ?? nodeText(inline),
+        style: style,
+        recognizer: linked ? linkRecognizer(href) : null,
+      );
       spans.add(
-        TextSpan(
-          text: inline['type'] == 'hardBreak'
-              ? '\n'
-              : inline['text']?.toString() ?? nodeText(inline),
-          style: style,
-        ),
+        linked && widget.tips != null
+            ? widget.tips!.decorateLink(context, span, href, tip)
+            : span,
       );
     }
     final alignment = switch (block['attrs']?['textAlign'] ??
@@ -495,6 +568,7 @@ class DocumentTableDialog extends StatefulWidget {
 class _DocumentTableDialogState extends State<DocumentTableDialog> {
   late Map<String, dynamic> node;
   late q.QuillController editor;
+  final tips = DocumentLinkTips();
   final focus = FocusNode(), scroll = ScrollController();
   final retired = <q.QuillController>[];
   late DocumentEditCapture edits;
@@ -505,11 +579,32 @@ class _DocumentTableDialogState extends State<DocumentTableDialog> {
   int epoch = 0;
   Map<int, String> listLabels = {};
   String? error;
+  void followLink(String href) {
+    tips.dismiss();
+    openDocumentAddress(context, href);
+  }
+
+  Future<void> editLink() async {
+    final target = editor;
+    if (_stylePending || _applyRequested || target.readOnly) return;
+    tips.dismiss();
+    await editDocumentLink(
+      context: context,
+      editor: target,
+      focus: focus,
+      current: () =>
+          mounted && editor == target && !_applyRequested && !_stylePending,
+      bookmarkSource: widget.model?.workspace['document'] as Map?,
+    );
+  }
+
   DocumentTable get table => DocumentTable(node);
   TableArea get selection => table.area(anchorRow, anchorCol, row, col);
   @override
   void initState() {
     super.initState();
+    focus.addListener(tips.dismiss);
+    scroll.addListener(tips.dismiss);
     node = copyTableNode(widget.node);
     draft = DocumentEditDraft({
       'type': 'doc',
@@ -556,6 +651,7 @@ class _DocumentTableDialogState extends State<DocumentTableDialog> {
 
   void saveCell() {
     if (!edits.hasChanges) return;
+    tips.dismiss();
     final selected = table.at(row, col);
     final before = {'type': 'doc', 'content': selected.cell['content']};
     final after = deltaToDocument(editor.document.toDelta());
@@ -859,6 +955,7 @@ class _DocumentTableDialogState extends State<DocumentTableDialog> {
     for (final c in retired) {
       c.dispose();
     }
+    tips.dispose();
     focus.dispose();
     scroll.dispose();
     super.dispose();
@@ -993,7 +1090,11 @@ class _DocumentTableDialogState extends State<DocumentTableDialog> {
             Row(
               children: [
                 Expanded(
-                  child: DocumentTextToolbar(controller: editor, focus: focus),
+                  child: DocumentTextToolbar(
+                    controller: editor,
+                    focus: focus,
+                    onLink: editLink,
+                  ),
                 ),
                 TextButton(
                   key: const Key('table-styles'),
@@ -1045,8 +1146,17 @@ class _DocumentTableDialogState extends State<DocumentTableDialog> {
                     },
                     padding: const EdgeInsets.all(12),
                     customStyles: documentEditorStyles(),
-                    customShortcuts: documentMarkShortcuts,
-                    customActions: documentMarkActions(editor, focus),
+                    textSpanBuilder: tips.decorate(),
+                    transformLink: (link) => link,
+                    onLaunchUrl: followLink,
+                    customShortcuts: {
+                      ...documentMarkShortcuts,
+                      ...linkShortcuts,
+                    },
+                    customActions: {
+                      ...documentMarkActions(editor, focus),
+                      ...documentLinkActions(editor, editLink, followLink),
+                    },
                     embedBuilders: widget.embedBuilders,
                   ),
                 ),
