@@ -897,6 +897,7 @@ class DocumentViewState extends State<DocumentView> {
     final anchor = render.localToGlobal(rect.bottomLeft, ancestor: overlay);
     final index = await showMenu<int>(
       context: context,
+      popUpAnimationStyle: AnimationStyle.noAnimation,
       requestFocus: true,
       semanticLabel: 'Corrections for ${issue.text}',
       position: RelativeRect.fromRect(

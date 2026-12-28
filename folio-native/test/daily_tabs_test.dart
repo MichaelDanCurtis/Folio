@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:folio_native/src/core.dart';
+import 'package:folio_native/src/sheet_autofit.dart';
 import 'package:folio_native/src/workspace_file_commands.dart';
 import 'package:folio_native/src/workspace_tabs.dart';
 import 'desktop_workflow.dart';
@@ -10,6 +13,235 @@ import 'desktop_workflow.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(CoreBridge.initialize);
+
+  Future<void> visibility(WidgetTester tester, AppLifecycleState state) async {
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      SystemChannels.lifecycle.name,
+      SystemChannels.lifecycle.codec.encodeMessage(state.toString()),
+      (_) {},
+    );
+    expect(tester.binding.lifecycleState, state);
+  }
+
+  Future<void> withoutDrawing(WidgetTester tester, bool Function() done) async {
+    // Do not manufacture a rendered frame with pump(). Let native I/O
+    // and microtasks run as they would on a different Mac desktop.
+    final elapsed = Stopwatch()..start();
+    while (!done() && elapsed.elapsed < const Duration(seconds: 8)) {
+      await tester.idle();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+    }
+    expect(done(), isTrue, reason: 'Quit waited for a hidden frame');
+  }
+
+  testWidgets(
+    'Hidden worksheet finishes the draft, waits for Cancel and keeps the unsaved change',
+    (tester) async {
+      final app = DesktopWorkflow(tester);
+      await app.start();
+      await app.drive(() => app.screen.switchMode(true));
+      final grid = app.screen.sheetKey.currentState!;
+      final cell = grid.selected;
+      final model = app.screen.model;
+      final revision = model.revision;
+      grid.edit('417');
+      await tester.pumpAndSettle();
+      final result = Completer<bool>();
+      await visibility(tester, AppLifecycleState.inactive);
+      await visibility(tester, AppLifecycleState.hidden);
+      try {
+        unawaited(app.host.prepareCloseAll().then(result.complete));
+        await withoutDrawing(
+          tester,
+          () => model.sheets.first['cells'][cell] == '417' && !grid.editing,
+        );
+        expect(model.revision, revision + 1);
+        expect(result.isCompleted, isFalse);
+      } finally {
+        await visibility(tester, AppLifecycleState.inactive);
+        await visibility(tester, AppLifecycleState.resumed);
+      }
+      await app.until(
+        () => find.text('Save changes to your files?').evaluate().isNotEmpty,
+      );
+      expect(await app.host.prepareCloseAll(), isFalse);
+      await tester.tap(find.text('Cancel'));
+      await app.until(() => result.isCompleted);
+      expect(await result.future, isFalse);
+      expect(model.revision, revision + 1);
+      expect(model.sheets.first['cells'][cell], '417');
+      app.picked = '${app.root.path}/Resumed.xlsx';
+      await app.command(WorkspaceFileCommand.save);
+      expect(File(app.picked!).lengthSync(), greaterThan(0));
+      expect(await app.prepareQuit(), isTrue);
+    },
+    variant: TargetPlatformVariant({TargetPlatform.macOS}),
+  );
+
+  for (final last in ['61', '']) {
+    testWidgets(
+      'Hidden Quit keeps late input "$last" while the first cell commit is pending',
+      (tester) async {
+        final app = DesktopWorkflow(tester);
+        await app.start();
+        await app.drive(() => app.screen.switchMode(true));
+        final grid = app.screen.sheetKey.currentState!;
+        final model = app.screen.model;
+        final revision = model.revision;
+        final cell = grid.selected;
+        final accepted = Completer<void>();
+        final saving = Completer<void>();
+        var commits = 0;
+        model.rowMeasurer = (snapshot) async {
+          if (++commits == 1) {
+            saving.complete();
+            await accepted.future;
+          }
+          return measureAutomaticRows(snapshot);
+        };
+        grid.edit('6');
+        await tester.pumpAndSettle();
+        final close = Completer<bool>();
+        await visibility(tester, AppLifecycleState.inactive);
+        await visibility(tester, AppLifecycleState.hidden);
+        try {
+          // Blur has started a save. A final platform text update arrives
+          // before Quit, while the worksheet still holds the original cell.
+          final first = grid.commit();
+          await withoutDrawing(tester, () => saving.isCompleted);
+          grid.cellController.text = last;
+          unawaited(app.host.prepareCloseAll().then(close.complete));
+          await tester.idle();
+          accepted.complete();
+          await withoutDrawing(
+            tester,
+            () => close.isCompleted || !grid.editing,
+          );
+          expect(await first, isTrue);
+          expect(model.sheets.first['cells'][cell] ?? '', last);
+          expect(model.revision, revision + 2);
+          expect(commits, 2);
+        } finally {
+          if (!accepted.isCompleted) accepted.complete();
+          model.rowMeasurer = null;
+          await visibility(tester, AppLifecycleState.inactive);
+          await visibility(tester, AppLifecycleState.resumed);
+        }
+        // Clearing a cell is a workbook edit too. The engine keeps an
+        // explicit blank cell until Undo, so both cases must still prompt.
+        await app.until(
+          () => find.text('Save changes to your files?').evaluate().isNotEmpty,
+        );
+        await tester.tap(find.text('Cancel'));
+        await app.until(() => close.isCompleted);
+        expect(await close.future, isFalse);
+        expect(grid.raw(cell), last);
+        expect(model.revision, revision + 2);
+        await app.drive(() => model.mutate({'op': 'undo'}));
+        expect(grid.raw(cell), '6');
+        await app.drive(() => model.mutate({'op': 'redo'}));
+        await app.drive(model.flush);
+        expect(grid.raw(cell), last);
+        await app.stop();
+        await app.launch();
+        expect(app.screen.model.sheets.first['cells'][cell], last);
+      },
+      variant: TargetPlatformVariant({TargetPlatform.macOS}),
+    );
+  }
+
+  testWidgets(
+    'Hidden Quit keeps queued typing on the other side of Tab until layout resumes',
+    (tester) async {
+      final app = DesktopWorkflow(tester);
+      await app.start();
+      await app.drive(() => app.screen.switchMode(true));
+      final grid = app.screen.sheetKey.currentState!;
+      final model = app.screen.model;
+      expect(grid.selected, 'B4');
+      final revision = model.revision;
+      final saving = Completer<void>(), release = Completer<void>();
+      model.rowMeasurer = (snapshot) async {
+        if (!saving.isCompleted) {
+          saving.complete();
+          await release.future;
+        }
+        return measureAutomaticRows(snapshot);
+      };
+      grid.edit('60');
+      await tester.pumpAndSettle();
+      final tab = grid.finishEditing(0, 1);
+      await app.until(() => saving.isCompleted);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit7, character: '7');
+      final close = Completer<bool>();
+      await visibility(tester, AppLifecycleState.inactive);
+      await visibility(tester, AppLifecycleState.hidden);
+      try {
+        unawaited(app.host.prepareCloseAll().then(close.complete));
+        release.complete();
+        await withoutDrawing(tester, () => model.revision != revision);
+        expect(close.isCompleted, isFalse);
+        expect(model.sheets.first['cells']['B4'], '60');
+        expect(model.sheets.first['cells']['C4'], isNull);
+      } finally {
+        if (!release.isCompleted) release.complete();
+        model.rowMeasurer = null;
+        await visibility(tester, AppLifecycleState.inactive);
+        await visibility(tester, AppLifecycleState.resumed);
+      }
+      await app.until(
+        () => find.text('Save changes to your files?').evaluate().isNotEmpty,
+      );
+      await tab;
+      await tester.tap(find.text('Cancel'));
+      await app.until(() => close.isCompleted);
+      expect(await close.future, isFalse);
+      expect(grid.selected, 'C4');
+      expect(grid.raw('B4'), '60');
+      expect(grid.raw('C4'), '7');
+      expect(model.revision, revision + 2);
+      await app.drive(model.flush);
+    },
+    variant: TargetPlatformVariant({TargetPlatform.macOS}),
+  );
+
+  for (final hideFirst in [true, false]) {
+    testWidgets(
+      'Clean multi-tab Quit completes with rendering suspended (already hidden: $hideFirst)',
+      (tester) async {
+        final app = DesktopWorkflow(tester);
+        await app.start();
+        await app.command(WorkspaceFileCommand.newTab);
+        await app.drive(() => app.screen.filesReady);
+        final current = app.host.current.id;
+        final result = Completer<bool>();
+        void start() {
+          unawaited(app.host.prepareCloseAll().then(result.complete));
+        }
+
+        await visibility(tester, AppLifecycleState.inactive);
+        if (!hideFirst) start();
+        await visibility(tester, AppLifecycleState.hidden);
+        try {
+          if (hideFirst) start();
+          expect(tester.binding.framesEnabled, isFalse);
+          await withoutDrawing(tester, () => result.isCompleted);
+          expect(await result.future, isTrue);
+          final restored = readOpenTabs(app.root.path);
+          expect(restored.ids, hasLength(2));
+          expect(restored.ids[restored.active], current);
+        } finally {
+          await visibility(tester, AppLifecycleState.inactive);
+          await visibility(tester, AppLifecycleState.resumed);
+          await tester.pumpAndSettle();
+        }
+      },
+      variant: TargetPlatformVariant({TargetPlatform.macOS}),
+    );
+  }
+
   testWidgets(
     'new, selected and restored tabs stay visible when the strip overflows',
     (tester) async {

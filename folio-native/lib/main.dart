@@ -1,4 +1,5 @@
 import 'src/command_buttons.dart';
+import 'src/close_frame.dart';
 import 'src/compatibility_report.dart';
 import 'src/csv_export.dart';
 import 'src/document_pdf.dart' show exportDocumentPdf;
@@ -1196,6 +1197,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
   Future<void> sheetMenu(Map sheet, Offset position) async {
     final action = await showMenu<String>(
       context: context,
+      popUpAnimationStyle: AnimationStyle.noAnimation,
       position: RelativeRect.fromLTRB(
         position.dx,
         position.dy,
@@ -2114,7 +2116,8 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
 
     var staged = false;
     try {
-      await WidgetsBinding.instance.endOfFrame;
+      await waitForCloseFrame();
+      if (!mounted) return null;
       await filesReady;
       final decision = await confirmWorkingFiles();
       if (decision == LeaveFilesDecision.cancel || !mounted) return null;
@@ -5263,8 +5266,10 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
                       'op': 'validationEntryCheck',
                       ...request,
                     }),
-                    onEntry: (request) =>
-                        model.mutate({'op': 'enterCell', ...request}),
+                    onEntry: (request) async {
+                      await model.mutate({'op': 'enterCell', ...request});
+                      return model.revision;
+                    },
                     onValidationChoices: (request) => model.core.call({
                       'op': 'validationChoices',
                       ...request,

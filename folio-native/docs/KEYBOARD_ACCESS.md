@@ -35,3 +35,16 @@ The [packaged Mac run](NATIVE_CHECKS_2026-12.md#keyboard-navigation-and-accessib
 When Mac accessibility is active, the grid sends the current sheet, selection, dimensions and displayed active value. It waits 100 ms for rapid movement to settle. Entering another field, switching worksheets or opening a dialog prevents a pending grid announcement from interrupting that work. [Cell actions](CELL_ACTIONS.md) have a separate native delivery check.
 
 The Mac accessibility tree records button names and the focused formula value. It can expose a group around an unfocused field without reporting its text. The Mac notification check verifies what Folio sent. Hearing and operating the complete workflow with VoiceOver, full command coverage, focus order in every dialog, input methods and very narrow windows remain open.
+
+## Context menus
+
+F7 on a spelling issue and Shift+F10 on a cell now reveal all visible
+commands together. The same applies to the document context menu, sheet
+tabs, row and column headers and workbook status options. Press Escape
+to dismiss without changing the document or selection. The spelling
+suggestions keep their divider above the other commands.
+
+The [proofing test](../test/proofreading_desktop_test.dart) and
+[grid test](../test/workspace_focus_test.dart) check the first rendered
+frame. See [Mac interaction measurements](PERFORMANCE_BASELINE.md#mac-interaction-measurements)
+for what was timed on screen.

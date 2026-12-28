@@ -156,3 +156,23 @@ The [December native run](NATIVE_CHECKS_2026-12.md) exercised the sandboxed
 Save, Save As, Close and recovery panels. PDF export suggests the current
 document’s filename with a PDF extension. On Mac the chooser appends the
 custom workspace extension, so Folio supplies just the stem for that type.
+
+## Quit from a hidden window
+
+A clean group of tabs can quit even if macOS stops drawing the window on
+another desktop. Folio waits for the editor, file checks and recovery.
+When a file needs a decision, return to the window to choose Save,
+Don’t Save or Cancel. A second Quit cannot bypass that decision.
+
+If another digit or a deletion reaches the cell editor while it is
+saving, Folio compares the draft with the value the engine just accepted.
+It checks the workbook revision before applying a second edit. Keys typed
+after Tab or Enter wait for the updated grid, since a filter may have
+changed the destination. Their turn comes when drawing resumes.
+
+The [tab tests](../test/daily_tabs_test.dart) suspend Flutter drawing
+both before and during Quit. They cover two clean tabs, a dirty cell,
+a delayed digit, a delayed deletion, Undo, Redo, restart and typing
+after Tab. The [Mac lifecycle checks](../scripts/test_macos_lifecycle.py)
+exercise the native Quit coordinator. A packaged Quit from a different
+Mac desktop remains a separate check.

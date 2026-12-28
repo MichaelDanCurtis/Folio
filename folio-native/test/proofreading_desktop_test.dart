@@ -183,8 +183,15 @@ void main() {
       await app.checkWriting(app.screen.proofreading);
       final before = screen.model.workspace['document'];
       await tester.sendKeyEvent(LogicalKeyboardKey.f7);
+      await tester.pump();
+      // Flutter's usual popup reveals one command at a time. The last
+      // spelling command must already be visible in the first menu frame.
+      final menu = find.byKey(const Key('keyboard-correction-0'));
+      expect(menu, findsOneWidget);
+      final route = ModalRoute.of(tester.element(menu))!;
+      expect(route.animation!.value, 1);
+      expect(find.text('Spelling & grammar').hitTestable(), findsOneWidget);
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('keyboard-correction-0')), findsOneWidget);
       expect(find.text('received'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();

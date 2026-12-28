@@ -2,6 +2,7 @@
 // a workspace with its own engine session and recovery file; only the
 // active tab takes keyboard focus, animates and owns the native menus.
 import 'command_buttons.dart';
+import 'close_frame.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -577,7 +578,7 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
           if (!mounted) return null;
           if (tab != current) {
             _select(tabs.indexOf(tab));
-            await WidgetsBinding.instance.endOfFrame;
+            await waitForCloseFrame();
           }
           if (!mounted) return null;
           return widget.prepareClose(tab, removing);

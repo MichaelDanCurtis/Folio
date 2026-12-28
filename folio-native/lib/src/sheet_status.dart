@@ -157,6 +157,7 @@ Future<Set<SelectionAggregate>?> chooseAggregates(
   };
   final chosen = await showMenu<SelectionAggregate>(
     context: context,
+    popUpAnimationStyle: AnimationStyle.noAnimation,
     position: RelativeRect.fromSize(
       position & Size.zero,
       MediaQuery.sizeOf(context),

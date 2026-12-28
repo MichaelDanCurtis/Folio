@@ -1,5 +1,15 @@
 # Folio Native validation
 
+## Hidden windows and context menus, 2026-12-28 UTC
+
+[Quit and recovery](docs/WORKING_FILES.md#quit-from-a-hidden-window) and
+[menu timing](docs/PERFORMANCE_BASELINE.md#mac-interaction-measurements) cover D09.09 and the first part of D09.02 and D09.03.
+
+- Mac and Linux each passed 642 Flutter tests with six opt-in skips (two timing and four provider runs). Formatting and analysis passed. The runs used 12 picture fixtures and the decimal and iteration workbooks. Headless AppKit checks passed for activation, termination and window restoration.
+- Two clean multi-tab Quit tests stalled before the change. Both finish with drawing suspended. Six new cases also cover the dirty prompt, cancellation, delayed insertion and deletion during a save, Undo, Redo, recovery and queued typing across Tab. The late digit originally left `6` in place of `61`. Both delayed text updates now reach the engine. The existing edit sequence still waits for layout when the next cell depends on it.
+- Two first-frame menu checks failed before removing the opening animation. Both now find the final command on the first frame. The packaged Mac recording found menu completion times of 291 and 308 ms on the previous build. A longer recording stopped on a desktop change and was excluded. The old preview had to be stopped after its blank, saved scratch files were checked and copied. The new packaged build has no foreground or hidden-window retest yet.
+- The Swift recorder compiled with warnings treated as errors and rejected missing foreground opt-in and invalid counts without launching a preview. Three Python tests passed for sample counts, nearest-rank percentiles, ordering and interrupted recordings. The ignored local folder `release/workbook-verification/Desktop timing` holds the diagnostic logs, test summaries, hashes and manifests. The updated Mac ZIP passed extracted-signature verification with SHA-256 `5961f6f3d1e4854adb0f789df2c9f7ba40254a1b7fd9368731d4bb3f23e8f117`. No Office or performance threshold was accepted.
+
 ## Inline pictures, 2026-12-28 UTC
 
 [W08.01 and W08.02](docs/DOCUMENT_PICTURES.md) have [packaged Mac evidence](docs/NATIVE_CHECKS_2026-12.md#inline-pictures). Select a phrase, insert a PNG, reverse and repeat the edit, copy and paste the picture, undo the duplicate, preview and export. A false save prompt at restart exposed a malformed Word baseline in native picture containers. The old state reproduced the failure in the engine. The fix restored that file and allowed a new report to reopen and quit with no prompt or recovery byte changes.

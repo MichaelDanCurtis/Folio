@@ -212,8 +212,15 @@ void main() {
       expect(grid.gridFocus.hasFocus, isTrue);
       expect(grid.selectedRange, initial);
       expect(app.screen.model.revision, revision);
-      await press(t, f10, shift: true);
-      expect(find.text('Paste special…'), findsOneWidget);
+      await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await t.sendKeyEvent(f10);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await t.pump();
+      final paste = find.text('Paste special…');
+      expect(paste, findsOneWidget);
+      expect(ModalRoute.of(t.element(paste))!.animation!.value, 1);
+      expect(paste.hitTestable(), findsOneWidget);
+      await t.pumpAndSettle();
       await press(t, esc);
       expect(grid.selectedRange, initial);
       expect(grid.gridFocus.hasFocus, isTrue);

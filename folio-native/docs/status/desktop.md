@@ -124,14 +124,14 @@ States and ID rules: [README](README.md). Family scope: [PARITY](../../PARITY.md
 | ID | Requirement | M | State | Evidence | Gap / next step |
 |---|---|---|---|---|---|
 | D09.01 | Single-cell edit, engine plus response, p95 ≤ 50 ms on the 100k-cell workload | M1 | Automated verified | [M4 Max measurements](../PERFORMANCE_BASELINE.md#december-2026-workbook-editing-measurements), median p95 of three runs 25.71 ms for the engine and 34.96 ms through the Flutter model | Full snapshots remain slow. Check visible interaction separately under D09.03 |
-| D09.02 | Cold launch to editable workspace p95 ≤ 2 s | M1 | Specified | — | Unmeasured |
-| D09.03 | Key-to-visible typing p95 ≤ 50 ms; selection and menus ≤ 100 ms | M1 | Specified | — | Unmeasured end to end |
+| D09.02 | Cold launch to editable workspace p95 ≤ 2 s | M1 | Specified | [First displayed edit](../PERFORMANCE_BASELINE.md#mac-interaction-measurements) in a short diagnostic recording | 30 cold launches on reference hardware |
+| D09.03 | Key-to-visible typing p95 ≤ 50 ms; selection and menus ≤ 100 ms | M1 | Specified | [Menu delay](../PERFORMANCE_BASELINE.md#mac-interaction-measurements) reproduced on Mac. [First-frame checks](../KEYBOARD_ACCESS.md#context-menus) pass after the fix | 1,000 foreground samples per action on the updated release |
 | D09.04 | Scroll p95 frame ≤ 16.7 ms while editing | M2 | Specified | — | Unmeasured |
 | D09.05 | Open budgets: 50-page DOCX ≤ 3 s, 20-sheet 100k-cell XLSX ≤ 5 s | M2 | Specified | — | Engine load measured (Phase 1); app-level open unmeasured |
 | D09.06 | Save p95 ≤ 2 s with a responsive UI | M2 | Specified | — | Unmeasured |
 | D09.07 | Memory: idle RSS ≤ 350 MiB; corpus peak ≤ 1 GiB; no growth across open/close cycles | M2 | Native verified | 0.13 sparse layout, 331 MiB single sample ([VALIDATION](../../VALIDATION.md#013-sparse-worksheet-viewport-2026-09-18)) | Repeatable measurement; peak and cycle growth |
 | D09.08 | Cancellation acknowledged ≤ 250 ms for long local jobs | M3 | Automated verified | Goal Seek Stop/Cancel 0.80 ([GOAL_SEEK](../GOAL_SEEK.md)) | General long-operation cancellation (recalc, open, save) |
-| D09.09 | Foreground and display changes recover rendering | M1 | Native verified | 0.16.1 ([VALIDATION](../../VALIDATION.md)) | Physical sleep/wake, lock, display disconnect, minimize/restore |
+| D09.09 | Foreground and display changes recover rendering | M1 | Native verified | 0.16.1 ([VALIDATION](../../VALIDATION.md)), [hidden Quit](../WORKING_FILES.md#quit-from-a-hidden-window) in widget tests | Packaged hidden Quit, physical sleep/wake, lock, display disconnect, minimize/restore |
 | D09.10 | Resource bounds on hostile input: time, memory, recursion | M1 | Automated verified | Phase 3 fuzzing and formula read budget | Office-created large corpus |
 
 ## D10 Extensibility, automation and assistant integration

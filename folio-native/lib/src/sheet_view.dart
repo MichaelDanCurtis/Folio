@@ -1,4 +1,5 @@
 import 'command_buttons.dart';
+import 'close_frame.dart';
 import 'dart:async';
 import 'dart:collection';
 import 'sheet_entry_key.dart';
@@ -91,7 +92,8 @@ class SheetView extends StatefulWidget {
     Map<String, dynamic>,
   )? onEntryCheck,
       onValidationChoices;
-  final Future<void> Function(Map<String, dynamic>)? onEntry, onValidation;
+  final Future<int> Function(Map<String, dynamic>)? onEntry;
+  final Future<void> Function(Map<String, dynamic>)? onValidation;
   final void Function(String) onSelection;
   final Future<void> Function(String address, String? kind)? onReview;
   final Future<void> Function(String address)? onAudit;
@@ -613,6 +615,12 @@ class SheetViewState extends State<SheetView> {
   @override
   void didUpdateWidget(covariant SheetView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.workspaceId != widget.workspaceId ||
+        oldWidget.sheet['id'] != widget.sheet['id'] ||
+        (_acceptedEntry != null &&
+            (widget.revision ?? 0) >= _acceptedEntry!.revision)) {
+      _acceptedEntry = null;
+    }
     if (oldWidget.revision != widget.revision ||
         oldWidget.workspaceId != widget.workspaceId) {
       _cut = null;
@@ -764,6 +772,18 @@ class SheetViewState extends State<SheetView> {
     }
   }
 
+  // A model commit can finish before the next frame, especially when the
+  // window is hidden. Only carry forward this editor's own acknowledged
+  // value and revision. An unrelated edit must still fail the revision check.
+  ({String address, String value, int revision})? _acceptedEntry;
+
+  String _committedText(String address) {
+    final entry = _acceptedEntry;
+    return entry != null && entry.address == address
+        ? entry.value
+        : raw(address);
+  }
+
   Future<String> enterValue(String a, String value, {int? revision}) async {
     if (widget.onEntry == null || widget.onEntryCheck == null) {
       await widget.onChanges([
@@ -772,11 +792,16 @@ class SheetViewState extends State<SheetView> {
       _overflowIndex = null;
       return 'accept';
     }
+    final workspace = widget.workspaceId;
+    final sheet = widget.sheet['id'];
+    final previous = _acceptedEntry;
     final request = {
-      'sheetId': widget.sheet['id'],
+      'sheetId': sheet,
       'address': a,
       'value': value,
-      'baseRevision': revision ?? widget.revision,
+      'baseRevision':
+          revision ??
+          (previous?.address == a ? previous!.revision : widget.revision),
     };
     final checked = await widget.onEntryCheck!(request);
     if (!mounted) return 'retry';
@@ -829,7 +854,16 @@ class SheetViewState extends State<SheetView> {
       if (answer != 'accept') return answer ?? 'retry';
       allowInvalid = true;
     }
-    await widget.onEntry!({...request, 'allowInvalid': allowInvalid});
+    final accepted = await widget.onEntry!({
+      ...request,
+      'allowInvalid': allowInvalid,
+    });
+    if (mounted &&
+        widget.workspaceId == workspace &&
+        widget.sheet['id'] == sheet &&
+        (widget.revision ?? 0) < accepted) {
+      _acceptedEntry = (address: a, value: value, revision: accepted);
+    }
     _overflowIndex = null;
     return 'accept';
   }
@@ -885,7 +919,7 @@ class SheetViewState extends State<SheetView> {
         widget.sheet['id'] == sheetId &&
         widget.workspaceId == workspaceId;
     if (!formulaDirty) formulaController.text = value;
-    if (value != raw(a)) {
+    if (value != _committedText(a)) {
       try {
         final outcome = await enterValue(a, value);
         if (outcome == 'retry') {
@@ -897,8 +931,8 @@ class SheetViewState extends State<SheetView> {
         }
         if (outcome == 'discard') {
           discarded = true;
-          cellController.text = raw(a);
-          formulaController.text = raw(a);
+          cellController.text = _committedText(a);
+          formulaController.text = _committedText(a);
         }
       } catch (e) {
         if (sameCell() && cellController.text == value) {
@@ -924,7 +958,7 @@ class SheetViewState extends State<SheetView> {
     if (!formulaDirty) return true;
     formulaDirty = false;
     final a = selected, value = formulaController.text;
-    if (value == raw(a)) {
+    if (value == _committedText(a)) {
       _endPointing();
       return true;
     }
@@ -935,7 +969,7 @@ class SheetViewState extends State<SheetView> {
         formulaFocus.requestFocus();
         return false;
       }
-      if (outcome == 'discard') formulaController.text = raw(a);
+      if (outcome == 'discard') formulaController.text = _committedText(a);
       if (mounted) _endPointing();
     } catch (e) {
       if (mounted && selected == a && formulaController.text == value) {
@@ -1879,6 +1913,7 @@ class SheetViewState extends State<SheetView> {
     try {
       final action = await showMenu<String>(
         context: context,
+        popUpAnimationStyle: AnimationStyle.noAnimation,
         position: RelativeRect.fromSize(
           Rect.fromLTWH(position.dx, position.dy, 0, 0),
           MediaQuery.sizeOf(context),
@@ -1971,6 +2006,7 @@ class SheetViewState extends State<SheetView> {
       final review = cellReview(widget.sheet, address);
       final result = await showMenu<String>(
         context: context,
+        popUpAnimationStyle: AnimationStyle.noAnimation,
         position: RelativeRect.fromSize(
           Rect.fromLTWH(position.dx, position.dy, 0, 0),
           MediaQuery.sizeOf(context),
@@ -3816,6 +3852,7 @@ class SheetViewState extends State<SheetView> {
     final rows = r >= 0;
     final action = await showMenu<String>(
       context: context,
+      popUpAnimationStyle: AnimationStyle.noAnimation,
       position: RelativeRect.fromSize(
         position & Size.zero,
         MediaQuery.sizeOf(context),
@@ -6402,16 +6439,16 @@ class SheetViewState extends State<SheetView> {
               : 'The cell edit could not be saved. Correct it or press Escape before continuing.',
         );
       }
-      // A close request can arrive between the hardware key and its platform
-      // text update. Keep the text client alive through the save and next frame;
-      // if more text arrived, persist that draft too before allowing close.
-      await WidgetsBinding.instance.endOfFrame;
+      // A close request can arrive between a hardware key and its platform
+      // text update. Allow another visible frame before detaching the client.
+      // When hidden use the most recent accepted entry from the engine.
+      await waitForCloseFrame();
       if (!mounted) return;
       if (_finishingEdit ||
           _entryDrain != null ||
           _entryKeys.isNotEmpty ||
           formulaDirty ||
-          (editing && cellController.text != raw(selected))) {
+          (editing && cellController.text != _committedText(selected))) {
         continue;
       }
       if (editing) setState(() => editing = false);
