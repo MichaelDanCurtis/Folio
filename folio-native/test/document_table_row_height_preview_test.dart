@@ -62,6 +62,73 @@ double tableHeight(DocumentPageLayout result) => result.pages
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets(
+    'left inset, center and right match between editor and painted preview',
+    (t) async {
+      // 300px page, 20px side margins, 100px fixed grid.
+      for (final (alignment, offset) in [
+        ('left', 30),
+        ('center', 80),
+        ('right', 160),
+      ]) {
+        final node = table([
+          row(
+            [
+              cell([paragraph('')], fill: 'FFF2CC'),
+            ],
+            rule: 'exact',
+            value: 600,
+          ),
+        ]);
+        node['attrs'] = {
+          'layout': 'fixed',
+          'alignment': alignment,
+          'columnWidths': [1500],
+          'indentTwips': 450,
+        };
+        await t.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(width: 260, child: DocumentTableView(node: node)),
+            ),
+          ),
+        );
+        final rect = t.getRect(find.byKey(const Key('table-cell-0-0')));
+        expect(rect.left, closeTo(offset, .01));
+        expect(rect.width, 100);
+        final page = layout([node]).pages.single;
+        final recorder = ui.PictureRecorder();
+        final canvas = Canvas(recorder)..drawColor(Colors.white, BlendMode.src);
+        for (final piece in page.content) {
+          piece.paint(canvas);
+        }
+        final picture = recorder.endRecording();
+        final image = await t.runAsync(() => picture.toImage(300, 300));
+        final bytes = await t.runAsync(
+          () => image!.toByteData(format: ui.ImageByteFormat.rawRgba),
+        );
+        final rgba = bytes!.buffer.asUint8List();
+        for (final x in [
+          offset + 16,
+          offset + 23,
+          offset + 116,
+          offset + 123,
+        ]) {
+          final i = (40 * 300 + x) * 4;
+          expect(
+            rgba.sublist(i, i + 4),
+            x < offset + 20 || x >= offset + 120
+                ? [255, 255, 255, 255]
+                : [255, 242, 204, 255],
+            reason: '$alignment at $x',
+          );
+        }
+        image!.dispose();
+        picture.dispose();
+      }
+    },
+  );
+
   test(
     'exact, minimum and automatic heights follow content and stored rules',
     () {

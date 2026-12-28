@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:folio_native/main.dart';
 import 'package:folio_native/src/core.dart';
@@ -155,6 +156,19 @@ void main() {
 
       final original = jsonDecode(jsonEncode(table()));
       final a = t.getRect(find.byKey(const Key('table-cell-0-0')));
+      final cancel = await t.startGesture(a.centerRight);
+      await cancel.moveBy(const Offset(-30, 0));
+      await t.pump();
+      expect(
+        t.getSize(find.byKey(const Key('table-cell-0-0'))).width,
+        closeTo(a.width - 30, .12),
+      );
+      expect(table(), original);
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await cancel.up();
+      await settle();
+      expect(table(), original);
+      expect(t.getRect(find.byKey(const Key('table-cell-0-0'))), a);
       final gesture = await t.startGesture(Offset(a.right, a.center.dy));
       await gesture.moveBy(const Offset(20, 0));
       await gesture.moveBy(const Offset(20, 0));
@@ -190,7 +204,51 @@ void main() {
       await settle();
       final resized = List<int>.from(table()['attrs']['columnWidths']);
       expect(resized, widths);
+
+      Rect cell(int index) => t.getRect(find.byKey(Key('table-cell-0-$index')));
+      final first = cell(0), second = cell(1);
+      final beforeEdge = jsonDecode(jsonEncode(table()));
+      final left = await t.startGesture(first.centerLeft + const Offset(2, 0));
+      await left.moveBy(const Offset(10, 0));
+      await t.pump();
+      await left.moveBy(const Offset(20, 0));
+      await t.pump();
+      expect(cell(0).left, closeTo(first.left + 30, .1));
+      expect(cell(1).right, closeTo(second.right, .1));
+      expect(table(), beforeEdge);
+      await left.up();
+      await settle();
+      final outer = jsonDecode(jsonEncode(table()));
+      expect(outer['attrs']['layout'], 'fixed');
+      expect(outer['attrs']['indentTwips'], 450);
+      expect(
+        outer['attrs']['columnWidths'].first,
+        (first.width * 15).round() - 450,
+      );
+      await drive(() => screen.history(false));
+      expect(table(), beforeEdge);
+      expect(cell(0).left, closeTo(first.left, .1));
+      await drive(() => screen.history(true));
+      expect(table(), outer);
+      expect(cell(0).left, closeTo(first.left + 30, .1));
+      final right = await t.startGesture(
+        cell(1).centerRight - const Offset(2, 0),
+      );
+      await right.moveBy(const Offset(-20, 0));
+      await right.up();
+      await settle();
+      expect(cell(0).left, closeTo(first.left + 30, .1));
+      expect(cell(1).right, closeTo(second.right - 20, .1));
+      expect(
+        table()['attrs']['columnWidths'].last,
+        outer['attrs']['columnWidths'].last - 300,
+      );
+      final fixed = jsonDecode(jsonEncode(table()));
       await t.runAsync(() async {
+        final path = '${folder.path}/resized.folio';
+        await model.core.call({'op': 'save', 'path': path});
+        final restored = await CoreBridge().call({'op': 'load', 'path': path});
+        expect(restored['workspace']['document']['content'][0], fixed);
         await model.core.call({
           'op': 'exportOffice',
           'format': 'docx',
@@ -202,6 +260,9 @@ void main() {
           'path': '${folder.path}/resized.docx',
         });
         final saved = imported['workspace']['document']['content'][0] as Map;
+        expect(saved['attrs']['indentTwips'], 450);
+        expect(saved['attrs']['layout'], 'fixed');
+        expect(saved['attrs']['columnWidths'], fixed['attrs']['columnWidths']);
         expect(saved['content'][1]['attrs']['height'], {
           'rule': 'atLeast',
           'value': height['value'],

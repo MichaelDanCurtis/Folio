@@ -1,4 +1,30 @@
+import 'dart:math' as math;
+
 import 'document_tables.dart';
+
+/// The editor and print preview use the same horizontal geometry, in
+/// unzoomed logical pixels. Only left alignment uses the stored Word inset.
+({double left, double width}) documentTableBounds(
+  Map node,
+  List<num> widths,
+  double available,
+) {
+  final attrs = node['attrs'] as Map?;
+  final alignment = attrs?['alignment'];
+  final indent = alignment == 'right' || alignment == 'center'
+      ? 0.0
+      : ((attrs?['indentTwips'] as num? ?? 0) / 15).clamp(0.0, 2112.0);
+  final width = attrs?['layout'] == 'fixed'
+      ? widths.fold<double>(0, (a, b) => a + b) / 15
+      : math.max(1.0, available - indent);
+  final space = math.max(0.0, available - width);
+  final left = switch (alignment) {
+    'right' => space,
+    'center' => space / 2,
+    _ => indent,
+  };
+  return (left: left, width: width);
+}
 
 /// Resolve row heights in logical pixels after measuring each cell's contents,
 /// including its padding. Exact rows never grow, including within merged cells.

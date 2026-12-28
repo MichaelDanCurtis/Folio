@@ -1068,12 +1068,12 @@ class _PageFlow {
       node['attrs']?['columnWidths'] ?? List.filled(grid.columns, 2400),
     );
     final sum = widths.fold<double>(0, (a, b) => a + b);
-    final natural = node['attrs']?['layout'] == 'fixed' ? sum / 15 : available;
-    if (natural > available + .01) {
+    final bounds = documentTableBounds(node, widths, available);
+    if (bounds.left + bounds.width > available + .01) {
       notices.add('Some tables are wider than the page text area.');
     }
-    final width = math.max(1.0, natural);
-    final xs = <double>[0];
+    final width = math.max(1.0, bounds.width);
+    final xs = <double>[bounds.left];
     for (final w in widths) {
       xs.add(xs.last + width * w / sum);
     }
@@ -1141,7 +1141,7 @@ class _PageFlow {
       headerRows = 0;
     }
     return _MeasuredBlock(
-      width,
+      math.max(available, bounds.left + width),
       ys.last,
       breaks,
       pieces,

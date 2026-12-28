@@ -60,64 +60,52 @@ class DocumentTableView extends StatelessWidget {
     final widths = List<num>.from(
       node['attrs']?['columnWidths'] ?? List.filled(table.columns, 2400),
     );
-    final geometry = onResize == null ? null : TableGridGeometry();
-    final Widget cells = _SpanTableLayout(
-      geometry: geometry,
-      positions: table.cells,
-      rowHeights: [
-        for (final row in table.rows) row['attrs']?['height'] as Map?,
-      ],
-      widths: widths,
-      children: [
-        for (final p in table.cells)
-          Semantics(
-            key: ValueKey('table-cell-semantics-${p.row}-${p.col}'),
-            label:
-                'Table row ${p.row + 1}, column ${p.col + 1}${p.rows > 1 || p.cols > 1 ? ', spans ${p.rows} rows and ${p.cols} columns' : ''}',
-            selected: selection?.includes(p) ?? false,
-            onTap: (onAccessibleCell ?? onCell) == null
-                ? null
-                : () => (onAccessibleCell ?? onCell)!(p.row, p.col),
-            customSemanticsActions: onExtendCell == null
-                ? null
-                : {
-                    const CustomSemanticsAction(
-                      label: 'Extend selection to this cell',
-                    ): () =>
-                        onExtendCell!(p.row, p.col),
-                  },
-            child: Material(
-              color: (selection?.includes(p) ?? false)
-                  ? const Color(0xffe4efff)
-                  : _fill(p.cell) ??
-                        (p.cell['type'] == 'tableHeader'
-                            ? const Color(0xffeff2f6)
-                            : Colors.white),
-              child: InkWell(
-                excludeFromSemantics: true,
-                key: ValueKey('table-cell-${p.row}-${p.col}'),
-                onTap: onCell == null ? null : () => onCell!(p.row, p.col),
-                child: Container(
-                  decoration: BoxDecoration(
-                    border: Border.all(
-                      color: const Color(0xffb9c1cc),
-                      width: .5,
-                    ),
-                  ),
-                  child: ClipRect(
-                    child: OverflowBox(
-                      alignment: _vertical(p.cell),
-                      minHeight: 0,
-                      maxHeight: double.infinity,
-                      fit: OverflowBoxFit.deferToChild,
-                      child: Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: DocumentBlockContent(
-                          p.cell,
-                          listLabels: labels,
-                          onFollow: onFollow,
-                          tips: tips,
-                        ),
+    final cells = <Widget>[
+      for (final p in table.cells)
+        Semantics(
+          key: ValueKey('table-cell-semantics-${p.row}-${p.col}'),
+          label:
+              'Table row ${p.row + 1}, column ${p.col + 1}${p.rows > 1 || p.cols > 1 ? ', spans ${p.rows} rows and ${p.cols} columns' : ''}',
+          selected: selection?.includes(p) ?? false,
+          onTap: (onAccessibleCell ?? onCell) == null
+              ? null
+              : () => (onAccessibleCell ?? onCell)!(p.row, p.col),
+          customSemanticsActions: onExtendCell == null
+              ? null
+              : {
+                  const CustomSemanticsAction(
+                    label: 'Extend selection to this cell',
+                  ): () =>
+                      onExtendCell!(p.row, p.col),
+                },
+          child: Material(
+            color: (selection?.includes(p) ?? false)
+                ? const Color(0xffe4efff)
+                : _fill(p.cell) ??
+                      (p.cell['type'] == 'tableHeader'
+                          ? const Color(0xffeff2f6)
+                          : Colors.white),
+            child: InkWell(
+              excludeFromSemantics: true,
+              key: ValueKey('table-cell-${p.row}-${p.col}'),
+              onTap: onCell == null ? null : () => onCell!(p.row, p.col),
+              child: Container(
+                decoration: BoxDecoration(
+                  border: Border.all(color: const Color(0xffb9c1cc), width: .5),
+                ),
+                child: ClipRect(
+                  child: OverflowBox(
+                    alignment: _vertical(p.cell),
+                    minHeight: 0,
+                    maxHeight: double.infinity,
+                    fit: OverflowBoxFit.deferToChild,
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: DocumentBlockContent(
+                        p.cell,
+                        listLabels: labels,
+                        onFollow: onFollow,
+                        tips: tips,
                       ),
                     ),
                   ),
@@ -125,54 +113,22 @@ class DocumentTableView extends StatelessWidget {
               ),
             ),
           ),
-      ],
-    );
-    final grid = geometry == null
-        ? cells
-        : Stack(
-            children: [
-              cells,
-              Positioned.fill(
-                child: TableResizeLayer(
-                  key: const Key('table-resize'),
-                  geometry: geometry,
-                  onColumn: (column, dx) => onResize!(
-                    resizeTableColumns(
-                      node,
-                      widths,
-                      column,
-                      dx,
-                      geometry.xs.last,
-                    ),
-                  ),
-                  onRow: (row, height) =>
-                      onResize!(resizeTableRow(node, row, height)),
-                ),
-              ),
-            ],
-          );
+        ),
+    ];
     return LayoutBuilder(
-      builder: (context, constraints) {
-        final available = constraints.hasBoundedWidth
-            ? constraints.maxWidth
-            : 680.0;
-        final width = node['attrs']?['layout'] == 'fixed'
-            ? widths.fold<double>(0, (a, b) => a + b) / 15
-            : available;
-        final sized = SizedBox(width: width, child: grid);
-        if (width > available) {
-          return SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: sized,
-          );
-        }
-        final alignment = switch (node['attrs']?['alignment']) {
-          'center' => Alignment.topCenter,
-          'right' => Alignment.topRight,
-          _ => Alignment.topLeft,
-        };
-        return Align(alignment: alignment, child: sized);
-      },
+      builder: (context, constraints) => DocumentTableSurface(
+        node: node,
+        widths: widths,
+        available: constraints.hasBoundedWidth ? constraints.maxWidth : 680.0,
+        onResize: onResize,
+        builder: (geometry, widths, heights) => _SpanTableLayout(
+          geometry: geometry,
+          positions: table.cells,
+          rowHeights: heights,
+          widths: widths,
+          children: cells,
+        ),
+      ),
     );
   }
 
@@ -530,6 +486,12 @@ class _RenderSpanTable extends RenderBox
     geometry
       ?..xs = xs
       ..ys = ys
+      ..naturalHeight = (row) {
+        // Measure the dragged row without its minimum, keeping the other
+        // rows' rules because a merged cell may span them. Run once on down.
+        final rules = List<Map?>.of(rowHeights)..[row] = null;
+        return documentTableRowHeights(rules, positions, sizes)[row];
+      }
       ..cells = [
         for (final p in positions)
           (row: p.row, col: p.col, rows: p.rows, cols: p.cols),
@@ -897,6 +859,7 @@ class _DocumentTableDialogState extends State<DocumentTableDialog> {
         fill: patch['fill'],
         verticalAlign: patch['verticalAlign'],
         alignment: patch['alignment'],
+        indentTwips: patch['indentTwips'],
         header: patch['header'],
         cantSplit: patch['cantSplit'],
       );

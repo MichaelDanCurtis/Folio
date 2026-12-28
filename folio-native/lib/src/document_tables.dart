@@ -115,6 +115,7 @@ class DocumentTable {
     String? fill,
     String? verticalAlign,
     String? alignment,
+    int? indentTwips,
     bool? header,
     bool? cantSplit,
   }) {
@@ -142,6 +143,11 @@ class DocumentTable {
         !['top', 'center', 'bottom'].contains(verticalAlign)) {
       throw const FormatException('Invalid vertical alignment.');
     }
+    if (indentTwips != null && (indentTwips < 0 || indentTwips > 31680)) {
+      throw const FormatException(
+        'Table indentation must be between 0 and 1,584 pt.',
+      );
+    }
     if (alignment != null && !['left', 'center', 'right'].contains(alignment)) {
       throw const FormatException('Invalid table alignment.');
     }
@@ -162,6 +168,10 @@ class DocumentTable {
       }
       attrs['columnWidths'] = widths;
       attrs['layout'] = 'fixed';
+    }
+    if (indentTwips != null) {
+      attrs['indentTwips'] = indentTwips;
+      attrs['alignment'] = 'left';
     }
     if (alignment != null) attrs['alignment'] = alignment;
     if (height != null) {

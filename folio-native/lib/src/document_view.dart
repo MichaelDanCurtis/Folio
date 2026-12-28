@@ -1503,7 +1503,10 @@ class FolioEmbedBuilder extends q.EmbedBuilder {
               tips: tips,
               onCell: (row, col) =>
                   _editTable(context, embedContext, node, row, col),
-              onResize: (next) => _resizeTable(embedContext, node, next),
+              onResize:
+                  embedContext.readOnly || embedContext.controller.readOnly
+                  ? null
+                  : (next) => _resizeTable(embedContext, node, next),
             ),
             Wrap(
               children: [
@@ -1658,9 +1661,13 @@ class FolioEmbedBuilder extends q.EmbedBuilder {
   /// A dragged border replaces the table in one Undo step.
   void _resizeTable(q.EmbedContext embed, Map original, Map next) {
     final controller = embed.controller;
+    if (controller.readOnly || embed.readOnly || embed.node.parent == null) {
+      return;
+    }
     final index = embed.node.documentOffset;
     final leaf = controller.document.querySegmentLeafNode(index).leaf;
-    if (leaf is! q.Embed ||
+    if (!identical(leaf, embed.node) ||
+        leaf is! q.Embed ||
         leaf.value.type != 'folioNode' ||
         leaf.value.data != jsonEncode(original)) {
       return;

@@ -17,8 +17,12 @@ class DocumentTableFormatDialog extends StatefulWidget {
 }
 
 class _DocumentTableFormatDialogState extends State<DocumentTableFormatDialog> {
-  final width = TextEditingController(), height = TextEditingController();
+  final width = TextEditingController(),
+      height = TextEditingController(),
+      indent = TextEditingController();
+  final indentFocus = FocusNode();
   final patch = <String, dynamic>{};
+  String? indentError;
   String rule = 'auto';
   String? error;
   bool heightChanged = false;
@@ -31,6 +35,7 @@ class _DocumentTableFormatDialogState extends State<DocumentTableFormatDialog> {
     final widths = List<num>.from(
       t.node['attrs']?['columnWidths'] ?? List.filled(t.columns, 2400),
     );
+    indent.text = _points(t.node['attrs']?['indentTwips'] ?? 0);
     final selected = widths.sublist(a.left, a.right + 1);
     if (selected.every((n) => n == selected.first)) {
       width.text = _points(selected.first);
@@ -76,6 +81,23 @@ class _DocumentTableFormatDialogState extends State<DocumentTableFormatDialog> {
       }
       patch['columnWidth'] = n;
     }
+    if (patch.containsKey('indentTwips')) {
+      final n = double.tryParse(indent.text);
+      if (n == null || !n.isFinite || n < 0 || n > 1584) {
+        setState(() {
+          error = null;
+          indentError = 'Enter a table indent between 0 and 1,584 pt.';
+        });
+        indentFocus.requestFocus();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && indentFocus.context != null) {
+            Scrollable.ensureVisible(indentFocus.context!, alignment: .5);
+          }
+        });
+        return;
+      }
+      patch['indentTwips'] = (n * 20).round();
+    }
     if (heightChanged && rule != 'unchanged') {
       final n = rule == 'auto' ? 0 : dimension(height.text);
       if (n == null) {
@@ -94,6 +116,8 @@ class _DocumentTableFormatDialogState extends State<DocumentTableFormatDialog> {
   void dispose() {
     width.dispose();
     height.dispose();
+    indentFocus.dispose();
+    indent.dispose();
     super.dispose();
   }
 
@@ -295,8 +319,42 @@ class _DocumentTableFormatDialogState extends State<DocumentTableFormatDialog> {
                   }.entries)
                     DropdownMenuItem(value: e.key, child: Text(e.value)),
                 ],
-                onChanged: (v) => patch['alignment'] = v,
+                initialValue:
+                    widget.table.node['attrs']?['alignment'] as String? ??
+                    'left',
+                onChanged: (v) => setState(() {
+                  patch['alignment'] = v;
+                  if (v != 'left') {
+                    patch.remove('indentTwips');
+                    indentError = null;
+                    indent.text = _points(
+                      widget.table.node['attrs']?['indentTwips'] ?? 0,
+                    );
+                  }
+                }),
               ),
+              if ((patch['alignment'] ??
+                      widget.table.node['attrs']?['alignment'] ??
+                      'left') ==
+                  'left') ...[
+                const SizedBox(height: 12),
+                draftTextField(
+                  key: const Key('table-indent'),
+                  controller: indent,
+                  focusNode: indentFocus,
+                  decoration: InputDecoration(
+                    errorText: indentError,
+                    labelText: 'Indent from left (pt)',
+                  ),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  onChanged: (_) {
+                    patch['indentTwips'] = true;
+                    if (indentError != null) setState(() => indentError = null);
+                  },
+                ),
+              ],
               if (error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),

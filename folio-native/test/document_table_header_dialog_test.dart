@@ -84,4 +84,92 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'left inset validates, resets on realignment and accepts fractional points',
+    (t) async {
+      t.view.physicalSize = const Size(700, 480);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final grid = DocumentTable(f.table(headers: 1, bodyRows: 3));
+      Map? result;
+      await t.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () async {
+                  result = await showDialog<Map>(
+                    context: context,
+                    builder: (_) => DocumentTableFormatDialog(
+                      table: grid,
+                      area: const TableArea(0, 0, 0, 0),
+                    ),
+                  );
+                },
+                child: const Text('Properties'),
+              ),
+            ),
+          ),
+        ),
+      );
+      final field = find.byKey(const Key('table-indent'));
+      final apply = find.byKey(const Key('table-format-apply'));
+      final align = find.byKey(const Key('table-alignment'));
+      Future<void> select(String value) async {
+        await t.ensureVisible(align);
+        await t.pumpAndSettle();
+        await t.tap(align);
+        await t.pumpAndSettle();
+        await t.tap(find.text(value).last);
+        await t.pumpAndSettle();
+      }
+
+      await t.tap(find.text('Properties'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(field);
+      await t.pumpAndSettle();
+      for (final wrong in ['-1', '1584.05', 'NaN', '']) {
+        await t.enterText(field, wrong);
+        await t.tap(apply);
+        await t.pumpAndSettle();
+        expect(find.textContaining('Enter a table indent'), findsOneWidget);
+        expect(field.hitTestable(), findsOneWidget);
+        expect(result, isNull);
+      }
+      await t.enterText(field, '48');
+      await select('Right');
+      expect(field, findsNothing);
+      await select('Left');
+      await t.ensureVisible(field);
+      await t.pumpAndSettle();
+      expect(t.widget<TextField>(field).controller!.text, '0');
+      await t.enterText(field, '18.5');
+      await t.tap(apply);
+      await t.pumpAndSettle();
+      expect(result, {'alignment': 'left', 'indentTwips': 370});
+      final table = grid.format(
+        const TableArea(0, 0, 0, 0),
+        indentTwips: result!['indentTwips'],
+      );
+      expect(table['attrs']['indentTwips'], 370);
+      expect(table['attrs']['alignment'], 'left');
+      expect(
+        () => grid.format(const TableArea(0, 0, 0, 0), indentTwips: -1),
+        throwsFormatException,
+      );
+      expect(
+        () => grid.format(const TableArea(0, 0, 0, 0), indentTwips: 31681),
+        throwsFormatException,
+      );
+      expect(
+        grid.format(
+          const TableArea(0, 0, 0, 0),
+          indentTwips: 0,
+        )['attrs']['indentTwips'],
+        0,
+      );
+    },
+  );
 }
