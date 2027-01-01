@@ -62,6 +62,54 @@ The clean 47-row table and two section edits had zero Open XML errors.
 The older merged-table sample kept its [three existing shading
 errors](TABLE_ROW_SPLITTING.md). Word desktop and VoiceOver remain to check.
 
+## Development examples on 1 January 2027
+
+Folio uses Harper 2.11.0 locally. When its word splitter and spell checker
+disagree on the same token, Folio keeps both choices. A dictionary match
+one edit away can lead the list. For example, **forecast** now appears
+ahead of **for cast**. Explicit compound rules still offer **a lot** for
+**alot**. Folio recognizes workbook addresses through XFD1048576 and
+suppresses false article suggestions on times such as **10 a.m.**
+Short sentence openings such as **These documents was signed** get
+subject and verb agreement suggestions. Ambiguous cases still need review.
+
+The [development set](../test/fixtures/proofreading-development.json)
+includes 40 misspellings, 30 grammar errors, their 70 clean counterparts,
+30 other clean passages and two clean dialect examples. These examples
+were used to improve the code. They cannot establish accuracy on the
+independently reviewed set required by the [roadmap](../ROADMAP.md).
+English (US, UK, Canada, Australia and India) produced the same counts
+on each 172-passage run. The five runs share examples, so do not pool them.
+
+| Metric per English setting | Before | After | After, 95% Wilson interval |
+|---|---|---|---|
+| Intended spelling in first three | 34/40 | 39/40 | 87.1–99.6% |
+| Correct spelling flags among all spelling flags | 35/36 | 40/40 | 91.2–100% |
+| Correct grammar flags among all grammar flags | 19/26 | 22/22 | 85.1–100% |
+| Grammar errors detected | 19/30 | 22/30 | 55.6–85.8% |
+| Clean passages flagged | 3/102 | 0/102 | 0–3.6% |
+
+Grammar recall by group was 6/6 for articles (61.0–100%), 5/6 each for
+agreement and verb forms (43.6–97.0%), and 3/6 each for homophones and
+usage (18.8–81.2%). The intervals describe the small samples only.
+**Your invited** and **The report are complete** remain undetected.
+**meatingg** is marked, but **meeting** misses the first three choices.
+
+The [test](../test/proofreading_quality_test.dart) uses the local checker
+through the Flutter editor with style suggestions off. A hit requires the
+right category and overlap with the marked text. Each passage scores at
+most one hit. Additional flags count against precision. A correction
+counts only when applying one of the first three suggestions produces
+the entire intended sentence, including punctuation. The first example
+uses bold text and an emoji to check UTF-16 offsets. The optional JSON
+report contains the counts, intervals, misses and proposed replacements.
+
+```sh
+export FOLIO_CORE_PATH="$PWD/rust/target/release/libfolio_core.dylib"
+export FOLIO_PROOF_REPORT="$(mktemp -d)/quality.json"
+flutter test --no-pub test/proofreading_quality_test.dart
+```
+
 ## Controller measurements on 27 December 2026
 
 The test edits paragraph 120 of a synthetic report and waits for the correct suggestion for the active word. It times the first notification, then 20 different warm edits. The engine uses release mode, the controller runs under Flutter test on an M4 Max with 128 GB, macOS 27.3. All times are milliseconds.

@@ -135,6 +135,7 @@ ROADMAP §7 asks for the highest-risk dependencies to be evaluated early. "Evalu
 
 | Date | Change |
 |---|---|
+| 2027-01-01 | [Draft spelling and grammar](PROOFING.md#table-cells-headers-and-footers) now covers tables, headers and footers. [Development examples](PROOFING.md#development-examples-on-1-january-2027) track corrections and false alarms for W12.01–04. No acceptance state changed. |
 | 2027-01-01 | [Closed tabs](WORKING_FILES.md#releasing-a-closed-tab) release editor trees and engine sessions. [History storage](PERFORMANCE_BASELINE.md#history-storage) reuses unchanged parts. D09.05–07 have headless evidence. Packaged measurements remain open. |
 | 2026-12-28 | [Picture study](NATIVE_CHECKS_2026-12.md#inline-pictures) moves W08.01 and W08.02 to Native verified. A first-picture recovery fix keeps the document clean after restart. The [recount](status/CORPUS.md#office-created-corpus-real-files) separates eight charts from 48 body pictures. M1 has 89 packaged Mac checks. |
 | 2026-12-28 | [Deck schedule](NATIVE_CHECKS_2026-12.md#table-resizing) moves W07.06 to Native verified. Shared and outer column borders, row heights, numeric insets and preview share a saved grid. The M1 register now has 87 packaged Mac checks. |
