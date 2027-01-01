@@ -292,6 +292,14 @@ Both runs produced byte-identical edited files. The independent readers
 checked all table entries, formulas and cached values. Open XML SDK 3.5.1
 reported zero schema errors for both inputs and both outputs.
 
+A repeat with the `d423fa2` Mac package's Rust library in the test shell
+used the same inputs and produced the same bytes. After three warm pairs,
+20 additional pairs grew RSS from 1,643.59 MiB to 1,669.12 MiB (+1.55%).
+Blank RSS was 398.34 MiB and peak was 1,981.17 MiB. The DOCX and XLSX
+p95 times were 2.22 and 2.42 seconds to open and 1.04 and 1.12 seconds
+to save. Other builds were active. These are repeatability checks.
+The reference Mac and visible UI gates are still open.
+
 | SHA-256 | Digest |
 | --- | --- |
 | December engine | `4591d99b6dc3d6b1af604e72c23b1f674e4e1ebbf4d3967dda07f46a3735a502` |

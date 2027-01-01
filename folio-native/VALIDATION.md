@@ -1,5 +1,33 @@
 # Folio Native validation
 
+## Local checker, connected report and workbook, 2027-01-01 UTC
+
+At `d423fa2` the Mac passed 656 Flutter tests. Three optional measurements
+passed separately. Four live provider tests stayed off. The Rust release
+suite passed 636 tests. All ten optional cases passed separately, including
+2,000 generated cases with seed 20270101 and an unchanged 387-file corpus.
+The first package was signed ad hoc and its extracted ZIP verified.
+An empty temporary profile connected to the bundled Codex App Server
+twice and closed with no server left running. No model request was sent.
+
+- The [connected report](docs/ASSISTANT_REVIEW.md) used a scripted proposal.
+  Review showed the input and calculated changes. After approval, Undo,
+  Redo, restart and file reopen, the source table and exports showed the
+  same variance of 500. A subsequent edit to the live range changed the
+  table to 750 while the approved sentence stayed fixed. Undo restored 500.
+- The [daily report](docs/DAILY_WORKFLOW.md) passed the 12-page and five-sheet
+  checks, including all 24 list markers and 39 formulas. Four Office exports
+  and two SDK-edited copies had zero schema errors. The independent workbook
+  reader warned about the visibility extension and never rewrote the input.
+  Reimporting both edited files passed. No desktop Office comparison ran.
+- With the bundled Rust library in the test shell, the 120-paragraph proofing
+  probe took 462 ms for the first result. Warm p95 was 185 ms for a result
+  and 3.8 ms to prepare a correction. The full and bundled runs scored the
+  same on the [development examples](docs/PROOFING.md#development-examples-on-1-january-2027).
+  They revealed a variable suggestion order for irregular forms.
+  A follow-up sorts that rule's alternatives by verb form and spelling.
+  Tests cover both simple past and participles with a preceding auxiliary.
+
 ## Draft spelling and grammar, 2027-01-01 UTC
 
 All 38 targeted Flutter tests passed on Mac, including six new draft flows.
@@ -19,9 +47,10 @@ D09.05–07. The headless Mac test opened, edited, saved and closed a
 another 20 times for measurement. After warmup, process memory grew 1.03%
 over the measured pairs. The December run had grown 196.71%. Both runs
 produced identical edited files. Two independent readers checked the
-contents and the Open XML SDK found zero schema errors. Memory at rest
-and file open times still exceed the goals in this test environment.
-The packaged app on the reference machine remains unmeasured.
+contents and the Open XML SDK found zero schema errors. Open and save times
+fell within the initial budgets in the test shell. Idle and peak memory
+exceeded the budgets. The packaged app on the reference machine remains
+unmeasured.
 
 - The release Rust run passed 633 tests with ten opt-in cases skipped.
   Two separate opt-in runs checked archive sharing and the 387-file Office

@@ -68,7 +68,11 @@ Folio uses Harper 2.11.0 locally. When its word splitter and spell checker
 disagree on the same token, Folio keeps both choices. A dictionary match
 one edit away can lead the list. For example, **forecast** now appears
 ahead of **for cast**. Explicit compound rules still offer **a lot** for
-**alot**. Folio recognizes workbook addresses through XFD1048576 and
+**alot**. Irregular forms retain all alternatives. Their order is stable
+across launches and a nearby auxiliary verb can promote a participle. For
+example, **goed** offers **went** first in **We goed home** and **gone**
+first in **We have goed home**.
+Folio recognizes workbook addresses through XFD1048576 and
 suppresses false article suggestions on times such as **10 a.m.**
 Short sentence openings such as **These documents was signed** get
 subject and verb agreement suggestions. Ambiguous cases still need review.

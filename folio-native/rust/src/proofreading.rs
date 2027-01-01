@@ -1,6 +1,6 @@
 use harper_core::linting::{Lint, LintGroup, LintKind, Suggestion};
 use harper_core::parsers::PlainEnglish;
-use harper_core::spell::FstDictionary;
+use harper_core::spell::{Dictionary, FstDictionary};
 use harper_core::{Dialect, Document, TokenStringExt};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -200,6 +200,9 @@ fn office_lints(mut groups: BTreeMap<String, Vec<Lint>>, chars: &[char]) -> Vec<
             let Some(word) = chars.get(a..b) else {
                 continue;
             };
+            if rule == "RegularIrregulars" && lint.suggestions.len() > 1 {
+                rank_irregular_forms(&mut lint, &chars[..a]);
+            }
             if rule == "AnA" && is_morning_time(chars, a, b) {
                 continue;
             }
@@ -252,6 +255,67 @@ fn office_lints(mut groups: BTreeMap<String, Vec<Lint>>, chars: &[char]) -> Vec<
     }
     resolved.extend(spelling.into_values());
     resolved
+}
+
+// Harper builds this rule's alternatives from a set. Keep the menu and
+// diagnostic stable across fresh sessions. A nearby auxiliary favors the
+// participle. Preserve every option when the context is ambiguous.
+fn rank_irregular_forms(lint: &mut Lint, before: &[char]) {
+    let preceding = before
+        .iter()
+        .rev()
+        .skip_while(|c| c.is_whitespace())
+        .take_while(|c| c.is_alphabetic() || matches!(c, '\'' | '’'))
+        .take(16)
+        .count();
+    let end = before
+        .iter()
+        .rposition(|c| !c.is_whitespace())
+        .map_or(0, |i| i + 1);
+    let previous = before[end - preceding..end]
+        .iter()
+        .collect::<String>()
+        .to_ascii_lowercase();
+    let perfect = matches!(
+        previous.as_str(),
+        "had"
+            | "has"
+            | "have"
+            | "having"
+            | "been"
+            | "be"
+            | "was"
+            | "were"
+            | "is"
+            | "are"
+            | "am"
+            | "hadn't"
+            | "hasn't"
+            | "haven't"
+    ) || previous.ends_with("'ve")
+        || previous.ends_with("’ve");
+    let dict = FstDictionary::curated();
+    if !lint
+        .suggestions
+        .iter()
+        .all(|s| matches!(s, Suggestion::ReplaceWith(_)))
+    {
+        return;
+    }
+    lint.suggestions.sort_by_cached_key(|s| {
+        let Suggestion::ReplaceWith(word) = s else {
+            unreachable!()
+        };
+        let preferred = dict.get_word_metadata(word).is_some_and(|m| {
+            if perfect {
+                m.is_verb_past_participle_form()
+            } else {
+                m.is_verb_simple_past_form()
+            }
+        });
+        (!preferred, word.clone())
+    });
+    lint.message = "Choose the irregular form that fits this sentence.".to_owned();
 }
 
 fn previous_word(chars: &[char]) -> impl Iterator<Item = char> + '_ {
@@ -439,6 +503,20 @@ mod tests {
             assert!(proposed.is_empty(), "{text} {proposed:?}");
         }
     }
+    #[test]
+    fn irregular_forms_are_stable_and_keep_both_choices() {
+        for (sentence, first, other) in [
+            ("We goed home.", "went", "gone"),
+            ("We have goed home.", "gone", "went"),
+            ("He had goed home.", "gone", "went"),
+            ("They goed home.", "went", "gone"),
+        ] {
+            let found = issues(sentence);
+            let issue = found.iter().find(|v| v["text"] == "goed").unwrap();
+            assert_eq!(issue["suggestions"], json!([first, other]), "{sentence}");
+        }
+    }
+
     #[test]
     fn validates_language_limits_and_dialect() {
         assert!(check(&json!({"text":"Bonjour","language":"fr"})).is_err());
