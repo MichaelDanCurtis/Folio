@@ -1,5 +1,16 @@
 # Folio Native validation
 
+## Draft spelling and grammar, 2027-01-01 UTC
+
+All 38 targeted Flutter tests passed on Mac, including six new draft flows.
+The [draft checks](docs/PROOFING.md#table-cells-headers-and-footers) exercised
+W12.01–04 using the release Rust engine. The test shell verified the
+selected correction before another event, independent draft history, saved
+files and restart. The python-docx reader checked all four files.
+The Open XML SDK found no errors in three files and the original three
+shading errors in a fourth. Protected, author-gated and recording-enabled
+headers offered no writing actions. A packaged desktop run is still open.
+
 ## Repeated file edits and history, 2027-01-01 UTC
 
 The [file runs](docs/PERFORMANCE_BASELINE.md#measured-file-runs) cover

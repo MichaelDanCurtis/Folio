@@ -3,6 +3,7 @@ import 'package:flutter_quill/flutter_quill.dart' as q;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:folio_native/src/document_headers.dart';
 import 'package:folio_native/src/history_commands.dart';
+import 'package:folio_native/src/proofreading.dart';
 
 Map<String, dynamic> doc(String text) => {
   'type': 'doc',
@@ -33,6 +34,60 @@ Map<String, dynamic> data(Map target) => {
 };
 
 void main() {
+  testWidgets(
+    'Locked header drafts cannot send text for checking or offer corrections',
+    (t) async {
+      t.view.physicalSize = const Size(1200, 1000);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final editor = q.QuillController.basic();
+      final proof = ProofreadingController(
+        editor,
+        check: (request) async => fail('Unexpected text check'),
+      );
+      for (final flag in ['protected', 'needsAuthor', 'recordingEnabled']) {
+        await t.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: const [
+              q.FlutterQuillLocalizations.delegate,
+            ],
+            home: Scaffold(
+              body: DocumentHeadersDialog(
+                key: ValueKey(flag),
+                initialSection: 1,
+                proofing: proof,
+                read: (target) async => {
+                  ...data(target),
+                  flag: true,
+                  'document': doc('We recieved a letter.'),
+                },
+                apply: (r) async => fail('Unexpected apply'),
+              ),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        await t.pump(const Duration(milliseconds: 400));
+        expect(find.byKey(const Key('header-error')), findsOneWidget);
+        expect(find.byKey(const Key('draft-next-issue')), findsNothing);
+        expect(
+          t
+              .widget<q.QuillEditor>(find.byType(q.QuillEditor))
+              .controller
+              .readOnly,
+          isTrue,
+        );
+        expect(
+          t.widget<FilledButton>(find.byKey(const Key('header-apply'))).enabled,
+          isFalse,
+        );
+      }
+      await t.pumpWidget(const SizedBox());
+      proof.dispose();
+      editor.dispose();
+    },
+  );
   testWidgets(
     'header draft history, link preview and scope-switch draft choice',
     (t) async {

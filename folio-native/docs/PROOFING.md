@@ -17,6 +17,51 @@ Folio checks the current paragraph first, including when the caret moves into a 
 
 The [packaged Mac test](NATIVE_CHECKS_2026-12.md) exercised the right-click replacement and divider, keyboard history, Ignore once and dictionary changes across a restart. See [AI grammar review](ASSISTANT_REVIEW.md#check-grammar-with-ai) for the separate opt-in workflow.
 
+## Table cells, headers and footers
+
+In an editable table cell, header or footer, right-click an underlined word
+and choose a replacement above the divider. **Shift+F10** opens suggestions
+for the selected word. **F7** also finds a marked passage when the caret is
+on clean text. **Next suggestion** moves forward and wraps to the beginning.
+Use the arrows and Return to choose a correction or Escape to leave it alone.
+
+The count covers the current draft. **Ignore once** applies to that draft.
+**Add to dictionary** updates the shared dictionary immediately. Choose
+**Undo** beside its confirmation to forget the word. Canceling a text edit
+leaves dictionary changes in place. The Writing panel controls the English
+dialect and which local checks are enabled. Open it before starting the edit.
+
+An applied suggestion is one draft Undo. **Cancel** discards the draft.
+**Apply** commits your edits as a single document revision. Linked sections
+follow the selected header or footer, as described in the dialog. A switch
+to another cell retires old suggestions. A protected header, missing review
+author or active change recording blocks edits in the header dialog.
+The document-wide Writing panel and AI grammar action still check body
+text. Open individual cells, headers and footers for these local controls.
+
+### Reproduce the saved file checks
+
+Use a fresh directory and the [test library](../VALIDATION.md).
+The independent Python reader requires python-docx 1.2.0.
+
+```sh
+export FOLIO_CORE_PATH="$PWD/rust/target/release/libfolio_core.dylib"
+export FOLIO_DRAFT_PROOF_OUTPUT="$(mktemp -d)"
+flutter test --no-pub test/draft_proofreading_test.dart
+python3 scripts/verification/verify_draft_proofreading.py "$FOLIO_DRAFT_PROOF_OUTPUT"
+```
+
+The [six draft tests](../test/draft_proofreading_test.dart) use the native
+local checker with the Flutter test shell, isolated storage and simulated
+file panels. They cover mouse-up, preserved bold text after an emoji, the
+menu divider, keyboard activation, a grammar correction, changing cells,
+scrolling, Cancel, history, dictionary Undo and reopening. The independent
+reader checks the four saved DOCX files, including neighboring cells,
+nested tables, section links, affected sections and unrelated ZIP parts.
+The clean 47-row table and two section edits had zero Open XML errors.
+The older merged-table sample kept its [three existing shading
+errors](TABLE_ROW_SPLITTING.md). Word desktop and VoiceOver remain to check.
+
 ## Controller measurements on 27 December 2026
 
 The test edits paragraph 120 of a synthetic report and waits for the correct suggestion for the active word. It times the first notification, then 20 different warm edits. The engine uses release mode, the controller runs under Flutter test on an M4 Max with 128 GB, macOS 27.3. All times are milliseconds.

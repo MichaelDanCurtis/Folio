@@ -4,6 +4,8 @@ import 'document_pictures.dart';
 import 'document_revisions.dart';
 import 'document_styles.dart';
 import 'core.dart';
+import 'proofreading.dart';
+import 'proofreading_actions.dart';
 import 'document_text_style.dart';
 import 'document_paragraph_format.dart';
 import 'document_paragraph_dialog.dart';
@@ -541,6 +543,7 @@ class _RenderSpanTable extends RenderBox
 }
 
 class DocumentTableDialog extends StatefulWidget {
+  final ProofreadingController? proofing;
   final WorkspaceModel? pictureModel;
   final WorkspaceModel? model;
   final Map node;
@@ -549,6 +552,7 @@ class DocumentTableDialog extends StatefulWidget {
   final void Function(LogicalTextEdits?)? onTextEdits;
   final List<q.EmbedBuilder> embedBuilders;
   const DocumentTableDialog({
+    this.proofing,
     this.pictureModel,
     super.key,
     required this.node,
@@ -1050,135 +1054,146 @@ class _DocumentTableDialogState extends State<DocumentTableDialog> {
               ),
             const SizedBox(height: 8),
             Expanded(
-              flex: 4,
-              child: SingleChildScrollView(
-                child: DocumentTableView(
-                  node: node,
-                  pictureModel: widget.pictureModel ?? widget.model,
-                  selection: selection,
-                  onCell: select,
-                  // Accessible activation has no pointer event to refresh
-                  // native modifiers. Range selection is an explicit action.
-                  onAccessibleCell: (r, c) => select(r, c, extend: selectCells),
-                  onExtendCell: (r, c) => select(r, c, extend: true),
-                ),
-              ),
-            ),
-            const Divider(height: 24),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Row ${row + 1}, column ${col + 1}',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ),
-                TextButton(
-                  key: const Key('table-edit-cell'),
-                  onPressed: () {
-                    setState(() {
-                      selectCells = false;
-                      anchorRow = row;
-                      anchorCol = col;
-                    });
-                    focus.requestFocus();
+              child: ProofreadDraft(
+                editorKey: ValueKey('table-rich-editor-$epoch'),
+                source: widget.proofing,
+                tips: tips,
+                controller: editor,
+                focusNode: focus,
+                scrollController: scroll,
+                config: q.QuillEditorConfig(
+                  // Pinned Quill 11.6.0; retain imported numbering in the cell editor.
+                  // ignore: experimental_member_use
+                  customLeadingBlockBuilder: (node, config) {
+                    final label = listLabels[node.documentOffset];
+                    if (label == null) return null;
+                    return SizedBox(
+                      width: config.width,
+                      child: OverflowBox(
+                        fit: OverflowBoxFit.deferToChild,
+                        alignment: AlignmentDirectional.topEnd,
+                        minWidth: 0,
+                        maxWidth: double.infinity,
+                        child: Text(
+                          label,
+                          style: config.style,
+                          maxLines: 1,
+                          softWrap: false,
+                        ),
+                      ),
+                    );
                   },
-                  child: const Text('Edit cell'),
+                  padding: const EdgeInsets.all(12),
+                  customStyles: documentEditorStyles(),
+                  textSpanBuilder: tips.decorate(),
+                  transformLink: (link) => link,
+                  onLaunchUrl: followLink,
+                  customShortcuts: {...documentMarkShortcuts, ...linkShortcuts},
+                  customActions: {
+                    ...documentMarkActions(editor, focus),
+                    ...documentLinkActions(editor, editLink, followLink),
+                  },
+                  embedBuilders: widget.embedBuilders,
                 ),
-              ],
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: DocumentTextToolbar(
-                    controller: editor,
-                    focus: focus,
-                    onLink: editLink,
-                  ),
-                ),
-                TextButton(
-                  key: const Key('table-styles'),
-                  onPressed: widget.model == null || _stylePending
-                      ? null
-                      : editStyles,
-                  child: const Text('Styles…'),
-                ),
-                TextButton.icon(
-                  key: const Key('table-paragraph'),
-                  onPressed: editParagraphFormat,
-                  icon: const Icon(Icons.format_line_spacing, size: 16),
-                  label: const Text('Paragraph…'),
-                ),
-              ],
-            ),
-            Expanded(
-              flex: 3,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border.all(color: const Color(0xffb9c1cc)),
-                ),
-                child: q.QuillEditor.basic(
-                  key: ValueKey('table-rich-editor-$epoch'),
-                  controller: editor,
-                  focusNode: focus,
-                  scrollController: scroll,
-                  config: q.QuillEditorConfig(
-                    // Pinned Quill 11.6.0; retain imported numbering in the cell editor.
-                    // ignore: experimental_member_use
-                    customLeadingBlockBuilder: (node, config) {
-                      final label = listLabels[node.documentOffset];
-                      if (label == null) return null;
-                      return SizedBox(
-                        width: config.width,
-                        child: OverflowBox(
-                          fit: OverflowBoxFit.deferToChild,
-                          alignment: AlignmentDirectional.topEnd,
-                          minWidth: 0,
-                          maxWidth: double.infinity,
+                layout: (field, status) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      flex: 4,
+                      child: SingleChildScrollView(
+                        child: DocumentTableView(
+                          node: node,
+                          pictureModel: widget.pictureModel ?? widget.model,
+                          selection: selection,
+                          onCell: select,
+                          // Accessible activation has no pointer event to refresh
+                          // native modifiers. Range selection is an explicit action.
+                          onAccessibleCell: (r, c) =>
+                              select(r, c, extend: selectCells),
+                          onExtendCell: (r, c) => select(r, c, extend: true),
+                        ),
+                      ),
+                    ),
+                    const Divider(height: 24),
+                    Row(
+                      children: [
+                        Expanded(
                           child: Text(
-                            label,
-                            style: config.style,
-                            maxLines: 1,
-                            softWrap: false,
+                            'Row ${row + 1}, column ${col + 1}',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                         ),
-                      );
-                    },
-                    padding: const EdgeInsets.all(12),
-                    customStyles: documentEditorStyles(),
-                    textSpanBuilder: tips.decorate(),
-                    transformLink: (link) => link,
-                    onLaunchUrl: followLink,
-                    customShortcuts: {
-                      ...documentMarkShortcuts,
-                      ...linkShortcuts,
-                    },
-                    customActions: {
-                      ...documentMarkActions(editor, focus),
-                      ...documentLinkActions(editor, editLink, followLink),
-                    },
-                    embedBuilders: widget.embedBuilders,
-                  ),
+                        TextButton(
+                          key: const Key('table-edit-cell'),
+                          onPressed: () {
+                            setState(() {
+                              selectCells = false;
+                              anchorRow = row;
+                              anchorCol = col;
+                            });
+                            focus.requestFocus();
+                          },
+                          child: const Text('Edit cell'),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DocumentTextToolbar(
+                            controller: editor,
+                            focus: focus,
+                            onLink: editLink,
+                          ),
+                        ),
+                        TextButton(
+                          key: const Key('table-styles'),
+                          onPressed: widget.model == null || _stylePending
+                              ? null
+                              : editStyles,
+                          child: const Text('Styles…'),
+                        ),
+                        TextButton.icon(
+                          key: const Key('table-paragraph'),
+                          onPressed: editParagraphFormat,
+                          icon: const Icon(Icons.format_line_spacing, size: 16),
+                          label: const Text('Paragraph…'),
+                        ),
+                      ],
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border.all(color: const Color(0xffb9c1cc)),
+                        ),
+                        child: field,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        if (status != null) Expanded(child: status),
+                        TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text('Cancel'),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          key: const Key('table-apply'),
+                          onPressed: _applyRequested ? null : _applyTable,
+                          child: Text(
+                            _applyRequested
+                                ? 'Applying style…'
+                                : 'Apply changes',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Cancel'),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  key: const Key('table-apply'),
-                  onPressed: _applyRequested ? null : _applyTable,
-                  child: Text(
-                    _applyRequested ? 'Applying style…' : 'Apply changes',
-                  ),
-                ),
-              ],
             ),
           ],
         ),

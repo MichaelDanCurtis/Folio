@@ -71,6 +71,7 @@ import 'src/assistant_ui.dart';
 import 'src/assistant_review.dart';
 import 'src/workbook_block.dart';
 import 'src/proofreading.dart';
+import 'src/proofreading_actions.dart';
 import 'src/writing_panel.dart';
 import 'src/search.dart';
 import 'src/search_panel.dart';
@@ -949,38 +950,10 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
         spreadsheet ||
         editor.readOnly ||
         _leavingWorkspace ||
-        _applying ||
-        !proofreading.isCurrent() ||
-        !proofreading.issues.any(
-          (current) =>
-              current.key == issue.key &&
-              current.suggestions.contains(replacement),
-        )) {
+        _applying) {
       throw StateError('The passage changed. Wait for the new writing check.');
     }
-    final document = applyWritingEdits(editor, [
-      {
-        'start': issue.start,
-        'end': issue.end,
-        'expectedText': issue.text,
-        'replacement': replacement,
-      },
-    ]);
-    final journal = _exactDocumentEdits(document, [
-      {'start': issue.start, 'end': issue.end, 'text': replacement},
-    ]);
-    // Publish a single local edit before the first await. Otherwise Save,
-    // Undo or a keystroke just after mouse-up can pass the correction in
-    // the engine queue. The verified copy supplies the original run styles.
-    final end = issue.start + replacement.length;
-    final fragment = documentToDelta(document).slice(issue.start, end);
-    final edit = (Delta()..retain(issue.start)).concat(fragment)
-      ..delete(issue.end - issue.start);
-    final caret = TextSelection.collapsed(offset: end);
-    DocumentEditCapture.apply(editor, journal, () {
-      editor.compose(edit, caret, q.ChangeSource.local);
-      editor.updateSelection(caret, q.ChangeSource.local);
-    });
+    applyLocalCorrection(proofreading, issue, replacement);
     await _documentPending;
     await _historyPending;
   }
@@ -3972,6 +3945,7 @@ class WorkspaceScreenState extends State<WorkspaceScreen> {
       barrierDismissible: false,
       builder: (_) => DocumentHeadersDialog(
         model: model,
+        proofing: proofreading,
         body: model.workspace['document'] as Map,
         initialSection: pageSectionAtSelection(
           model.workspace['document'] as Map,

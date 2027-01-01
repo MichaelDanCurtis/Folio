@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'document_page_numbers.dart';
 import 'core.dart';
+import 'proofreading.dart';
+import 'proofreading_actions.dart';
 import 'document_pictures.dart';
 import 'document_fields.dart';
 import 'package:flutter/material.dart';
@@ -19,6 +21,7 @@ import 'history_commands.dart';
 
 class DocumentHeadersDialog extends StatefulWidget {
   final int initialSection;
+  final ProofreadingController? proofing;
   final WorkspaceModel? model;
   final Map? body;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>) read;
@@ -26,6 +29,7 @@ class DocumentHeadersDialog extends StatefulWidget {
   const DocumentHeadersDialog({
     super.key,
     required this.initialSection,
+    this.proofing,
     this.model,
     this.body,
     required this.read,
@@ -341,6 +345,41 @@ class _DocumentHeadersState extends State<DocumentHeadersDialog> {
     final inactive =
         (variant == 'first' && !first) || (variant == 'even' && !even);
     final short = MediaQuery.sizeOf(context).height < 760;
+    List<Widget> footer(Widget? status) => [
+      if (busy) const LinearProgressIndicator(),
+      if (blocked != null || error != null)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(
+            error ?? blocked!,
+            key: const Key('header-error'),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ),
+      const SizedBox(height: 10),
+      const Text(
+        'Headers and footers are saved in the Word file. The document editor still uses a continuous view.',
+        style: TextStyle(fontSize: 12),
+      ),
+      const SizedBox(height: 10),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          if (status != null) Expanded(child: status),
+          TextButton(
+            key: const Key('header-cancel'),
+            onPressed: busy ? null : () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          const SizedBox(width: 10),
+          FilledButton(
+            key: const Key('header-apply'),
+            onPressed: canEdit && dirty ? () => apply() : null,
+            child: const Text('Apply'),
+          ),
+        ],
+      ),
+    ];
     return Dialog(
       insetPadding: short
           ? const EdgeInsets.symmetric(horizontal: 24, vertical: 12)
@@ -536,94 +575,78 @@ class _DocumentHeadersState extends State<DocumentHeadersDialog> {
                   ),
                   const Divider(),
                   Expanded(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        border: Border.all(color: const Color(0xffb9c1cc)),
+                    child: ProofreadDraft(
+                      editorKey: ValueKey(active),
+                      source: blocked == null ? widget.proofing : null,
+                      tips: tips,
+                      controller: active.editor,
+                      focusNode: focus,
+                      scrollController: scroll,
+                      config: q.QuillEditorConfig(
+                        padding: const EdgeInsets.all(18),
+                        customStyles: documentEditorStyles(),
+                        textSpanBuilder: tips.decorate(),
+                        transformLink: (link) => link,
+                        onLaunchUrl: followLink,
+                        customShortcuts: {
+                          ...documentMarkShortcuts,
+                          ...linkShortcuts,
+                        },
+                        customActions: {
+                          ...documentMarkActions(active.editor, focus),
+                          ...documentLinkActions(
+                            active.editor,
+                            editLink,
+                            followLink,
+                          ),
+                        },
+                        embedBuilders: [
+                          const PageFieldEmbedBuilder(),
+                          DocumentPictureBuilder(model: widget.model),
+                          FolioEmbedBuilder(
+                            pictureModel: widget.model,
+                            proofing: blocked == null ? widget.proofing : null,
+                          ),
+                        ],
+                        // ignore: experimental_member_use
+                        customLeadingBlockBuilder: (node, config) {
+                          final label = labels[node.documentOffset];
+                          return label == null
+                              ? null
+                              : SizedBox(
+                                  width: config.width,
+                                  child: Text(
+                                    label,
+                                    style: config.style,
+                                    textAlign: TextAlign.end,
+                                  ),
+                                );
+                        },
                       ),
-                      child: q.QuillEditor.basic(
-                        key: ValueKey(active),
-                        controller: active.editor,
-                        focusNode: focus,
-                        scrollController: scroll,
-                        config: q.QuillEditorConfig(
-                          padding: const EdgeInsets.all(18),
-                          customStyles: documentEditorStyles(),
-                          textSpanBuilder: tips.decorate(),
-                          transformLink: (link) => link,
-                          onLaunchUrl: followLink,
-                          customShortcuts: {
-                            ...documentMarkShortcuts,
-                            ...linkShortcuts,
-                          },
-                          customActions: {
-                            ...documentMarkActions(active.editor, focus),
-                            ...documentLinkActions(
-                              active.editor,
-                              editLink,
-                              followLink,
+                      layout: (field, status) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                border: Border.all(
+                                  color: const Color(0xffb9c1cc),
+                                ),
+                              ),
+                              child: field,
                             ),
-                          },
-                          embedBuilders: [
-                            const PageFieldEmbedBuilder(),
-                            DocumentPictureBuilder(model: widget.model),
-                            FolioEmbedBuilder(pictureModel: widget.model),
-                          ],
-                          // ignore: experimental_member_use
-                          customLeadingBlockBuilder: (node, config) {
-                            final label = labels[node.documentOffset];
-                            return label == null
-                                ? null
-                                : SizedBox(
-                                    width: config.width,
-                                    child: Text(
-                                      label,
-                                      style: config.style,
-                                      textAlign: TextAlign.end,
-                                    ),
-                                  );
-                          },
-                        ),
+                          ),
+                          ...footer(status),
+                        ],
                       ),
                     ),
                   ),
                 ],
-              ] else
+              ] else ...[
                 const Spacer(),
-              if (busy) const LinearProgressIndicator(),
-              if (blocked != null || error != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text(
-                    error ?? blocked!,
-                    key: const Key('header-error'),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 10),
-              const Text(
-                'Headers and footers are saved in the Word file. The document editor still uses a continuous view.',
-                style: TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    key: const Key('header-cancel'),
-                    onPressed: busy ? null : () => Navigator.pop(context),
-                    child: const Text('Cancel'),
-                  ),
-                  const SizedBox(width: 10),
-                  FilledButton(
-                    key: const Key('header-apply'),
-                    onPressed: canEdit && dirty ? () => apply() : null,
-                    child: const Text('Apply'),
-                  ),
-                ],
-              ),
+                ...footer(null),
+              ],
             ],
           ),
         ),

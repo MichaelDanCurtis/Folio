@@ -122,8 +122,19 @@ class ProofreadingController extends ChangeNotifier {
 
   Future<void> forget(String word) => settings.update(forget: word);
 
-  bool includes(WritingIssue issue) =>
-      isCurrent() && issues.any((candidate) => candidate.key == issue.key);
+  // A recheck may create equivalent diagnostics. Revalidate the target
+  // and the chosen suggestion against this editor's current result.
+  bool includes(WritingIssue issue, {String? replacement}) =>
+      !_disposed &&
+      enabled &&
+      isCurrent() &&
+      issues.any(
+        (candidate) =>
+            candidate.key == issue.key &&
+            candidate.category == issue.category &&
+            (replacement == null ||
+                candidate.suggestions.contains(replacement)),
+      );
 
   WritingIssue? atSelection(
     TextSelection selection, {

@@ -46,6 +46,7 @@ import 'document_list_rules.dart';
 import 'core.dart';
 import 'workbook_block.dart';
 import 'proofreading.dart';
+import 'proofreading_actions.dart';
 import 'search.dart';
 
 /// Command/Ctrl with + and − zoom the document (W17.02).
@@ -83,10 +84,6 @@ const documentZoomShortcuts = <ShortcutActivator, Intent>{
   SingleActivator(LogicalKeyboardKey.numpadSubtract, control: true):
       ZoomDocumentIntent(false),
 };
-
-class _ShowCorrections extends Intent {
-  const _ShowCorrections();
-}
 
 class UndoWorkspace extends Intent {
   final bool redo;
@@ -845,7 +842,11 @@ class DocumentViewState extends State<DocumentView> {
       start - cellStart,
       (end - cellStart).clamp(0, cellEnd),
     );
-    await FolioEmbedBuilder(model: model, onOpen: onOpenSource).editTableAt(
+    await FolioEmbedBuilder(
+      model: model,
+      onOpen: onOpenSource,
+      proofing: proofreading,
+    ).editTableAt(
       context,
       controller,
       selected.start,
@@ -895,40 +896,13 @@ class DocumentViewState extends State<DocumentView> {
     final overlay =
         Overlay.of(context).context.findRenderObject()! as RenderBox;
     final anchor = render.localToGlobal(rect.bottomLeft, ancestor: overlay);
-    final index = await showMenu<int>(
-      context: context,
-      popUpAnimationStyle: AnimationStyle.noAnimation,
-      requestFocus: true,
-      semanticLabel: 'Corrections for ${issue.text}',
-      position: RelativeRect.fromRect(
-        anchor & Size.zero,
-        Offset.zero & overlay.size,
-      ),
-      items: [
-        PopupMenuItem<int>(
-          enabled: false,
-          child: Text(
-            issue.text,
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-        ),
-        for (final (i, suggestion) in issue.suggestions.indexed)
-          PopupMenuItem<int>(
-            key: Key('keyboard-correction-$i'),
-            value: i,
-            child: Text(
-              suggestion.isEmpty ? 'Remove ${issue.text}' : suggestion,
-              semanticsLabel: suggestion.isEmpty
-                  ? 'Remove ${issue.text}'
-                  : 'Replace ${issue.text} with $suggestion',
-            ),
-          ),
-        const PopupMenuDivider(),
-        const PopupMenuItem<int>(value: -1, child: Text('Ignore once')),
-        if (issue.category == 'spelling' && widget.onLearnWord != null)
-          const PopupMenuItem<int>(value: -2, child: Text('Add to dictionary')),
-        const PopupMenuItem<int>(value: -3, child: Text('Spelling & grammar')),
-      ],
+    final index = await correctionMenu(
+      context,
+      issue,
+      anchor,
+      overlay,
+      allowLearn: widget.onLearnWord != null,
+      allowReview: true,
     );
     if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
     if (_focus.canRequestFocus) _focus.requestFocus();
@@ -947,36 +921,16 @@ class DocumentViewState extends State<DocumentView> {
 
   Widget _contextMenu(BuildContext context, q.QuillRawEditorState raw) {
     final selection = controller.selection;
-    final issue = proofreading?.atSelection(selection);
-    final suggestions = <ContextMenuButtonItem>[
-      if (issue != null) ...[
-        for (final replacement in issue.suggestions.take(4))
-          ContextMenuButtonItem(
-            label: replacement.isEmpty ? 'Remove ${issue.text}' : replacement,
-            onPressed: () {
-              raw.hideToolbar();
-              onWritingFix?.call(issue, replacement);
-            },
-          ),
-        ContextMenuButtonItem(
-          label: 'Ignore once',
-          onPressed: () {
-            raw.hideToolbar();
-            if (proofreading?.includes(issue) == true) {
-              proofreading?.ignore(issue);
-            }
-          },
-        ),
-        if (issue.category == 'spelling' && widget.onLearnWord != null)
-          ContextMenuButtonItem(
-            label: 'Add to dictionary',
-            onPressed: () {
-              raw.hideToolbar();
-              widget.onLearnWord!(issue);
-            },
-          ),
-      ],
-    ];
+    final proof = proofreading;
+    final suggestions = proof == null
+        ? <ContextMenuButtonItem>[]
+        : correctionButtons(
+            raw,
+            proof,
+            onFix: (issue, replacement) =>
+                onWritingFix?.call(issue, replacement),
+            onLearn: widget.onLearnWord,
+          );
     ContextMenuButtonItem action(String label, String name) =>
         ContextMenuButtonItem(
           label: label,
@@ -1045,35 +999,7 @@ class DocumentViewState extends State<DocumentView> {
       action('Ask assistant', 'ask'),
       action('Use workbook data', 'workbook'),
     ];
-    return AdaptiveTextSelectionToolbar(
-      anchors: raw.contextMenuAnchors,
-      children: [
-        // Quill dismisses its overlay on a desktop outside pointer-down.
-        // Its menu buttons must belong to the same tap region as the editor
-        // so mouse-up can activate the suggestion before the menu is removed.
-        for (final button in AdaptiveTextSelectionToolbar.getAdaptiveButtons(
-          context,
-          suggestions,
-        ))
-          TextFieldTapRegion(child: button),
-        if (suggestions.isNotEmpty)
-          const TextFieldTapRegion(
-            child: Divider(
-              key: Key('proofreading-menu-divider'),
-              height: 13,
-              thickness: 1,
-              indent: 4,
-              endIndent: 4,
-              color: Color(0xffc5cbd3),
-            ),
-          ),
-        for (final button in AdaptiveTextSelectionToolbar.getAdaptiveButtons(
-          context,
-          actions,
-        ))
-          TextFieldTapRegion(child: button),
-      ],
-    );
+    return writingToolbar(context, raw, suggestions, actions);
   }
 
   void insertTable() {
@@ -1475,21 +1401,14 @@ class DocumentViewState extends State<DocumentView> {
                   const NoteEmbedBuilder(),
                   FolioEmbedBuilder(
                     model: model,
+                    proofing: proofreading,
                     onOpen: onOpenSource,
                     onFollow: followLink,
                     tips: _tips,
                   ),
                 ],
                 customShortcuts: {
-                  const SingleActivator(
-                    LogicalKeyboardKey.f7,
-                    includeRepeats: false,
-                  ): const _ShowCorrections(),
-                  const SingleActivator(
-                    LogicalKeyboardKey.f10,
-                    shift: true,
-                    includeRepeats: false,
-                  ): const _ShowCorrections(),
+                  ...correctionShortcuts,
                   ...searchShortcuts,
                   ...bookmarkShortcuts,
                   ...documentMarkShortcuts,
@@ -1507,7 +1426,7 @@ class DocumentViewState extends State<DocumentView> {
                   ),
                 },
                 customActions: {
-                  _ShowCorrections: CallbackAction<_ShowCorrections>(
+                  ShowCorrections: CallbackAction<ShowCorrections>(
                     onInvoke: (_) {
                       unawaited(_showCorrections());
                       return null;
@@ -1556,7 +1475,9 @@ class FolioEmbedBuilder extends q.EmbedBuilder {
   final DocumentLinkTips? tips;
   // A header draft can read media without gaining access to body commands.
   final WorkspaceModel? pictureModel;
+  final ProofreadingController? proofing;
   FolioEmbedBuilder({
+    this.proofing,
     this.model,
     this.pictureModel,
     this.onOpen,
@@ -1701,6 +1622,7 @@ class FolioEmbedBuilder extends q.EmbedBuilder {
       context: context,
       builder: (_) => DocumentTableDialog(
         node: original,
+        proofing: proofing,
         model: model,
         row: row,
         col: col,

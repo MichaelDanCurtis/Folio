@@ -6,6 +6,7 @@ import 'package:flutter_quill/flutter_quill.dart' as q;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:folio_native/src/document_codec.dart';
 import 'package:folio_native/src/proofreading.dart';
+import 'package:folio_native/src/proofreading_actions.dart';
 
 q.QuillController editorFor(String text) => q.QuillController(
   document: q.Document()..insert(0, text),
@@ -31,6 +32,41 @@ Map<String, dynamic> resultFor(String text) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'A correction requires a current matching suggestion in an editable draft',
+    () async {
+      final editor = editorFor('We recieved a letter.');
+      addTearDown(editor.dispose);
+      final proof = ProofreadingController(
+        editor,
+        check: (request) async => resultFor(request['text']),
+      );
+      addTearDown(proof.dispose);
+      await proof.checkNow();
+      final issue = proof.issues.single;
+      void correct() => applyLocalCorrection(proof, issue, 'received');
+      editor.readOnly = true;
+      expect(correct, throwsStateError);
+      editor.readOnly = false;
+      expect(
+        () => applyLocalCorrection(proof, issue, 'rejected'),
+        throwsStateError,
+      );
+      editor.replaceText(0, 2, 'You', null);
+      expect(correct, throwsStateError);
+      await proof.checkNow();
+      expect(correct, throwsStateError);
+      expect(editor.document.toPlainText(), 'You recieved a letter.\n');
+      final current = proof.issues.single;
+      applyLocalCorrection(proof, current, 'received');
+      expect(editor.document.toPlainText(), 'You received a letter.\n');
+      expect(correct, throwsStateError);
+      editor.undo();
+      await proof.checkNow();
+      expect(editor.document.toPlainText(), 'You recieved a letter.\n');
+      expect(proof.includes(current, replacement: 'received'), isTrue);
+    },
+  );
   test('unchanged styled words survive a wider grammar correction', () {
     final editor = editorFor('This is an letter.');
     addTearDown(editor.dispose);
