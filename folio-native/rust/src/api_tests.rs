@@ -88,3 +88,44 @@ fn sessions_are_independent_engines_and_close_cleanly() {
     call(json!({"session":a,"op":"closeSession"}));
     call(json!({"session":b,"op":"closeSession"}));
 }
+
+#[test]
+fn first_tab_is_released_and_cannot_be_used_as_a_transfer_destination() {
+    fn invoke(r: Value) -> Value {
+        serde_json::from_str(&crate::api::dispatch(r.to_string())).unwrap()
+    }
+
+    let other = "api-close-main-other";
+    let default = invoke(json!({"op":"new","blank":true}));
+    let original = default["value"]["workspace"]["id"].clone();
+    invoke(json!({"op":"title","title":"Closed budget"}));
+    invoke(json!({"op":"new","session":other,"blank":true}));
+    invoke(json!({"op":"title","session":other,"title":"Keep me"}));
+    let old = invoke(json!({"session":other,"op":"get"}))["value"].clone();
+
+    for _ in 0..2 {
+        assert_eq!(
+            invoke(json!({"op":"closeSession"}))["value"]["closed"],
+            true
+        );
+    }
+    let bad = invoke(json!({"op":"proofread"}));
+    assert_eq!(bad["error"], "Text is required");
+    let stale = invoke(
+        json!({"session":other,"op":"transferSheet","targetSession":null,
+        "mode":"copy","sheetId":old["workspace"]["sheets"][0]["id"],"preview":true}),
+    );
+    assert!(
+        stale["error"].as_str().unwrap().contains("closed"),
+        "{stale}"
+    );
+    assert_eq!(invoke(json!({"session":other,"op":"get"}))["value"], old);
+
+    let next = invoke(json!({"op":"get"}));
+    assert_eq!(next["ok"], true);
+    assert_ne!(next["value"]["workspace"]["title"], "Closed budget");
+    assert_ne!(next["value"]["workspace"]["id"], original);
+    assert_eq!(next["value"]["canUndo"], false);
+    invoke(json!({"op":"closeSession","session":other}));
+    invoke(json!({"op":"closeSession"}));
+}

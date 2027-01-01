@@ -11,7 +11,7 @@ fn package(body: &str) -> Package {
         format!("<q:document xmlns:q=\"{W}\"><q:body>{body}<q:sectPr/></q:body></q:document>"),
     );
     p.entries
-        .insert("word/media/retained.bin".into(), vec![9, 8, 7, 6]);
+        .insert("word/media/retained.bin".into(), vec![9, 8, 7, 6].into());
     p.original = p.bytes().unwrap();
     p
 }

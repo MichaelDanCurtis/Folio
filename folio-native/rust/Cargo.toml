@@ -5,6 +5,7 @@ edition = "2021"
 [lib]
 crate-type = ["cdylib", "staticlib", "rlib"]
 [dependencies]
+bytes = "=1.12.1"
 sha2 = "=0.10.9"
 chrono = "=0.4.45"
 harper-core = { version = "=2.11.0", default-features = false, features = ["concurrent"] }

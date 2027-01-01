@@ -25,7 +25,7 @@ fn package(content: &str) -> Package {
         format!("<w:document xmlns:w=\"{W}\"><w:body>{content}<w:sectPr/></w:body></w:document>"),
     );
     p.entries
-        .insert("word/media/preserved.bin".into(), vec![1, 2, 3, 4]);
+        .insert("word/media/preserved.bin".into(), vec![1, 2, 3, 4].into());
     p.original = p.bytes().unwrap();
     p
 }

@@ -55,6 +55,7 @@ impl Core {
             .expect("checked transfer undo step");
         staged.history = std::mem::take(&mut self.history);
         staged.history.record(step);
+        staged.release_unused_packages();
         *self = staged;
     }
 
@@ -123,7 +124,7 @@ impl Core {
         let mut result = json!({"plan":summary,"sheetId":sheet_id,"target":received});
         if moving {
             let mut sending = self.transfer_stage();
-            sending.dispatch(json!({"op":"structure","action":"delete",
+            sending.dispatch_pending(json!({"op":"structure","action":"delete",
                 "sheetId":r["sheetId"],"baseRevision":self.workspace["revision"]}))?;
             if let Some(id) = sending.workspace["officeWorkbook"]["packageId"].as_str() {
                 if self.workspace["officeWorkbook"]["packageId"] == id {
@@ -156,7 +157,7 @@ impl Core {
         // If interrupted, recovery may show two copies, never neither.
         if let Some(path) = r.get("targetRecovery") {
             receiving
-                .dispatch(json!({"op":"save","path":path}))
+                .dispatch_pending(json!({"op":"save","path":path}))
                 .map_err(|e| {
                     format!("Could not save destination recovery. Neither workbook changed. {e}")
                 })?;

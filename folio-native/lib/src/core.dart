@@ -16,6 +16,7 @@ class CoreBridge {
   final String? session;
   CoreBridge({this.session});
   Future<void> _tail = Future.value();
+  Future<void>? _closing;
   static Future<void> initialize() async {
     final contents = File(Platform.resolvedExecutable).parent.parent.path;
     final candidates = [
@@ -39,6 +40,9 @@ class CoreBridge {
   /// Keep reads, saves and later edits outside the complete prepare/measure/
   /// commit sequence. A failed measurement never publishes half an edit.
   Future<T> transaction<T>(Future<T> Function(CoreCall dispatch) action) {
+    if (_closing != null) {
+      return Future.error(StateError('This file has closed.'));
+    }
     final complete = Completer<T>();
     _tail = _tail.then((_) async {
       try {
@@ -50,11 +54,12 @@ class CoreBridge {
     return complete.future;
   }
 
-  /// Releases this bridge's engine session.
-  Future<void> close() async {
-    if (session == null) return;
-    await call({'op': 'closeSession'});
-  }
+  /// Finish already queued actions, then release the session exactly once.
+  /// A late callback from this tab must never reopen a session or act on a
+  /// different file that has since taken the default slot.
+  Future<void> close() => _closing ??= transaction((dispatch) async {
+    await dispatch({'op': 'closeSession'});
+  });
 
   Future<Map<String, dynamic>> _dispatch(Map<String, dynamic> request) async {
     final result =
@@ -610,6 +615,18 @@ class WorkspaceModel extends ChangeNotifier {
 
   Future<void> saveCopy(String path) async {
     await core.call({'op': 'save', 'path': path});
+  }
+
+  /// Only after the tab has committed its close and left the widget tree.
+  /// FolioApp holds the first model for the app lifetime, even if the user
+  /// closes that tab. Drop its last decoded workbook and document as well.
+  Future<void> releaseClosedTab() async {
+    dispose();
+    try {
+      await core.close();
+    } finally {
+      snapshot = {};
+    }
   }
 
   @override

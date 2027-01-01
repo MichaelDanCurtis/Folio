@@ -3,10 +3,10 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, OnceLock};
-static CORE: OnceLock<Arc<Mutex<Core>>> = OnceLock::new();
-/// Other open files (D01.07): each tab's engine, by the `session` its
-/// requests carry. Requests without one use the first engine.
-static SESSIONS: OnceLock<Mutex<HashMap<String, Arc<Mutex<Core>>>>> = OnceLock::new();
+// None is the first tab. Like every named tab it can be released while
+// other tabs remain open. A missing key must never resolve in a transfer.
+type Sessions = HashMap<Option<String>, Arc<Mutex<Core>>>;
+static SESSIONS: OnceLock<Mutex<Sessions>> = OnceLock::new();
 
 /// Read only the envelope on ordinary requests. A transfer must resolve two
 /// existing sessions without ever opening a replacement for a closed file.
@@ -14,10 +14,6 @@ static SESSIONS: OnceLock<Mutex<HashMap<String, Arc<Mutex<Core>>>>> = OnceLock::
 struct Envelope {
     session: Option<String>,
     op: Option<String>,
-}
-
-fn main_core() -> &'static Arc<Mutex<Core>> {
-    CORE.get_or_init(|| Arc::new(Mutex::new(Core::new())))
 }
 
 // flutter_rust_bridge runs this on its worker pool. No calculation or file IO on Flutter's UI thread.
@@ -28,9 +24,16 @@ pub fn dispatch(request: String) -> String {
             .unwrap_or_else(|_| Err(INTERNAL_ERROR.into()));
         return response(result);
     }
-    let Some(session) = envelope.session else {
-        return dispatch_on(main_core(), &request);
-    };
+    if envelope.op.as_deref() == Some("proofread") {
+        // Proofing outlives individual editors. A background check must
+        // neither open a workspace nor bring back a previously closed one.
+        return response(
+            serde_json::from_str(&request)
+                .map_err(|e| e.to_string())
+                .and_then(|r| check_writing(&r)),
+        );
+    }
+    let session = envelope.session;
     let closing = envelope.op.as_deref() == Some("closeSession");
     let sessions = SESSIONS.get_or_init(|| Mutex::new(HashMap::new()));
     let mut map = sessions.lock().unwrap_or_else(|p| p.into_inner());
@@ -47,7 +50,10 @@ pub fn dispatch(request: String) -> String {
         }
         return json!({"ok":true,"value":{"closed":true}}).to_string();
     }
-    if map.len() >= 64 && !map.contains_key(&session) {
+    if session.is_some()
+        && map.len() >= 64 + usize::from(map.contains_key(&None))
+        && !map.contains_key(&session)
+    {
         return json!({"ok":false,"error":"Too many files are open. Close one first."}).to_string();
     }
     let core = map
@@ -71,15 +77,12 @@ fn transfer(request: &str, source: Option<String>) -> Result<Value, String> {
     }
     let sessions = SESSIONS.get_or_init(|| Mutex::new(HashMap::new()));
     let resolve = |key: &Option<String>| -> Result<Arc<Mutex<Core>>, String> {
-        match key {
-            None => CORE.get().cloned(),
-            Some(key) => sessions
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .get(key)
-                .cloned(),
-        }
-        .ok_or_else(|| "A workbook has closed. Choose the destination again.".to_string())
+        sessions
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(key)
+            .cloned()
+            .ok_or_else(|| "A workbook has closed. Choose the destination again.".to_string())
     };
     let forward = source < target;
     let (a, b) = if forward {
@@ -123,8 +126,7 @@ pub(crate) fn dispatch_on(core: &Mutex<Core>, request: &str) -> String {
         // Proofreading has its own lock; typing, saving and calculation need not
         // wait for language analysis. The bridge executes this off the UI thread.
         if r["op"] == "proofread" {
-            return catch_unwind(|| crate::proofreading::check(&r))
-                .unwrap_or_else(|_| Err(INTERNAL_ERROR.into()));
+            return check_writing(&r);
         }
         // A panic while the lock was held poisons it; the recovery below has
         // already restored a consistent engine, so keep using it.
@@ -138,6 +140,10 @@ pub(crate) fn dispatch_on(core: &Mutex<Core>, request: &str) -> String {
         }
     })();
     response(result)
+}
+
+fn check_writing(r: &Value) -> Result<Value, String> {
+    catch_unwind(|| crate::proofreading::check(r)).unwrap_or_else(|_| Err(INTERNAL_ERROR.into()))
 }
 
 fn response(result: Result<Value, String>) -> String {

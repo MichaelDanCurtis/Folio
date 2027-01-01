@@ -429,7 +429,7 @@ pub fn add(pkg: &mut Package, bytes: &[u8]) -> Result<(String, String), String> 
         };
         pkg.set("[Content_Types].xml", append(types, root, &record)?);
     }
-    pkg.entries.insert(part.clone(), bytes.to_vec());
+    pkg.entries.insert(part.clone(), bytes.to_vec().into());
     let output = pkg.bytes()?;
     if output.len() > crate::office::MAX_PACKAGE {
         return Err("This picture would put the Word file over the 32 MB limit.".into());

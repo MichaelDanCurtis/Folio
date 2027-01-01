@@ -153,3 +153,150 @@ markers. Timing comparisons appear only with at least 30 launches or 1,000
 samples of that action. D09.02 also needs a documented cold-start protocol
 on the 16 GiB Apple silicon reference. D09.03 requires the complete menu.
 Post-edit RSS alone cannot establish idle, peak or retained memory budgets.
+
+## History storage
+
+December 28, 2026 UTC. The [package history test](../rust/src/workspace/package_history_tests.rs)
+adds an 8 MiB opaque part to a workbook, renames a sheet 20 times, undoes all
+20 changes, then starts a different branch. It counts unique buffers for that
+part across all reachable package versions. A full compressed ZIP can still be
+needed for each version, and a changed part needs its own bytes.
+
+| Stage | Versions reachable | Before sharing | With sharing |
+| --- | ---: | ---: | ---: |
+| 20 renames | 21 | 168 MiB | 8 MiB |
+| Undo 20 times | 21 | 168 MiB | 8 MiB |
+| New edit after Undo | 1 | 8 MiB | 8 MiB |
+
+The initial comparison already included [history cleanup](DOCUMENT_HISTORY_INPUT.md#office-files-and-history-memory).
+These are live buffer sizes for a single part. The reduction does not apply
+to every file or to total app RSS. The 387-file compatibility report had
+identical results before and after this change when import timings were
+removed. Of those, 376 completed stable round trips and 11 were refused.
+
+```sh
+cargo +1.98.1 test --locked --release --manifest-path rust/Cargo.toml --lib \
+  repeated_package_history_retention -- --ignored --nocapture
+```
+
+## Opening and saving the standard files
+
+The [file generator](../scripts/verification/create_file_workload.py) creates
+two synthetic Office files in a fresh directory. Both use fixed ZIP member
+times. The test copies each file into a disposable folder for each edit.
+
+| Input | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Report.docx | 4,808 | `33dfbf148a468734b7a59fa9cb013ca66ae58b7cd99106927f06b373702ca808` |
+| Budget.xlsx | 811,676 | `954f60604559e95a13d12d9d07d1952ebc5da30c54aca0fe4cef6f057ee6f434` |
+
+Each report page contains a numbered heading, two short paragraphs and
+one fixed-width table of five rows and three columns. The workbook has
+20 sheets, each with 2,500 input numbers in A and a dependent formula
+in B on every row. It contains 100,000 populated cells and 50,000 formulas.
+The operations prepend `Checked. ` to the first heading and change Sheet 1
+A1 from 1 to 4,001. B1 must recalculate from 2 to 8,002.
+
+The [headless desktop test](../test/file_workload_test.dart) starts with
+a blank tab and measures Open in New Tab, edit and flush, Save, then Close
+Tab, separately for the two formats. The clock runs from command invocation
+through settled Flutter test frames. It includes recovery, hashing and file
+I/O. File preparation, independent checks and the final reopen are outside
+the measured intervals. Both files must save to consistent bytes on every
+cycle. Each original and edited report must lay out in 50 pages, with the
+expected heading and a table on each page.
+
+The first three pairs warm the process. Results use nearest-rank percentiles
+over the following 20 pairs. The memory sample for each pair is taken with
+only the blank tab open, after 250 ms of real time and settled test frames.
+Retained change compares the last sample with the last warm sample. Peak is
+the high-water mark for the complete test process through the last pair.
+The benchmark neither forces garbage collection nor disables accessibility.
+
+### Reproduce the file checks
+
+Run from `folio-native` on a quiet Mac. Use a fresh output directory every
+time. The independent reader used python-docx 1.2.0 and openpyxl 3.1.5.
+
+```sh
+cargo +1.98.1 build --locked --release --manifest-path rust/Cargo.toml
+flutter pub get --enforce-lockfile
+run=$(mktemp -d "$PWD/build/file-check.XXXXXX")
+python3 scripts/verification/create_file_workload.py "$run/inputs"
+FOLIO_CORE_PATH="$PWD/rust/target/release/libfolio_core.dylib" \
+  FOLIO_FILE_WORKLOAD="$run/inputs" FOLIO_FILE_RESULTS="$run/results" \
+  flutter test --no-pub -r expanded test/file_workload_test.dart
+python3 scripts/verification/test_file_workload.py
+python3 scripts/verification/verify_file_workload.py "$run/inputs" "$run/results"
+```
+
+The reader checks order, sample count, original and saved digests, positive
+finite timings, and the final successful reopen before reporting results.
+It compares all 150 paragraphs, table data, page breaks, sheet names,
+values, formulas and cached results. It does not run Word or Excel.
+`FOLIO_FILE_WARMUP` and `FOLIO_FILE_CYCLES` can be reduced for development.
+Short runs are labeled separately.
+
+### Why closed tabs accumulated
+
+With the accessibility tree enabled, the Flutter 3.44.7 Material slider’s
+overlay retained an editor through a traversal identifier even after the
+screen unmounted. After opening and closing four files, a Dart allocation
+profile following collection showed five workspace models and five editor
+screens. Removing that overlay in a diagnostic run left one of each.
+The [inline slider](../lib/src/inline_slider.dart) draws the track and
+thumb in place and exposes the value, increase and decrease actions on one
+accessibility node. With the replacement in both the zoom control and the
+gradient editor, the same profile showed just the open workspace and its
+screen. The Dart heap after the second pair went from 583,032,672 to
+184,039,440 bytes. The [collection test](../test/closed_tabs_test.dart)
+checks weak references after two collections while the original tab stays
+open. This separate diagnostic deliberately collects and is excluded from
+the timing figures.
+
+There was another retention path specific to closing the first tab.
+[Closing it](WORKING_FILES.md#releasing-a-closed-tab) now releases its
+engine and clears the decoded snapshot. The repeated-file measurement
+keeps the first tab open, so the effect of this second fix is outside the
+comparison.
+
+### Measured file runs
+
+The December 28, 2026 and January 1, 2027 UTC runs used the same M4 Max
+with 128 GiB of RAM, macOS 27.3 (26C62), Flutter 3.44.7, Dart 3.12.2
+and an optimized Rust 1.98.1 library. Flutter ran in the debug test shell
+with system panels replaced. The first run was built on Portable, the
+second on Main External. Other processes were active, so these timings
+do not isolate the effect of the code changes. Neither run measures a
+cold launch, visible response, power-loss behavior or reference hardware.
+
+| p95 over 20 pairs, in ms | DOCX before | DOCX after | XLSX before | XLSX after |
+| --- | ---: | ---: | ---: | ---: |
+| Open | 4,041 | 2,022 | 3,369 | 2,322 |
+| Edit and flush | 1,386 | 979 | 818 | 674 |
+| Save | 1,448 | 975 | 1,155 | 1,066 |
+| Close tab | 2,357 | 1,066 | 681 | 524 |
+
+| Whole test process | Before | After |
+| --- | ---: | ---: |
+| Blank RSS, MiB | 392.33 | 394.45 |
+| Peak RSS, MiB | 6,548.61 | 1,926.19 |
+| After three warm pairs, MiB | 2,077.69 | 1,520.38 |
+| After another 20 pairs, MiB | 6,164.67 | 1,536.08 |
+| Change from warm to final | +196.71% | +1.03% |
+
+The second run ended within the 5% retained-growth target. Blank and peak
+RSS in the test shell exceeded the roadmap figures. D09.05–07 still need
+checks on the packaged build with the 16 GiB reference configuration.
+Both runs produced byte-identical edited files. The independent readers
+checked all table entries, formulas and cached values. Open XML SDK 3.5.1
+reported zero schema errors for both inputs and both outputs.
+
+| SHA-256 | Digest |
+| --- | --- |
+| December engine | `4591d99b6dc3d6b1af604e72c23b1f674e4e1ebbf4d3967dda07f46a3735a502` |
+| January engine | `c2b52461592df83010b86060481fedc7cbf2da2d577aace5421966c36840e2d7` |
+| Arial | `525979822591a3447cfc49d943d6f7683508e25543407871c0ed8fed05fd2bd9` |
+| SFNS | `44890958f3e0b997028121ed7c7a789f3f5cce227c7a93ce8f86ec0db26da571` |
+| Edited DOCX | `1ca2c462e7c87c83f898f315fd2b0ac54cc4978408d7c84aca6e46c2189885f2` |
+| Edited XLSX | `c2625822eda3214581726b9e8a24bee628f5e0fde601945a87f43dbfbe0be753` |

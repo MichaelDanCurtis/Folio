@@ -447,7 +447,7 @@ fn qualified_roots_and_existing_parts_are_respected() {
     let types = "[Content_Types].xml";
     let (part, _) = docx_pictures::add(&mut p, &png()).unwrap();
     let prior = pixels(4, 6, image::ImageFormat::Png);
-    p.entries.insert(part.clone(), prior.clone());
+    p.entries.insert(part.clone(), prior.clone().into());
     p.set(rels,r#"<p:Relationships xmlns:p="http://schemas.openxmlformats.org/package/2006/relationships"/><!--saved-->"#.to_string());
     p.set(types,r#"<ct:Types xmlns:ct="http://schemas.openxmlformats.org/package/2006/content-types"><ct:Default Extension="PNG" ContentType="application/x-private"/></ct:Types>"#.to_string());
     let (new, rid) = docx_pictures::add(&mut p, &png()).unwrap();

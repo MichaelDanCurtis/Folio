@@ -322,8 +322,7 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
     _publishActive();
     if (dropMain) {
       await WidgetsBinding.instance.endOfFrame;
-      main.model.dispose();
-      main.dispose();
+      await _release(main);
     }
   }
 
@@ -628,10 +627,10 @@ class WorkspaceTabsState extends State<WorkspaceTabs> {
 
   Future<void> _release(WorkspaceTab tab) async {
     tab.dispose();
-    tab.model.dispose();
-    if (tab.id == 'main') return;
     try {
-      await tab.model.core.close();
+      await tab.model.releaseClosedTab();
+      // The first tab shares the application data folder.
+      if (tab.id == 'main') return;
       await Directory(
         '${widget.dataDirectory}/tabs/${tab.id}',
       ).delete(recursive: true);

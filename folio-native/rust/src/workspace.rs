@@ -1,6 +1,8 @@
 mod assistant;
 mod csv;
 mod formula_problems;
+#[cfg(test)]
+mod package_history_tests;
 mod transfer;
 use crate::change_set::ChangeSet;
 use crate::formula::{address, parse_address, COLS, ROWS};
@@ -56,11 +58,10 @@ pub struct Core {
     /// The last `document` and `officeDocument` that document normalization
     /// left unchanged, so cell edits can skip re-checking them.
     stable_document: Option<(Value, Value)>,
-    /// `defined_names` for a package and sheet part paths. Holding the
-    /// package keeps its address from being reused by another one.
+    /// Cached names follow the package identity without owning the archive.
     #[allow(clippy::type_complexity)]
     names_cache: Option<(
-        Arc<crate::office::Package>,
+        std::sync::Weak<crate::office::Package>,
         Vec<Value>,
         Vec<crate::xlsx_names::Name>,
     )>,
@@ -488,6 +489,16 @@ fn html(v: &Value) -> String {
     format!("<{tag}{spans}>{inside}</{tag}>")
 }
 impl Core {
+    fn store_package(&mut self, kind: &str, id: String, mut package: crate::office::Package) {
+        if let Some(previous) = self.workspace[kind]["packageId"]
+            .as_str()
+            .and_then(|id| self.packages.get(id))
+        {
+            package.share_unchanged_parts(previous);
+        }
+        self.packages.insert(id, Arc::new(package));
+    }
+
     fn import_office_package(
         &mut self,
         package: crate::office::Package,
@@ -537,7 +548,15 @@ impl Core {
             crate::iteration::hydrate(&mut n["officeWorkbook"], &package);
         }
         validate(&n)?;
-        self.packages.insert(id, Arc::new(package));
+        self.store_package(
+            if format == "docx" {
+                "officeDocument"
+            } else {
+                "officeWorkbook"
+            },
+            id,
+            package,
+        );
         self.calculator.invalidate();
         self.commit(n)
     }
@@ -868,12 +887,12 @@ impl Core {
             .map(|s| s.iter().map(|s| s["officePath"].clone()).collect())
             .unwrap_or_default();
         if let Some((cached, cached_paths, names)) = &self.names_cache {
-            if Arc::ptr_eq(cached, &pkg) && *cached_paths == paths {
+            if cached.ptr_eq(&Arc::downgrade(&pkg)) && *cached_paths == paths {
                 return names.clone();
             }
         }
         let names = crate::xlsx_names::read(&pkg, &self.workspace["sheets"]);
-        self.names_cache = Some((pkg, paths, names.clone()));
+        self.names_cache = Some((Arc::downgrade(&pkg), paths, names.clone()));
         names
     }
     fn clipboard_package(&self) -> Result<Vec<u8>, String> {
@@ -1067,7 +1086,7 @@ impl Core {
         crate::xlsx_styles::hydrate_from_projection(&mut next, &updated, &projection)?;
         hydrate_sheet_metadata(&mut next, &updated)?;
         validate(&next)?;
-        self.packages.insert(id, Arc::new(updated));
+        self.store_package("officeWorkbook", id, updated);
         self.commit(next)
     }
 
@@ -1161,7 +1180,7 @@ impl Core {
             hydrate_sheet_metadata(next, &updated)?;
         }
         validate(next)?;
-        self.packages.insert(id, Arc::new(updated));
+        self.store_package("officeWorkbook", id, updated);
         Ok(())
     }
     fn commit(&mut self, next: Value) -> Result<Value, String> {
@@ -1364,7 +1383,7 @@ impl Core {
                 next["officeDocument"]["baseline"] = next["document"].clone();
                 crate::file_state::replace_package(&mut next, "officeDocument", &id);
                 validate(&next)?;
-                self.packages.insert(id, Arc::new(updated));
+                self.store_package("officeDocument", id, updated);
             }
         }
         if self.workspace["officeDocument"]["packageId"] == next["officeDocument"]["packageId"] {
@@ -1408,7 +1427,7 @@ impl Core {
                     .as_nanos()
             );
             crate::file_state::replace_package(&mut next, "officeDocument", &id);
-            self.packages.insert(id.clone(), Arc::new(pkg));
+            self.store_package("officeDocument", id.clone(), pkg);
             let result = self.commit_journal(next, journal);
             if result.is_err() {
                 self.packages.remove(&id);
@@ -2130,10 +2149,44 @@ impl Core {
         validate(&next)?;
         Ok(next)
     }
+    /// Only the live engine has the complete undo and redo stacks. A staged
+    /// edit borrows its packages until publication, including those whose only
+    /// remaining owner is an older step in the live engine.
+    fn release_unused_packages(&mut self) {
+        if self.names_cache.as_ref().is_some_and(|(pkg, _, _)| {
+            !self.workspace["officeWorkbook"]["packageId"]
+                .as_str()
+                .and_then(|id| self.packages.get(id))
+                .is_some_and(|book| pkg.ptr_eq(&Arc::downgrade(book)))
+        }) {
+            self.names_cache = None;
+        }
+        let document = self.workspace["officeDocument"]["packageId"].as_str();
+        let workbook = self.workspace["officeWorkbook"]["packageId"].as_str();
+        let current = |id: &str| Some(id) == document || Some(id) == workbook;
+        if self.packages.keys().any(|id| !current(id)) {
+            let history: HashSet<&str> = self.history.package_ids().collect();
+            self.packages
+                .retain(|id, _| current(id) || history.contains(id.as_str()));
+        }
+        self.package_digests
+            .retain(|id, _| self.packages.contains_key(id));
+    }
+
     /// Handles one request. A request with `"delta": <epoch>` (the epoch of
     /// the state the caller holds) may get `{"delta": …}` instead of a full
     /// snapshot; see `delta`.
     pub fn dispatch(&mut self, r: Value) -> Result<Value, String> {
+        let epoch = self.epoch;
+        let count = self.packages.len();
+        let result = self.dispatch_pending(r);
+        if epoch != self.epoch || count != self.packages.len() || result.is_err() {
+            self.release_unused_packages();
+        }
+        result
+    }
+
+    fn dispatch_pending(&mut self, r: Value) -> Result<Value, String> {
         self.want_delta = r.get("delta").and_then(Value::as_u64);
         let epoch = self.epoch;
         let replacing = matches!(
@@ -2173,6 +2226,7 @@ impl Core {
         self.stable_document = None;
         self.calculator = Default::default();
         self.conditional_state = Value::Null;
+        self.release_unused_packages();
         self.sync(&ChangeSet::Structural);
     }
     fn dispatch_op(&mut self, r: Value) -> Result<Value, String> {
@@ -2356,7 +2410,7 @@ impl Core {
                     if staged_edit["op"] == "setIteration" {
                         staged_edit["baseEpoch"] = json!(staged.epoch);
                     }
-                    let edited = staged.dispatch(staged_edit);
+                    let edited = staged.dispatch_pending(staged_edit);
                     staged.quiet = false;
                     edited?;
                 }
@@ -2831,7 +2885,7 @@ impl Core {
                 );
                 crate::file_state::replace_package(&mut n, "officeDocument", &id);
                 validate(&n)?;
-                self.packages.insert(id, Arc::new(package));
+                self.store_package("officeDocument", id, package);
                 self.commit_journal(n, None)
             }
             "documentPageSetup"
@@ -2972,7 +3026,7 @@ impl Core {
                 );
                 crate::file_state::replace_package(&mut n, "officeDocument", &id);
                 validate(&n)?;
-                self.packages.insert(id, Arc::new(updated));
+                self.store_package("officeDocument", id, updated);
                 self.commit_document(n, section_journal.as_ref())
             }
             "documentRevisions" | "documentRevision" | "documentReviewView" => {
@@ -3076,7 +3130,7 @@ impl Core {
                 );
                 crate::file_state::replace_package(&mut n, "officeDocument", &id);
                 validate(&n)?;
-                self.packages.insert(id, Arc::new(updated));
+                self.store_package("officeDocument", id, updated);
                 self.commit(n)
             }
             "documentImage" => {
@@ -3206,7 +3260,7 @@ impl Core {
                 if next == self.workspace["document"] {
                     return Ok(self.snapshot());
                 }
-                self.dispatch(json!({
+                self.dispatch_pending(json!({
                     "op": "document",
                     "document": next,
                     "baseRevision": self.workspace["revision"],
@@ -3303,7 +3357,7 @@ impl Core {
                     );
                     crate::file_state::replace_package(&mut n, "officeDocument", &id);
                     validate(&n)?;
-                    self.packages.insert(id, Arc::new(updated));
+                    self.store_package("officeDocument", id, updated);
                 }
                 self.commit(n)
             }

@@ -19,7 +19,7 @@ fn package(body: &str) -> Package {
 /// Adds a digital signature the way Word stores one.
 fn sign(p: &mut Package) {
     p.entries
-        .insert("_xmlsignatures/origin.sigs".into(), vec![]);
+        .insert("_xmlsignatures/origin.sigs".into(), vec![].into());
     p.set(
         "_xmlsignatures/sig1.xml",
         "<Signature xmlns=\"http://www.w3.org/2000/09/xmldsig#\"/>".into(),

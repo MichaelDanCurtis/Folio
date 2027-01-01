@@ -1087,7 +1087,7 @@ fn replace_package_references(
             .map(|a| (a.range_value(), esc(replacement)))
             .collect::<Vec<_>>();
         if !edits.is_empty() {
-            *bytes = replace_ranges(xml, edits).into_bytes();
+            *bytes = replace_ranges(xml, edits).into();
         }
     }
     Ok(())

@@ -176,3 +176,20 @@ a delayed digit, a delayed deletion, Undo, Redo, restart and typing
 after Tab. The [Mac lifecycle checks](../scripts/test_macos_lifecycle.py)
 exercise the native Quit coordinator. A packaged Quit from a different
 Mac desktop remains a separate check.
+
+## Releasing a closed tab
+
+After a successful Close Tab, Folio completes pending requests and releases
+the tab’s engine, document data and history. The first tab follows the same
+rule as all other tabs, with one exception. Its data folder also belongs to
+the app, so Folio keeps the folder. A new tab can reuse that slot. Late
+requests from the previous tab cannot change the new file. A background
+spelling check has no need to open a file session. Canceling a close leaves
+the original tab and its recovery data available.
+
+The [close and restart tests](../test/closed_tabs_test.dart) save a report,
+close its first tab, reuse the slot, recover two drafts and compare the saved
+report with the original bytes. They also check that the document and sheet
+editor trees can be collected with the accessibility tree enabled. The
+[session tests](../rust/src/api_tests.rs) check closed sheet destinations,
+idempotent close, and independent histories.

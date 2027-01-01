@@ -1,4 +1,5 @@
 import 'command_buttons.dart';
+import 'inline_slider.dart';
 import 'package:flutter/material.dart';
 import 'draft_text_field.dart';
 import 'sheet_borders.dart';
@@ -329,16 +330,15 @@ class _SheetFillDialogState extends State<SheetFillDialog> {
         child: Text(name, style: const TextStyle(fontSize: 13)),
       ),
       Expanded(
-        child: Slider(
+        child: InlineSlider(
           key: Key('fill-$name'),
-          label: degrees ? '${n.round()}°' : percent(n),
+          label: name,
           value: n.clamp(lower, upper),
           min: lower,
           max: upper,
           divisions: steps,
           onChanged: lower == upper ? null : change,
-          semanticFormatterCallback: (n) =>
-              degrees ? '${n.round()} degrees' : percent(n),
+          format: (n) => degrees ? '${n.round()} degrees' : percent(n),
         ),
       ),
       SizedBox(

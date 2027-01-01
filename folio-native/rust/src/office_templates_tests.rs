@@ -132,7 +132,7 @@ fn stale_corrupt_or_macro_templates_cannot_replace_current_work() {
     let mut package = Package::read(path.to_str().unwrap()).unwrap();
     package
         .entries
-        .insert("word/vbaProject.bin".into(), vec![1, 2, 3]);
+        .insert("word/vbaProject.bin".into(), vec![1, 2, 3].into());
     let macro_file = directory.join("renamed.dotx");
     fs::write(&macro_file, package.bytes().unwrap()).unwrap();
     assert!(c

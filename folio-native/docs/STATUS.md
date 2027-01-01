@@ -1,6 +1,6 @@
 # Folio status register
 
-The latest implementation evidence is from 2026-12-28. Older entries retain their original test dates. The detailed register is in [status/](status/README.md): 46 families, each split into bounded child requirements with a state and evidence. [PARITY.md](../PARITY.md) keeps the family map and release history; [VALIDATION.md](../VALIDATION.md) keeps the evidence.
+The latest implementation evidence is from 2027-01-01. Older entries retain their original test dates. The detailed register is in [status/](status/README.md): 46 families, each split into bounded child requirements with a state and evidence. [PARITY.md](../PARITY.md) keeps the family map and release history; [VALIDATION.md](../VALIDATION.md) keeps the evidence.
 
 **Outcome so far: 0 of 46 families accepted, and 0 of 20 additional AI features accepted.** No child requirement is "Office compared" yet, because the Office reference baseline has not been recorded ([OFFICE_BASELINE](status/OFFICE_BASELINE.md)).
 
@@ -88,7 +88,7 @@ Ordered by what blocks the M1 daily-workflow scenario (ROADMAP §6) first, then 
 | 5 | Compare [formatted document and table exchange](DOCUMENT_CLIPBOARD.md) with Word and Excel. The Mac checks cover HTML, RTF, TSV and plain text. | D03.05, X01.11 | L | Medium | Office comparison |
 | 6 | Compare [document editing](DOCUMENT_HOME.md), [links](DOCUMENT_LINKS.md) and [resized tables](TABLE_RESIZING.md) in desktop Word. The eight items in the editing plan have packaged Mac evidence. | W01.13–W01.14, W07.06, W12.09, W17.02, W17.07, D03.10, X04.12 | M | High | Office comparison |
 | 7 | [Inline pictures](DOCUMENT_PICTURES.md) have packaged Mac checks for file insertion, paste, preview, restart and export. Compare in Word. Drag and drop, metafiles and floating objects remain open. | W08.01–W08.02 | S | Medium | Word, Risk R1 for floating pictures |
-| 8 | [Mac measurements](PERFORMANCE_BASELINE.md#mac-interaction-measurements) identified a delay in the context menus. Verify the updated menus, typing, launch, application open/save and memory on the reference configuration. | D09.01–D09.03, D09.05–D09.07 | S | High | The Mac |
+| 8 | [Mac measurements](PERFORMANCE_BASELINE.md#mac-interaction-measurements) identified a delay in the context menus. The [20-pair run](PERFORMANCE_BASELINE.md#measured-file-runs) identified a closed-tab leak and measured the fix. Verify the menus, typing, launch, file operations and memory on the reference configuration. | D09.01–D09.03, D09.05–D09.07 | S | High | The Mac |
 | 9 | Audit the remaining commands and dialog order using the [keyboard guide](KEYBOARD_ACCESS.md) | D04.01 | M | Medium | The Mac |
 | 10 | Compatibility matrix and the pre-save impact report: built and automated-verified ([plan](../../docs/superpowers/plans/2026-09-26-compatibility-report.md), [matrix](status/COMPATIBILITY.md)). Left: Office comparison of the Verified rows, native checks | W16.09, X17.09, D02.17 | S | High | Office baseline (rank 1) |
 | 11 | Proofing accuracy corpus and measurement (ROADMAP §5) | W12.01, W12.04 | L | Medium | Human-reviewed corpus |
@@ -135,6 +135,7 @@ ROADMAP §7 asks for the highest-risk dependencies to be evaluated early. "Evalu
 
 | Date | Change |
 |---|---|
+| 2027-01-01 | [Closed tabs](WORKING_FILES.md#releasing-a-closed-tab) release editor trees and engine sessions. [History storage](PERFORMANCE_BASELINE.md#history-storage) reuses unchanged parts. D09.05–07 have headless evidence. Packaged measurements remain open. |
 | 2026-12-28 | [Picture study](NATIVE_CHECKS_2026-12.md#inline-pictures) moves W08.01 and W08.02 to Native verified. A first-picture recovery fix keeps the document clean after restart. The [recount](status/CORPUS.md#office-created-corpus-real-files) separates eight charts from 48 body pictures. M1 has 89 packaged Mac checks. |
 | 2026-12-28 | [Deck schedule](NATIVE_CHECKS_2026-12.md#table-resizing) moves W07.06 to Native verified. Shared and outer column borders, row heights, numeric insets and preview share a saved grid. The M1 register now has 87 packaged Mac checks. |
 | 2026-12-28 | [Document links](NATIVE_CHECKS_2026-12.md#document-links) moved W01.14 to Native verified. The Mac check covered keyboard and pointer navigation, ScreenTips, body and table links, a header and restart. |

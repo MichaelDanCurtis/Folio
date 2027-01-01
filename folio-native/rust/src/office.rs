@@ -2,6 +2,7 @@
 //! exports patch those projections back into the original package, retaining parts
 //! (images, themes, charts, headers, etc.) that the native editor does not model.
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use bytes::Bytes;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -17,7 +18,9 @@ const MAX_PART: usize = 64 * 1024 * 1024;
 const MAX_EXPANDED: u64 = 128 * 1024 * 1024;
 #[derive(Clone, Default)]
 pub struct Package {
-    pub entries: BTreeMap<String, Vec<u8>>,
+    // Immutable handles let adjacent versions share unmodified part buffers.
+    // Replacing a part installs a new handle only in the edited package.
+    pub entries: BTreeMap<String, Bytes>,
     pub original: Vec<u8>,
 }
 impl Package {
@@ -65,7 +68,7 @@ impl Package {
                 return Err("Office package part is damaged or larger than it declares".into());
             }
             total += declared;
-            if entries.insert(name, data).is_some() {
+            if entries.insert(name, data.into()).is_some() {
                 return Err("Duplicate Office package part".into());
             }
         }
@@ -83,8 +86,21 @@ impl Package {
         .map_err(|e| e.to_string())
     }
     pub fn set(&mut self, name: &str, xml: String) {
-        self.entries.insert(name.into(), xml.into_bytes());
+        self.entries.insert(name.into(), xml.into());
     }
+    /// Editing an archive often inflates a fresh copy of every part. Reuse
+    /// the previous bytes only for the same path and exact byte equality.
+    /// Keep the entire original ZIP unchanged for faithful export and recovery.
+    pub fn share_unchanged_parts(&mut self, previous: &Package) {
+        for (name, part) in &mut self.entries {
+            if let Some(old) = previous.entries.get(name) {
+                if old.as_ptr() != part.as_ptr() && old == part {
+                    *part = old.clone();
+                }
+            }
+        }
+    }
+
     pub fn bytes(&self) -> Result<Vec<u8>, String> {
         let mut out = ZipWriter::new(Cursor::new(Vec::new()));
         for (name, data) in &self.entries {

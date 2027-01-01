@@ -1,6 +1,7 @@
 // Worksheet zoom (X05.03): 10–400%, kept per sheet as `zoom` (the XLSX
 // `sheetView/@zoomScale`).
 import 'command_buttons.dart';
+import 'inline_slider.dart';
 import 'package:flutter/material.dart';
 
 const minZoom = 10, maxZoom = 400;
@@ -114,36 +115,28 @@ class _SheetZoomControlState extends State<SheetZoomControl> {
         SizedBox(
           width: 110,
           height: 24,
-          child: SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              trackHeight: 2,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
-              overlayShape: SliderComponentShape.noOverlay,
+          child: InlineSlider(
+            compact: true,
+            key: const Key('zoom-slider'),
+            format: (value) => 'Zoom ${value.round()}%',
+            divisions: widget.steps.last - minZoom,
+            min: minZoom.toDouble(),
+            max: widget.steps.last.toDouble(),
+            value: shown.toDouble().clamp(
+              minZoom.toDouble(),
+              widget.steps.last.toDouble(),
             ),
-            child: Slider(
-              key: const Key('zoom-slider'),
-              semanticFormatterCallback: (value) => 'Zoom ${value.round()}%',
-              min: minZoom.toDouble(),
-              max: widget.steps.last.toDouble(),
-              value: shown.toDouble().clamp(
-                minZoom.toDouble(),
-                widget.steps.last.toDouble(),
-              ),
-              onChanged: (v) {
-                setState(() => dragging = v);
-                widget.onZoom(
-                  clampZoom(v, max: widget.steps.last),
-                  commit: false,
-                );
-              },
-              onChangeEnd: (v) {
-                setState(() => dragging = null);
-                widget.onZoom(
-                  clampZoom(v, max: widget.steps.last),
-                  commit: true,
-                );
-              },
-            ),
+            onChanged: (v) {
+              setState(() => dragging = v);
+              widget.onZoom(
+                clampZoom(v, max: widget.steps.last),
+                commit: false,
+              );
+            },
+            onChangeEnd: (v) {
+              setState(() => dragging = null);
+              widget.onZoom(clampZoom(v, max: widget.steps.last), commit: true);
+            },
           ),
         ),
         _button('zoom-in', Icons.add, 'Zoom in', () {

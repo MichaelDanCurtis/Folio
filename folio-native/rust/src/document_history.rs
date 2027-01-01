@@ -43,14 +43,46 @@ impl Journal {
 pub struct Entry {
     pub patch: crate::json_patch::Patch,
     pub document: Option<Journal>,
+    // Only changes to an Office source add IDs. Cache these once so a cell
+    // edit need not scan earlier large patches to retain their sources.
+    package_ids: Vec<String>,
     bytes: usize,
 }
 impl Entry {
     pub fn new(patch: crate::json_patch::Patch, document: Option<Journal>) -> Self {
+        use crate::json_patch::{Key::Field, Op};
         let bytes = patch.bytes() + document.as_ref().map_or(0, Journal::bytes);
+        let mut package_ids = Vec::new();
+        let mut remember = |value: &Value| {
+            if let Some(id) = value.as_str() {
+                package_ids.push(id.to_owned());
+            }
+        };
+        for op in &patch.ops {
+            let Op::Set { path, value } = op else {
+                continue;
+            };
+            match path.as_slice() {
+                [] => {
+                    remember(&value["officeDocument"]["packageId"]);
+                    remember(&value["officeWorkbook"]["packageId"]);
+                }
+                [Field(key)] if matches!(key.as_str(), "officeDocument" | "officeWorkbook") => {
+                    remember(&value["packageId"])
+                }
+                [Field(key), Field(field)]
+                    if field == "packageId"
+                        && matches!(key.as_str(), "officeDocument" | "officeWorkbook") =>
+                {
+                    remember(value)
+                }
+                _ => {}
+            }
+        }
         Self {
             patch,
             document,
+            package_ids,
             bytes,
         }
     }
@@ -72,6 +104,13 @@ pub struct History {
     undo_bytes: usize,
 }
 impl History {
+    pub fn package_ids(&self) -> impl Iterator<Item = &str> {
+        self.undo
+            .iter()
+            .chain(&self.redo)
+            .flat_map(|entry| entry.package_ids.iter().map(String::as_str))
+    }
+
     /// A new edit: record it and discard the redo stack.
     pub fn record(&mut self, entry: Entry) {
         self.push_undo(entry);
@@ -124,8 +163,9 @@ impl History {
     /// on the neighbouring workspaces, as full snapshots used to, so the two
     /// entries adjacent to the current state are re-based onto `after`.
     pub fn rebase(&mut self, before: &Value, after: &Value) -> Result<(), String> {
-        let top_undo = self.undo.pop_back();
-        let top_redo = self.redo.pop();
+        // Remove the old step's byte charge before adding the rebased one.
+        let top_undo = self.pop_undo();
+        let top_redo = self.pop_redo();
         for (entry, undo) in [(top_undo, true), (top_redo, false)] {
             let Some(entry) = entry else { continue };
             let mut target = before.clone();

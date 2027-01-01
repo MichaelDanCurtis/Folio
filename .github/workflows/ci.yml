@@ -67,6 +67,9 @@ jobs:
           test -s "$engine"
           echo "FOLIO_CORE_PATH=$engine" >> "$GITHUB_ENV"
 
+      - name: Check measurement tools
+        run: python3 -m unittest discover -s scripts/verification -p 'test_*.py'
+
       - name: Flutter dependencies
         run: flutter pub get --enforce-lockfile
 

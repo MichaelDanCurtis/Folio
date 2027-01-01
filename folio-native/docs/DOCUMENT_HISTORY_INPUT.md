@@ -75,3 +75,25 @@ is also unfinished. Native IME, broader formatting/history interleaving, other
 asynchronous document-refresh commands, embedded-object conflicts, and Microsoft
 Word comparison remain unqualified.
 These checks do not accept the entire clipboard/history or Word parity families.
+
+## Office files and history memory
+
+An edit that changes an Office package can leave the previous package reachable
+through Undo. Undo can then make the newer package reachable through Redo. The
+memory used by these packages is separate from the size limit for edit
+journals. Each entry now records the package references in its inverse patch,
+including whole-workspace and metadata replacements. After publishing an edit,
+discarding a branch, or rejecting a request, the engine keeps only packages
+needed by the current files and either history stack. It also drops unneeded
+file digests and defined-name caches.
+
+Adjacent versions reuse immutable uncompressed parts when both the part path
+and all bytes agree. Changing an image or worksheet always keeps its own bytes.
+The ZIP for each reachable version stays available for exact export. Reflowing
+an automatic row height no longer counts the same Undo step twice.
+
+The [tests](../rust/src/workspace/package_history_tests.rs) cover the history
+limit, Undo followed by a new edit, rejected commits, staged row measurement,
+cancel, sheet moves between workbooks and byte-identical restoration. The
+[measurement](PERFORMANCE_BASELINE.md#history-storage) tracks shared part
+bytes separately from process memory.

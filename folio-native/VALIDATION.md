@@ -1,5 +1,26 @@
 # Folio Native validation
 
+## Repeated file edits and history, 2027-01-01 UTC
+
+The [file runs](docs/PERFORMANCE_BASELINE.md#measured-file-runs) cover
+D09.05–07. The headless Mac test opened, edited, saved and closed a
+50-page report and a 100,000-cell workbook three times to warm up and
+another 20 times for measurement. After warmup, process memory grew 1.03%
+over the measured pairs. The December run had grown 196.71%. Both runs
+produced identical edited files. Two independent readers checked the
+contents and the Open XML SDK found zero schema errors. Memory at rest
+and file open times still exceed the goals in this test environment.
+The packaged app on the reference machine remains unmeasured.
+
+- The release Rust run passed 633 tests with ten opt-in cases skipped.
+  Two separate opt-in runs checked archive sharing and the 387-file Office
+  corpus. Twenty edits shared a single unchanged 8 MiB part. Undo followed
+  by a new edit retired all twenty redo packages. All 376 stable round
+  trips and 11 refusals matched the earlier results.
+- All 33 targeted Mac Flutter tests passed. They cover editor disposal,
+  slider overlays, tab focus and related workflows. Six measurement tool
+  tests and the Swift lifecycle checks passed. No preview was launched.
+
 ## Hidden windows and context menus, 2026-12-28 UTC
 
 [Quit and recovery](docs/WORKING_FILES.md#quit-from-a-hidden-window) and
